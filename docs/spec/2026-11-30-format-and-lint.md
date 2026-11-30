@@ -57,8 +57,8 @@ whole document; a **Lint fix** may change content and is applied one **Problem**
 17. As an editor user, I want **Lint** paused while an edit is open, showing the last committed result, so that half-typed text does not flicker with problems.
 18. As an editor user, I want **Lint** never to block editing or saving, so that a style problem never stops my work.
 19. As an editor user, I want **Lint** never to change the document, so that checking is always safe.
-20. As an editor user editing a large document, I want problems in the **Node** I just changed updated at once, so that feedback keeps up with my typing.
-21. As an editor user editing a large document, I want document-wide checks to run shortly after I stop typing, so that they never slow down an edit.
+20. As an editor user editing a large document, I want the previous **Problems** kept on screen until the new check finishes, so that markers do not flicker while I type.
+21. As an editor user editing a large document, I want checks to run shortly after I stop typing, so that they never slow down an edit.
 22. As an editor user, I want inconsistent indentation reported (tabs mixed with spaces, or a step that differs from the indentation unit), so that I find layout noise before it spreads.
 23. As an HTML user, I want each place where the parser had to repair the markup (an unclosed or misplaced tag) reported, so that I know where tagy's tree may differ from a browser's.
 24. As an editor user, I want duplicate **Attributes** on one **Element** reported, so that I catch a copy-paste mistake.
@@ -128,28 +128,27 @@ whole document; a **Lint fix** may change content and is applied one **Problem**
 - Runs on open and after each committed edit (an applied **Intent**, including Apply in the
   **Raw pane**). While an edit is open (**Detail panel** field being edited, or a **Raw pane**
   with unapplied changes) it pauses and the **Snapshot** keeps the last committed result.
-- Rules come in two kinds:
-  - Node-local rules look at one **Node**. After an edit only the changed **Nodes** are rechecked,
-    so they fit inside the O1 50 ms per-**Intent** budget.
-  - Document-wide rules look at the whole document. They run about 300 ms after edits stop and
-    never delay the **Snapshot** of an edit; their results appear when they finish.
+- Every rule runs over the whole document, about 300 ms after edits stop, in the background. It
+  never delays the **Snapshot** of an edit; until it finishes the **Snapshot** keeps the previous
+  result. **Validate** (O3) uses the same scheduler and pause rule (revised 2026-11-30; checking
+  only changed **Nodes** is BACKLOG W20).
 - Never blocks editing or saving (confy's Soft constraint).
 
 ### First-wave Lint rules
 
 Fixed set; rules cannot be turned off or configured (BACKLOG W18).
 
-| Rule | Kind | Formats | **Lint fix** |
-|---|---|---|---|
-| Inconsistent indentation (tabs mixed with spaces, or a step that is not the indentation unit) | node-local | XML, HTML | **Format** that subtree |
-| Parser-repaired markup (unclosed or misplaced tag) | node-local | HTML | — |
-| Duplicate **Attribute** | node-local | XML, HTML | — |
-| Start and end tag names differ only in case | node-local | HTML | lowercase both |
-| Deprecated tag | node-local | HTML | — |
-| Heading skips a level | node-local | Markdown | set the level to one below the previous heading |
-| **Trailing whitespace** | node-local | all | remove it on that line |
-| Duplicate ID | document-wide | XML, HTML | — |
-| In-document link to a missing anchor | document-wide | HTML, Markdown | — |
+| Rule | Formats | **Lint fix** |
+|---|---|---|
+| Inconsistent indentation (tabs mixed with spaces, or a step that is not the indentation unit) | XML, HTML | **Format** that subtree |
+| Parser-repaired markup (unclosed or misplaced tag) | HTML | — |
+| Duplicate **Attribute** | XML, HTML | — |
+| Start and end tag names differ only in case | HTML | lowercase both |
+| Deprecated tag | HTML | — |
+| Heading skips a level | Markdown | set the level to one below the previous heading |
+| **Trailing whitespace** | all | remove it on that line |
+| Duplicate ID | XML, HTML | — |
+| In-document link to a missing anchor | HTML, Markdown | — |
 
 - Inconsistent indentation skips untouched content, matching **Format**. Its reference unit is
   the file's own dominant indentation unit (for this rule only), so a file indented with 4 spaces
@@ -197,9 +196,7 @@ Fixed set; rules cannot be turned off or configured (BACKLOG W18).
   - **Lint** never changes serialize output; pauses while an edit is open.
   - Each **Lint fix**: applies, is undoable, and the **Trailing whitespace** and indentation fixes
     equal **Format** on the same line or subtree.
-  - Incremental **Lint**: after an edit, node-local **Problems** equal a full re-run.
-  - Benchmarks: node-local **Lint** after one **Intent** on the 10 MB fixture stays within the O1
-    50 ms budget; document-wide rules on 10 MB tracked in CI.
+  - Benchmark: one whole-document **Lint** run on the 10 MB fixture, tracked in CI.
 
 ## Out of Scope
 

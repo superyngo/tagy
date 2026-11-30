@@ -3,6 +3,7 @@
 ## [Unreleased]
 
 ### 2026-11-30
+- docs: one deferred whole-document scheduler for Lint and Validate (revises O2)
 - docs: fold the XSD crate spike into O4
 - docs: O3 edge cases: refetch on location change, no tree no Validate, placement, broken schema
 - docs: O3 schema-guided editing to Watching W21
