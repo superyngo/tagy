@@ -3,6 +3,7 @@
 ## [Unreleased]
 
 ### 2026-11-30
+- docs: O3 schema fetch handshake, multi-round includes, failures as warnings
 - docs: O3 schema source is the document's declared location; catalog to Watching W19
 - docs: approve the O2 spec
 - docs: O2 deprecated-tag list follows WHATWG; Further Notes closed
