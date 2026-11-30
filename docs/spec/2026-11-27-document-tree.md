@@ -6,7 +6,7 @@ variants), **Wrap**, **Comments** and **Remark**, **Declarations**, whitespace, 
 row layout, **Front matter**, the **Raw pane** with two-way mapping, the **Breadcrumb**, and
 **Repair** of files that do not parse, all behind one test seam: the core **Session**. The
 **Format**/**Lint** spec (O2) and the **Validate** spec (O3) build on this one. Decisions come
-from `docs/memo/2026-11-27-brainstorm.md` and BACKLOG W1–W14; this spec restates them and does
+from `docs/memo/2026-11-27-brainstorm.md` and BACKLOG W1–W15; this spec restates them and does
 not change them.
 
 ## Problem Statement
@@ -159,12 +159,17 @@ the same.
 84. As a Markdown user, I want the **Front matter** body kept as raw text and written back unchanged, so that tagy never reformats my metadata.
 85. As a Markdown user, I want to edit the raw **Front matter** text, so that I can change metadata before the key-value editor exists (W10).
 
+### Large files
+
+86. As an editor user, I want a 10 MB XML file to open in about a second and each edit to show at once, so that big files feel like small ones.
+87. As an editor user, I want a warning before opening a very large file, so that I know it may be slow and can back out.
+
 ### Hosts
 
-86. As a terminal user, I want the same tree and edits in the TUI, so that I can work over SSH.
-87. As a browser user, I want the same tree and edits on the web with no install, so that I can edit a file anywhere.
-88. As a desktop or mobile user, I want the same tree and edits in the app, with native open and save, so that tagy works like a normal app.
-89. As a maintainer, I want all hosts driven by one **Session** in the core, so that a behavior fixed once is fixed everywhere.
+88. As a terminal user, I want the same tree and edits in the TUI, so that I can work over SSH.
+89. As a browser user, I want the same tree and edits on the web with no install, so that I can edit a file anywhere.
+90. As a desktop or mobile user, I want the same tree and edits in the app, with native open and save, so that tagy works like a normal app.
+91. As a maintainer, I want all hosts driven by one **Session** in the core, so that a behavior fixed once is fixed everywhere.
 
 ## Implementation Decisions
 
@@ -189,9 +194,9 @@ the same.
     proposal instead (see Files that do not parse).
   - Dispatch: one **Intent** in → the **Session** state after it, or a refusal with a reason
     and the document unchanged. Every **Intent** is atomic.
-  - Snapshot: the current **View rows** plus selection, **Detail panel** content, **Breadcrumb**,
-    and **Raw pane** state (mode, text, selected span, error marks); this is everything a host
-    draws.
+  - Snapshot: the **View rows** in the range the host asks for (its visible window) plus the
+    total row count, the selection, **Detail panel** content, **Breadcrumb**, and **Raw pane**
+    state (mode, text, selected span, error marks); this is everything a host draws.
   - Serialize: the document's current source text, which the host writes to disk.
 - The **Intent** and **Snapshot** shapes are the wire contract to the wasm layer; they must be
   serializable (as confy's `Intent`/`SessionSnapshot` are through serde-wasm-bindgen).
@@ -295,6 +300,20 @@ the same.
   examples: confy's key-value editor and formatting for YAML or TOML **Front matter** (W10), PI
   pseudo-attributes as a key-value table, DTD-aware editing. Adding one must not change the
   **Document tree** model or the **Intent** set beyond new body-edit **Intents**.
+
+### Performance
+
+- Targets, measured on a 10 MB XML file: load within 1 s native and 3 s in the web host; a single
+  **Intent** to updated **Snapshot** within 50 ms. These are starting points; benchmarks set the
+  final numbers and run in CI to catch regressions.
+- Windowed **Snapshot**: the host sends the visible row range and gets only those **View rows**
+  plus the total count, so a document with 100,000 rows still sends tens of rows across the wasm
+  boundary per update.
+- Undo history stores each step's change, not a copy of the whole document.
+- Live **Lint** and **Validate** on large documents (incremental or deferred) are decided in O2
+  and O3.
+- Above a size threshold (50 MB to start) the host warns before loading; the user can continue.
+  Streaming or partial loading is not in the first wave (W15).
 
 ### Undo and redo
 
@@ -451,6 +470,8 @@ the same.
     pastes leave serialize output identical; copy then paste round-trips the source text.
   - Search and filter: matches across tag, **Attribute**, and **Leaf node** text; filter keeps
     ancestors; neither changes serialize output.
+  - Benchmarks: load, a single **Intent**, and a windowed **Snapshot** on 1 MB and 10 MB
+    fixtures, tracked in CI against the performance targets.
   - wasm gate: `tagy-core` builds for `wasm32-unknown-unknown` in CI, and a check that the core
     has no file-system access.
 - Prior art: confy's `confy-core` tests — `roundtrip.rs`, `roundtrip_proptest.rs`,
@@ -467,6 +488,7 @@ the same.
   of **Front matter** (W10); only the extension point is in scope.
 - The **Dialect** extension point beyond a default wrap tag, including SVG preview (W3).
 - Inline `<svg>` and MathML inside HTML (foreign content).
+- Streaming or partial loading of very large files (W15).
 - Persisting collapse state or any other per-file state across **Sessions**.
 
 ## Further Notes
@@ -479,6 +501,5 @@ Not decided by this spec; each needs a decision before or during implementation:
   a lenient mode that produces the **Repair** proposal.
 - Search options beyond plain case-insensitive text (regular expressions, search inside one
   field only).
-- Large-file performance.
 - Trailing blanks (raised 2026-11-30): spaces and tabs at the end of each line, before the line
   break — how they are kept, shown, and treated by edits and **Format**.
