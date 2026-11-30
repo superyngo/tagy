@@ -3,6 +3,7 @@
 ## [Unreleased]
 
 ### 2026-11-30
+- docs: align the O1 spec with O2 and O3 (Load inputs, Snapshot contents, stale notes)
 - docs: approve the O3 spec
 - docs: confirm O3 spec gap-fills (relative base, root placement, no partial Validate)
 - docs: draft the O3 Validate spec

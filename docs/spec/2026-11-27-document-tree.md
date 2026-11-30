@@ -215,14 +215,17 @@ the same.
 - One **Session** per open document. It is the only interface hosts use and the only seam tests
   use.
 - Operations, in prose:
-  - Load: text and file name in → a **Session**. The file name drives **Source format** and
-    **Dialect detection**. An XML-family file that is not well-formed yields a **Repair**
+  - Load: text, the document's location (path or URL), and the `.editorconfig` values (O2) in →
+    a **Session**. The file name in the location drives **Source format** and **Dialect
+    detection**; the location also resolves relative **Schema locations** (O3; revised
+    2026-11-30). An XML-family file that is not well-formed yields a **Repair**
     proposal instead (see Files that do not parse).
   - Dispatch: one **Intent** in → the **Session** state after it, or a refusal with a reason
     and the document unchanged. Every **Intent** is atomic.
   - Snapshot: the **View rows** in the range the host asks for (its visible window) plus the
     total row count, the selection, **Detail panel** content, **Breadcrumb**, and **Raw pane**
-    state (text, whether it has unapplied changes, selected span, error marks); this is everything a host draws.
+    state (text, whether it has unapplied changes, selected span, error marks), the **Problems** (O2), and pending **Resource requests** (O3);
+    this is everything a host draws (revised 2026-11-30).
   - Serialize: the document's current source text, which the host writes to disk.
 - The **Intent** and **Snapshot** shapes are the wire contract to the wasm layer; they must be
   serializable (as confy's `Intent`/`SessionSnapshot` are through serde-wasm-bindgen).
@@ -233,7 +236,7 @@ the same.
   **Comments**; switch Tree and **Raw pane**; edit the **Document buffer**; Apply;
   Cancel; move the **Raw pane** caret; accept or decline a **Repair**; undo; redo; move **Node**
   (up, down, into another parent); copy; cut; paste (before, after, inside); search, next and
-  previous match; toggle filter.
+  previous match; toggle filter; resource loaded (O3, answering a **Resource request**).
 
 ### Document tree
 
@@ -336,8 +339,8 @@ the same.
   plus the total count, so a document with 100,000 rows still sends tens of rows across the wasm
   boundary per update.
 - Undo history stores each step's change, not a copy of the whole document.
-- Live **Lint** and **Validate** on large documents (incremental or deferred) are decided in O2
-  and O3.
+- **Lint** and **Validate** run over the whole document about 300 ms after edits stop, in the
+  background, so they are outside the 50 ms **Intent** target (O2, O3; revised 2026-11-30).
 - Above a size threshold (50 MB to start) the host warns before loading; the user can continue.
   Streaming or partial loading is not in the first wave (W15).
 
@@ -430,9 +433,8 @@ the same.
 - In Markdown, blank lines are syntax. After any **Intent**, blocks that need a blank line between
   them keep at least one, so paragraphs and lists never merge.
 - **Format** strips **Trailing whitespace** except Markdown hard line breaks and inside `<pre>`,
-  `xml:space="preserve"`, **CDATA**, **Comments**, and **Declarations**; **Lint** reports it,
-  fixed by **Format** rather than a one-click fix; whether **Format** limits runs of blank lines
-  is decided in O2.
+  `xml:space="preserve"`, **CDATA**, **Comments**, and **Declarations**. It is not linted, and
+  **Format** keeps runs of blank lines as they are (O2; revised 2026-11-30).
 
 ### Values and Value types
 

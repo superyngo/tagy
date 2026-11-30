@@ -230,3 +230,4 @@
 - O3 spec 草稿已寫：`docs/spec/2026-11-30-validate.md`（Status: Draft，29 則 user story），待審。
 - 決定（O3 spec 補充）：文件宣告的相對位置以文件位置為基準；取得失敗或 schema 壞掉的 warning 掛在根 Element；所有資源到齊才驗證，缺一個就整份不驗證，不做部分驗證。
 - O3 spec 核准（2026-11-30）。下一步：O4。
+- 決定（三份 spec 對齊，2026-11-30）：O1 更新 Trailing whitespace 段（不 lint、空行保留）、Performance 段（Lint/Validate 背景 300 ms）、Load 收文件位置與 .editorconfig、Snapshot 含 Problems 與 Resource requests、Intent 清單加 resource loaded。內部 DTD 子集另議。
