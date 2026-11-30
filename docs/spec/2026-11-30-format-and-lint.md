@@ -159,6 +159,10 @@ Fixed set; rules cannot be turned off or configured (BACKLOG W18).
 - The **Trailing whitespace** fix and the indentation fix call **Format**'s own code, limited to
   that line or subtree, so they always give the same result as **Format** and skip untouched
   content the same way.
+- Deprecated tags: the non-conforming elements in the WHATWG HTML Living Standard, section
+  "Obsolete features" (e.g. `font`, `center`, `marquee`, `frame`, `big`, `tt`), hard-coded in the
+  core and updated with tagy releases. Obsolete attributes (e.g. `bgcolor`) are not checked in the
+  first wave (W18).
 - **Problems** without a fix need a person to decide which **Attribute**, ID, or anchor is meant.
 
 ### Problems presentation (shared with Validate)
@@ -208,6 +212,6 @@ Fixed set; rules cannot be turned off or configured (BACKLOG W18).
 
 ## Further Notes
 
-Not decided by this spec; each needs a decision before or during implementation:
-
-- The deprecated-HTML-tag list (source and version).
+No open questions remain. Resolved on 2026-11-30: severity levels, **Trailing blank lines** kept,
+the indentation rule's reference unit, the tag-case rule on HTML only, and the deprecated-tag
+list.

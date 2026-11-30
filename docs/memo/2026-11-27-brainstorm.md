@@ -211,3 +211,4 @@
 - 決定（Further Notes 2）：Format 保留 Trailing blank lines 原樣；壓縮選項併入 W17。
 - 決定（Further Notes 3）：縮排不一致以檔案自身主要縮排單位為基準（只限這條規則）；一鍵修正仍跑 Format 樣式，單位可能不同，spec 註明。
 - 決定（Further Notes 4）：標籤大小寫規則只適用 HTML（XML 大小寫不符無法解析）；XML 命名風格混用不在第一波。
+- 決定（Further Notes 5）：廢棄標籤以 WHATWG Living Standard「Obsolete features」的 non-conforming 元素為準，寫死於核心；廢棄屬性不在第一波（W18）。O2 Further Notes 全數結清。
