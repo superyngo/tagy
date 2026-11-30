@@ -53,6 +53,7 @@ that would promote it to Open, and the date it was last re-read.
 | W17 **Format** style beyond fixed per-Dialect defaults + `.editorconfig` (indent, line ending): a tagy config file, and detecting the existing file's style | First wave keeps styles fixed to stay small (decided 2026-11-30) | Users ask to keep a house style `.editorconfig` cannot express | 2026-11-30 |
 | W18 **Lint** rule configuration: turning rules off per project, custom rules | First wave ships a small fixed rule set (decided 2026-11-30) | A fixed rule produces noise users cannot silence | 2026-11-30 |
 | W19 Schema catalog: mapping a namespace or DOCTYPE PUBLIC ID to a schema, so documents that declare only a namespace (SVG, modern XHTML, Office, Android) can be validated; likely belongs to the per-**Dialect** extension layer (W3) | First wave **Validate** uses only schema locations the document itself declares (decided 2026-11-30) | Per-**Dialect** features are planned, or users ask to validate namespace-only files | 2026-11-30 |
+| W20 Incremental **Validate**: rechecking only changed **Elements** (and their parents) instead of the whole document | First wave runs whole-document **Validate** about 300 ms after edits stop, in the background (decided 2026-11-30); XSD crates may not support partial checks | 10 MB whole-document **Validate** too slow in the XSD crate spike or the CI benchmark | 2026-11-30 |
 
 ## Done
 
