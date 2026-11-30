@@ -42,138 +42,137 @@ the same.
 3. As an editor user, I want to open a Markdown file as the same kind of tree, so that headings, lists, and paragraphs become navigable nodes.
 4. As an editor user, I want Markdown nodes named with the **CommonMark XML** vocabulary (`heading`, `paragraph`, `list`, …), so that the names are standard and predictable.
 5. As an editor user, I want the **Dialect** of an XML file detected by its extension, so that an `.svg` file is treated as SVG without asking me.
-6. As an editor user, I want a `.xml` file whose extension is ambiguous to be identified by its root element and namespace, so that an RSS feed and a Maven `pom.xml` are told apart.
-7. As an editor user, I want saving a file I did not change to produce exactly the bytes I opened, so that opening a file in tagy is never a risk.
-8. As an editor user, I want saving after an edit to change only the bytes of the nodes I edited, so that my diff shows only my change.
-9. As an editor user who shares files with others, I want their indentation, line endings, quoting, and attribute order preserved, so that I don't create noise in their history.
-10. As an XML user, I want a file that is not well-formed to show me each error (line, column, reason) and the proposed **Repair** with every change highlighted before anything loads, so that nothing is fixed behind my back.
-11. As an XML user, I want to accept the **Repair** and get the tree, with the file on disk unchanged until I save, so that I decide when the fix is written.
-12. As an XML user, I want to decline the **Repair** and get the file in **Raw write** with the errors marked, so that I can fix it by hand without leaving tagy.
+6. As an editor user, I want saving a file I did not change to produce exactly the bytes I opened, so that opening a file in tagy is never a risk.
+7. As an editor user, I want saving after an edit to change only the bytes of the nodes I edited, so that my diff shows only my change.
+8. As an editor user who shares files with others, I want their indentation, line endings, quoting, and attribute order preserved, so that I don't create noise in their history.
+9. As an XML user, I want a file that is not well-formed to show me each error (line, column, reason) and the proposed **Repair** with every change highlighted before anything loads, so that nothing is fixed behind my back.
+10. As an XML user, I want to accept the **Repair** and get the tree, with the file on disk unchanged until I save, so that I decide when the fix is written.
+11. As an XML user, I want to decline the **Repair** and get the file in **Raw write** with the errors marked, so that I can fix it by hand without leaving tagy.
 
 ### Node kinds
 
-13. As an editor user, I want every item in the tree to be either an **Element**, the only kind with children, or a **Leaf node**, so that the model is simple to learn.
-14. As an editor user, I want an **Element** row to show its tag name and **Attributes**, so that I can identify it without opening it.
-15. As an editor user, I want a **Text node** row to show its text, so that I can read content in the tree.
-16. As an editor user, I want `<b class="x">world</b>` to appear as a `b` **Element** containing one **Text node**, so that text never secretly carries attributes.
-17. As an editor user, I want `<span>a<b>b</b>c</span>` to appear as a `span` with three children in order, so that **Mixed content** keeps its true order.
-18. As an editor user, I want a **Text node** to have no children and no **Attributes**, so that the only way to structure text is explicit.
-19. As an XML user, I want a **CDATA** section shown as a **Text node** with a CDATA marker, so that I read and edit it like any text.
-20. As an XML user, I want the CDATA shell kept on save, so that my `<![CDATA[ ]]>` source is unchanged.
-21. As an XML user, I want an edit that puts `]]>` inside **CDATA** refused with a reason, so that a save is always well-formed.
+12. As an editor user, I want every item in the tree to be either an **Element**, the only kind with children, or a **Leaf node**, so that the model is simple to learn.
+13. As an editor user, I want an **Element** row to show its tag name and **Attributes**, so that I can identify it without opening it.
+14. As an editor user, I want a **Text node** row to show its text, so that I can read content in the tree.
+15. As an editor user, I want `<b class="x">world</b>` to appear as a `b` **Element** containing one **Text node**, so that text never secretly carries attributes.
+16. As an editor user, I want `<span>a<b>b</b>c</span>` to appear as a `span` with three children in order, so that **Mixed content** keeps its true order.
+17. As an editor user, I want a **Text node** to have no children and no **Attributes**, so that the only way to structure text is explicit.
+18. As an XML user, I want a **CDATA** section shown as a **Text node** with a CDATA marker, so that I read and edit it like any text.
+19. As an XML user, I want the CDATA shell kept on save, so that my `<![CDATA[ ]]>` source is unchanged.
+20. As an XML user, I want an edit that puts `]]>` inside **CDATA** refused with a reason, so that a save is always well-formed.
 
 ### Comments
 
-22. As an editor user, I want each **Comment** shown as a row at its position among its siblings, so that I see comments where they are in the file.
-23. As an editor user, I want to edit a **Comment**'s text, so that I can keep notes current.
-24. As an editor user, I want to insert and delete a **Comment**, so that I can annotate the document.
-25. As an editor user, I want to show or hide all **Comments** with one toggle, so that I can focus on structure when I need to.
-26. As an editor user, I want to **Remark** a **Node** (turn it into a **Comment**), so that I can disable markup without deleting it.
-27. As an editor user, I want to un-**Remark** a **Comment** whose text parses as markup in its place, so that I can re-enable disabled markup.
-28. As an editor user, I want a **Remark** or un-**Remark** that would produce invalid markup refused with a reason, so that the document never breaks.
-29. As an editor user, I want a **Comment** directly above a **Node** to go with that **Node** when I delete it, so that its explanation doesn't become orphaned.
-30. As an editor user, I want a **Trailing comment** on the same line after a **Node** shown in the **Detail panel**, so that it stays attached without taking a row.
+21. As an editor user, I want each **Comment** shown as a row at its position among its siblings, so that I see comments where they are in the file.
+22. As an editor user, I want to edit a **Comment**'s text, so that I can keep notes current.
+23. As an editor user, I want to insert and delete a **Comment**, so that I can annotate the document.
+24. As an editor user, I want to show or hide all **Comments** with one toggle, so that I can focus on structure when I need to.
+25. As an editor user, I want to **Remark** a **Node** (turn it into a **Comment**), so that I can disable markup without deleting it.
+26. As an editor user, I want to un-**Remark** a **Comment** whose text parses as markup in its place, so that I can re-enable disabled markup.
+27. As an editor user, I want a **Remark** or un-**Remark** that would produce invalid markup refused with a reason, so that the document never breaks.
+28. As an editor user, I want a **Comment** directly above a **Node** to go with that **Node** when I delete it, so that its explanation doesn't become orphaned.
+29. As an editor user, I want a **Trailing comment** on the same line after a **Node** shown in the **Detail panel**, so that it stays attached without taking a row.
 
 ### Declarations
 
-31. As an XML user, I want the XML declaration, processing instructions, and the doctype shown as **Declaration** rows, so that everything in the file has a place in the tree.
-32. As an HTML user, I want `<!DOCTYPE html>` shown as a **Declaration** row, so that I see the document mode.
-33. As an editor user, I want to edit a **Declaration**'s raw text, so that I can change it without leaving tagy.
-34. As an editor user, I want **Format** and **Lint** never to touch a **Declaration** body, so that tagy doesn't reformat text it doesn't understand.
+30. As an XML user, I want the XML declaration, processing instructions, and the doctype shown as **Declaration** rows, so that everything in the file has a place in the tree.
+31. As an HTML user, I want `<!DOCTYPE html>` shown as a **Declaration** row, so that I see the document mode.
+32. As an editor user, I want to edit a **Declaration**'s raw text, so that I can change it without leaving tagy.
+33. As an editor user, I want **Format** and **Lint** never to touch a **Declaration** body, so that tagy doesn't reformat text it doesn't understand.
 
 ### Wrap and Unwrap
 
-35. As an editor user, I want to **Wrap** a selected **Text node** in a new **Element** by command, so that I can give text a tag.
-36. As an editor user, I want to **Wrap** several adjacent sibling **Nodes** in one new **Element**, so that I can group them.
-37. As an editor user, I want adding an **Attribute** to a **Text node** to **Wrap** it automatically, so that I don't have to wrap first and then add the attribute.
-38. As an editor user of HTML, I want an automatic **Wrap** to pre-fill the tag `span`, so that the common case needs no typing.
-39. As an editor user of generic XML, I want an automatic **Wrap** to leave the tag empty for me to fill, so that tagy never invents a tag my schema doesn't know.
-40. As an editor user of an XML **Dialect**, I want the **Dialect** to be able to supply its own default wrap tag, so that the default fits the vocabulary.
-41. As an editor user, I want to change the pre-filled wrap tag before or after the **Wrap**, so that the default is only a suggestion.
-42. As an editor user of Markdown, I want actions that would need an automatic **Wrap** to be refused, so that I don't create markup Markdown cannot express.
-43. As an editor user, I want to **Unwrap** an **Element**, removing it and keeping its children in place, so that I can undo a wrap or strip a tag.
+34. As an editor user, I want to **Wrap** a selected **Text node** in a new **Element** by command, so that I can give text a tag.
+35. As an editor user, I want to **Wrap** several adjacent sibling **Nodes** in one new **Element**, so that I can group them.
+36. As an editor user, I want adding an **Attribute** to a **Text node** to **Wrap** it automatically, so that I don't have to wrap first and then add the attribute.
+37. As an editor user of HTML, I want an automatic **Wrap** to pre-fill the tag `span`, so that the common case needs no typing.
+38. As an editor user of generic XML, I want an automatic **Wrap** to leave the tag empty for me to fill, so that tagy never invents a tag my schema doesn't know.
+39. As an editor user of an XML **Dialect**, I want the **Dialect** to be able to supply its own default wrap tag, so that the default fits the vocabulary.
+40. As an editor user, I want to change the pre-filled wrap tag before or after the **Wrap**, so that the default is only a suggestion.
+41. As an editor user of Markdown, I want actions that would need an automatic **Wrap** to be refused, so that I don't create markup Markdown cannot express.
+42. As an editor user, I want to **Unwrap** an **Element**, removing it and keeping its children in place, so that I can undo a wrap or strip a tag.
 
 ### Editing
 
-44. As an editor user, I want to edit a **Text node**'s text, so that I can change content.
-45. As an editor user, I want to rename an **Element**'s tag, so that I can change its meaning.
-46. As an editor user, I want to add, edit, rename, and remove **Attributes** in a key-value table in the **Detail panel**, so that attribute editing feels like confy.
-47. As an editor user, I want to insert a new **Node** before, after, or inside a selected **Node** by typing its markup into a field prefilled with a template for the **Source format**, so that I can extend the document in any format with one familiar step.
-48. As an editor user, I want a newly inserted **Node** to copy its siblings' indentation, so that the file still looks hand-written.
-49. As an editor user, I want to delete a **Node** and its subtree, so that I can remove content.
-50. As an editor user, I want an edit that would make the document invalid for its **Source format** to be refused with a message, leaving the document unchanged, so that I never save broken markup.
+43. As an editor user, I want to edit a **Text node**'s text, so that I can change content.
+44. As an editor user, I want to rename an **Element**'s tag, so that I can change its meaning.
+45. As an editor user, I want to add, edit, rename, and remove **Attributes** in a key-value table in the **Detail panel**, so that attribute editing feels like confy.
+46. As an editor user, I want to insert a new **Node** before, after, or inside a selected **Node** by typing its markup into a field prefilled with a template for the **Source format**, so that I can extend the document in any format with one familiar step.
+47. As an editor user, I want a newly inserted **Node** to copy its siblings' indentation, so that the file still looks hand-written.
+48. As an editor user, I want to delete a **Node** and its subtree, so that I can remove content.
+49. As an editor user, I want an edit that would make the document invalid for its **Source format** to be refused with a message, leaving the document unchanged, so that I never save broken markup.
 
 ### Undo, move, copy and paste, search
 
-51. As an editor user, I want to undo and redo every edit, including a **Raw write** Apply and an accepted **Repair**, so that no change is a risk.
-52. As an editor user, I want undo to bring back the same selection and collapse state, so that I land where I was.
-53. As an editor user, I want to move a **Node** up or down among its siblings, so that I can reorder content.
-54. As an editor user, I want to move a **Node** into another parent, so that I can restructure the document.
-55. As an editor user, I want a moved **Node** to keep its leading comments and **Trailing comment** and fit its new siblings' indentation, so that the file still reads well.
-56. As an editor user, I want to copy or cut a **Node** (or adjacent siblings) as markup text, so that I can reuse it here or in another app.
-57. As an editor user, I want to paste markup text before, after, or inside a **Node**, refused with a reason when it does not parse there, so that pasting never breaks the document.
-58. As an editor user, I want to search tags, **Attribute** names and values, and text, stepping through the matches, so that I can find things in a large document.
-59. As an editor user, I want to filter the tree to matching **Nodes** and their ancestors, so that I can focus on what I'm looking for.
+50. As an editor user, I want to undo and redo every edit, including a **Raw write** Apply and an accepted **Repair**, so that no change is a risk.
+51. As an editor user, I want undo to bring back the same selection and collapse state, so that I land where I was.
+52. As an editor user, I want to move a **Node** up or down among its siblings, so that I can reorder content.
+53. As an editor user, I want to move a **Node** into another parent, so that I can restructure the document.
+54. As an editor user, I want a moved **Node** to keep its leading comments and **Trailing comment** and fit its new siblings' indentation, so that the file still reads well.
+55. As an editor user, I want to copy or cut a **Node** (or adjacent siblings) as markup text, so that I can reuse it here or in another app.
+56. As an editor user, I want to paste markup text before, after, or inside a **Node**, refused with a reason when it does not parse there, so that pasting never breaks the document.
+57. As an editor user, I want to search tags, **Attribute** names and values, and text, stepping through the matches, so that I can find things in a large document.
+58. As an editor user, I want to filter the tree to matching **Nodes** and their ancestors, so that I can focus on what I'm looking for.
 
 ### Raw pane and Breadcrumb
 
-60. As an editor user, I want to switch between the tree and a **Raw view** of the whole document at any time, so that I can see the markup itself.
-61. As an editor user, I want to edit the whole document as text in **Raw write**, then Apply or Cancel, so that I can make edits the tree has no operation for.
-62. As an editor user, I want an Apply whose text does not parse to show the errors and a **Repair** proposal, letting me accept it or keep editing, so that a bad buffer never replaces a good document.
-63. As an editor user, I want selecting a **Node** in the tree to select its source in the **Raw pane**, so that I see exactly which text it is.
-64. As an editor user, I want moving the caret in the **Raw pane** to reveal and select the **Node** it sits in, so that I can find text in the tree.
-65. As an editor user, I want a **Breadcrumb** showing the path from the root to the selected **Node**, live in the tree and the **Raw pane**, so that I always know where I am.
-66. As an editor user, I want to pick a **Breadcrumb** segment to select that ancestor, so that I can climb the tree in one step.
+59. As an editor user, I want to switch between the tree and a **Raw view** of the whole document at any time, so that I can see the markup itself.
+60. As an editor user, I want to edit the whole document as text in **Raw write**, then Apply or Cancel, so that I can make edits the tree has no operation for.
+61. As an editor user, I want an Apply whose text does not parse to show the errors and a **Repair** proposal, letting me accept it or keep editing, so that a bad buffer never replaces a good document.
+62. As an editor user, I want selecting a **Node** in the tree to select its source in the **Raw pane**, so that I see exactly which text it is.
+63. As an editor user, I want moving the caret in the **Raw pane** to reveal and select the **Node** it sits in, so that I can find text in the tree.
+64. As an editor user, I want a **Breadcrumb** showing the path from the root to the selected **Node**, live in the tree and the **Raw pane**, so that I always know where I am.
+65. As an editor user, I want to pick a **Breadcrumb** segment to select that ancestor, so that I can climb the tree in one step.
 
 ### Whitespace
 
-67. As an editor user, I want whitespace-only **Text nodes** that contain a line break (indentation) hidden from the tree, so that the tree is not cluttered with layout.
-68. As an editor user, I want whitespace on one line, such as the space in `<b>a</b> <i>b</i>`, shown as content, so that I can see and edit spaces that affect rendering.
-69. As an editor user, I want all whitespace shown inside `<pre>` and inside `xml:space="preserve"`, so that I can see every character where whitespace is meaningful.
-70. As an editor user, I want hidden whitespace still kept and written back unchanged, so that hiding is only a view.
-71. As an XML user, I want a whitespace-only **CDATA** section always shown, so that I can see, select, and delete a section the author wrote on purpose.
-72. As an editor user, I want **Trailing whitespace** kept as it is unless I edit that text or run **Format**, so that tagy never makes invisible changes.
-73. As an editor user, I want a show-whitespace toggle in the **Raw pane** and **Detail panel** text fields, so that I can see **Trailing whitespace** when it matters.
-74. As an editor user, I want inserts, moves, and pastes never to add **Trailing whitespace**, so that tagy's own output is clean.
-75. As an editor user, I want a **Node**'s **Trailing blank lines** to go with it when I delete, move, or cut it, so that the spacing between the remaining **Nodes** stays as it was.
-76. As a Markdown user, I want every edit to keep at least one blank line between blocks that need one, so that tagy never merges two paragraphs.
-77. As an editor user, I want the **Detail panel** to show how many **Trailing blank lines** follow the selected **Node**, so that I can see spacing the tree hides.
+66. As an editor user, I want whitespace-only **Text nodes** that contain a line break (indentation) hidden from the tree, so that the tree is not cluttered with layout.
+67. As an editor user, I want whitespace on one line, such as the space in `<b>a</b> <i>b</i>`, shown as content, so that I can see and edit spaces that affect rendering.
+68. As an editor user, I want all whitespace shown inside `<pre>` and inside `xml:space="preserve"`, so that I can see every character where whitespace is meaningful.
+69. As an editor user, I want hidden whitespace still kept and written back unchanged, so that hiding is only a view.
+70. As an XML user, I want a whitespace-only **CDATA** section always shown, so that I can see, select, and delete a section the author wrote on purpose.
+71. As an editor user, I want **Trailing whitespace** kept as it is unless I edit that text or run **Format**, so that tagy never makes invisible changes.
+72. As an editor user, I want a show-whitespace toggle in the **Raw pane** and **Detail panel** text fields, so that I can see **Trailing whitespace** when it matters.
+73. As an editor user, I want inserts, moves, and pastes never to add **Trailing whitespace**, so that tagy's own output is clean.
+74. As an editor user, I want a **Node**'s **Trailing blank lines** to go with it when I delete, move, or cut it, so that the spacing between the remaining **Nodes** stays as it was.
+75. As a Markdown user, I want every edit to keep at least one blank line between blocks that need one, so that tagy never merges two paragraphs.
+76. As an editor user, I want the **Detail panel** to show how many **Trailing blank lines** follow the selected **Node**, so that I can see spacing the tree hides.
 
 ### Node identity and collapse
 
-78. As an editor user, I want my selection to stay on the same **Node** after an edit elsewhere, so that the cursor doesn't jump.
-79. As an editor user, I want a collapsed **Node** to stay collapsed after unrelated edits, so that my view is stable while I work.
-80. As an editor user, I want **Mixed content** collapsed into one row by default and element-only children expanded, so that prose reads as prose and structure reads as structure.
-81. As an editor user, I want to toggle any **Node** between collapsed and expanded, so that I can override the default.
-82. As an editor user, I want collapse state to reset to the default when I reopen a file, so that tagy keeps no hidden per-file state.
+77. As an editor user, I want my selection to stay on the same **Node** after an edit elsewhere, so that the cursor doesn't jump.
+78. As an editor user, I want a collapsed **Node** to stay collapsed after unrelated edits, so that my view is stable while I work.
+79. As an editor user, I want **Mixed content** collapsed into one row by default and element-only children expanded, so that prose reads as prose and structure reads as structure.
+80. As an editor user, I want to toggle any **Node** between collapsed and expanded, so that I can override the default.
+81. As an editor user, I want collapse state to reset to the default when I reopen a file, so that tagy keeps no hidden per-file state.
 
 ### Value types
 
-83. As an editor user, I want every value kept exactly as written (`1.0` stays `1.0`, `yes` stays `yes`), so that tagy never rewrites my data by guessing types.
+82. As an editor user, I want every value kept exactly as written (`1.0` stays `1.0`, `yes` stays `yes`), so that tagy never rewrites my data by guessing types.
 
 ### Row layout and Detail panel
 
-84. As an editor user, I want an **Element** row to show the tag and **Attributes** on one line, truncated when long, so that rows stay one line high.
-85. As an editor user, I want selecting a row to open the **Detail panel** with the full **Attributes** as a key-value table, so that I can see what was truncated and edit it.
-86. As an editor user, I want the same rows and **Detail panel** content in the TUI, web, and app, so that switching hosts doesn't change what I see.
+83. As an editor user, I want an **Element** row to show the tag and **Attributes** on one line, truncated when long, so that rows stay one line high.
+84. As an editor user, I want selecting a row to open the **Detail panel** with the full **Attributes** as a key-value table, so that I can see what was truncated and edit it.
+85. As an editor user, I want the same rows and **Detail panel** content in the TUI, web, and app, so that switching hosts doesn't change what I see.
 
 ### Front matter
 
-87. As a Markdown user, I want `---` YAML or `+++` TOML **Front matter** shown as one **Declaration** of kind `front_matter` with body language YAML or TOML, so that it has a place in the tree.
-88. As a Markdown user, I want the **Front matter** body kept as raw text and written back unchanged, so that tagy never reformats my metadata.
-89. As a Markdown user, I want to edit the raw **Front matter** text, so that I can change metadata before the key-value editor exists (W10).
+86. As a Markdown user, I want `---` YAML or `+++` TOML **Front matter** shown as one **Declaration** of kind `front_matter` with body language YAML or TOML, so that it has a place in the tree.
+87. As a Markdown user, I want the **Front matter** body kept as raw text and written back unchanged, so that tagy never reformats my metadata.
+88. As a Markdown user, I want to edit the raw **Front matter** text, so that I can change metadata before the key-value editor exists (W10).
 
 ### Large files
 
-90. As an editor user, I want a 10 MB XML file to open in about a second and each edit to show at once, so that big files feel like small ones.
-91. As an editor user, I want a warning before opening a very large file, so that I know it may be slow and can back out.
+89. As an editor user, I want a 10 MB XML file to open in about a second and each edit to show at once, so that big files feel like small ones.
+90. As an editor user, I want a warning before opening a very large file, so that I know it may be slow and can back out.
 
 ### Hosts
 
-92. As a terminal user, I want the same tree and edits in the TUI, so that I can work over SSH.
-93. As a browser user, I want the same tree and edits on the web with no install, so that I can edit a file anywhere.
-94. As a desktop or mobile user, I want the same tree and edits in the app, with native open and save, so that tagy works like a normal app.
-95. As a maintainer, I want all hosts driven by one **Session** in the core, so that a behavior fixed once is fixed everywhere.
+91. As a terminal user, I want the same tree and edits in the TUI, so that I can work over SSH.
+92. As a browser user, I want the same tree and edits on the web with no install, so that I can edit a file anywhere.
+93. As a desktop or mobile user, I want the same tree and edits in the app, with native open and save, so that tagy works like a normal app.
+94. As a maintainer, I want all hosts driven by one **Session** in the core, so that a behavior fixed once is fixed everywhere.
 
 ## Implementation Decisions
 
@@ -478,8 +477,9 @@ the same.
 
 ### Dialects (W3)
 
-- **Dialect detection**: file extension first; when the extension is ambiguous (e.g. `.xml`),
-  root element name and namespace.
+- **Dialect detection** in the first wave uses the file extension only; `.xml` is plain XML. A
+  wrong guess only leaves the default wrap tag empty. Root element and namespace detection comes
+  with the first **Dialect** feature that needs it (W3).
 - In this spec a **Dialect** supplies only a default automatic wrap tag, from a fixed table in the
   core. There is no **Dialect** extension point in the first wave; it is designed with its first
   real feature (e.g. SVG preview, W3).
