@@ -1,5 +1,5 @@
 # Document tree and editing session
-Status: Draft
+Status: Approved
 
 The first spec (BACKLOG O1). It covers the **Document tree** model (**Element** and **Leaf node**
 variants), **Wrap**, **Comments** and **Remark**, **Declarations**, whitespace, **Node** identity,

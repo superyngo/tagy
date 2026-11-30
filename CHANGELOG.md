@@ -3,6 +3,7 @@
 ## [Unreleased]
 
 ### 2026-11-30
+- docs: approve the O1 spec; O1 moves to Done
 - docs: memo records that Repair stays in the O1 first wave, closing the simplification review
 - docs: O1 drops the "Blank after" count and the Detail panel show-whitespace toggle
 - docs: O1 Raw pane is always editable; Raw view and Raw write merge into one state driven by unapplied changes

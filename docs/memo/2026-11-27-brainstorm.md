@@ -41,7 +41,7 @@
 
 ### 待處理
 
-- 寫三份 spec：O1 節點模型等（草稿：`../spec/2026-11-27-document-tree.md`）；O2 格式化與 lint；O3 Validate。O2、O3 引用 O1。
+- 寫三份 spec：O1 節點模型等（2026-11-30 已核准：`../spec/2026-11-27-document-tree.md`）；O2 格式化與 lint；O3 Validate。O2、O3 引用 O1。
 
 ---
 
