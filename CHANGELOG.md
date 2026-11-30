@@ -3,6 +3,7 @@
 ## [Unreleased]
 
 ### 2026-11-30
+- docs: O3 edge cases: refetch on location change, no tree no Validate, placement, broken schema
 - docs: O3 schema-guided editing to Watching W21
 - docs: O3 whole-document Validate deferred 300 ms; incremental to Watching W20
 - docs: O3 schema fetch handshake, multi-round includes, failures as warnings
