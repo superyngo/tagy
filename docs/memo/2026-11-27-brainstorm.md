@@ -35,6 +35,8 @@
 
 - **混合內容的顯示**：預設自動判斷（子節點有文字就收合成一行，全是 element 就展開）；使用者可手動切換，狀態只記到本次編輯結束（W8）。收合與展開只是畫面，不改模型。
 
+- **解析器（待 spike 驗證，O4）**：沿用 confy 的 `rowan` 當共同無損語法樹，節點樹是它的檢視。XML 自寫 lexer／parser（嚴格＋寬鬆，寬鬆用於 Repair）；HTML 用 `html5gum` 切 token、自己建樹（`html5ever` 不給位置且會搬節點），與瀏覽器樹不同處由 Lint 回報；Markdown 用 `pulldown-cmark` 的 offset iterator 轉成 CommonMark XML 名稱。
+
 ### 待處理
 
 - 寫三份 spec：O1 節點模型等（草稿：`../spec/2026-11-27-document-tree.md`）；O2 格式化與 lint；O3 Validate。O2、O3 引用 O1。
@@ -172,3 +174,4 @@
 - 使用者同意第 4 項的三處補充細節：Apply 後原文未變的節點盡量保留 ID；Raw write 有未 Apply 的修改時暫停游標對應；breadcrumb 對葉節點以種類結尾。
 5. 復原／重做、搬移、複製貼上、搜尋：我建議前兩者第一版、後兩者延後（Raw pane 可暫代）。使用者決定：全部放進第一版。（定案，W14）細節由我補（搬移時的縮排、貼上的解析方式、搜尋預設不分大小寫的純文字），使用者確認定案。
 6. 大檔案效能：confy 無前例（設定檔小）。決定五點：效能目標（10 MB XML：原生 1 秒、網頁 3 秒開檔，編輯 50 毫秒更新，benchmark 進 CI）、Snapshot 只帶可見範圍、復原只存每步變動、大檔即時檢查交給 O2／O3、超過 50 MB 先警告，串流列入 Watching。（定案，W15）
+7. 解析器：需求是無損、純 Rust 可編 wasm、XML 寬鬆模式、位置對回節點、效能目標。決定：上述方案先暫定，O1 核准後、寫正式程式碼前做 spike 驗證（往返、wasm、10 MB 效能、Repair、HTML 與瀏覽器差異）；通過才定案，不通過就回頭換。（暫定，O4）

@@ -495,10 +495,14 @@ the same.
 
 Not decided by this spec; each needs a decision before or during implementation:
 
-- Parsers: which XML, HTML, and Markdown parsers, and how each keeps source spans for the lossless
-  round trip (confy uses `rowan` for its lossless tree). HTML5 parsers and common Markdown
-  parsers do not keep exact source text; this is the main technical risk. The XML side also needs
-  a lenient mode that produces the **Repair** proposal.
+- Parsers (main technical risk; tentative plan, confirmed or replaced by the parser spike, O4):
+  `rowan` as the shared lossless syntax tree, as in confy, with the **Document tree** as a view
+  over it. XML (with **Dialects** and XHTML): a hand-written lexer and parser into `rowan` with
+  strict and lenient modes (lenient produces the **Repair** proposal). HTML: the `html5gum`
+  tokenizer (WHATWG tokenizer, pure Rust, source spans) with tagy's own tree building, since
+  `html5ever` gives no spans and moves nodes; where tagy's tree differs from a browser's, **Lint**
+  reports it. Markdown: `pulldown-cmark`'s offset iterator mapped to **CommonMark XML** names,
+  with markers kept in the source text.
 - Search options beyond plain case-insensitive text (regular expressions, search inside one
   field only).
 - Trailing blanks (raised 2026-11-30): spaces and tabs at the end of each line, before the line

@@ -3,6 +3,7 @@
 ## [Unreleased]
 
 ### 2026-11-30
+- docs: O1 spec — tentative parser plan; BACKLOG O4 parser spike
 - docs: O1 spec — performance targets, windowed Snapshot, large-file warning; O2/O3 note live-check speed; W15
 - docs: memo — W14 details (undo scope, move indentation, paste parsing, search defaults) confirmed
 - docs: O1 spec — undo/redo, move, copy and paste, search and filter in the first wave (W14)
