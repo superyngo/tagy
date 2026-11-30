@@ -6,7 +6,7 @@ variants), **Wrap**, **Comments** and **Remark**, **Declarations**, whitespace, 
 row layout, **Front matter**, the **Raw pane** with two-way mapping, the **Breadcrumb**, and
 **Repair** of files that do not parse, all behind one test seam: the core **Session**. The
 **Format**/**Lint** spec (O2) and the **Validate** spec (O3) build on this one. Decisions come
-from `docs/memo/2026-11-27-brainstorm.md` and BACKLOG W1–W15; this spec restates them and does
+from `docs/memo/2026-11-27-brainstorm.md` and BACKLOG W1–W16; this spec restates them and does
 not change them.
 
 ## Problem Statement
@@ -133,43 +133,49 @@ the same.
 70. As an editor user, I want all whitespace shown inside `<pre>` and inside `xml:space="preserve"`, so that I can see every character where whitespace is meaningful.
 71. As an editor user, I want hidden whitespace still kept and written back unchanged, so that hiding is only a view.
 72. As an XML user, I want a whitespace-only **CDATA** section always shown, so that I can see, select, and delete a section the author wrote on purpose.
+73. As an editor user, I want **Trailing whitespace** kept as it is unless I edit that text or run **Format**, so that tagy never makes invisible changes.
+74. As an editor user, I want a show-whitespace toggle in the **Raw pane** and **Detail panel** text fields, so that I can see **Trailing whitespace** when it matters.
+75. As an editor user, I want inserts, moves, and pastes never to add **Trailing whitespace**, so that tagy's own output is clean.
+76. As an editor user, I want a **Node**'s **Trailing blank lines** to go with it when I delete, move, or cut it, so that the spacing between the remaining **Nodes** stays as it was.
+77. As a Markdown user, I want every edit to keep at least one blank line between blocks that need one, so that tagy never merges two paragraphs.
+78. As an editor user, I want the **Detail panel** to show how many **Trailing blank lines** follow the selected **Node**, so that I can see spacing the tree hides.
 
 ### Node identity and collapse
 
-73. As an editor user, I want my selection to stay on the same **Node** after an edit elsewhere, so that the cursor doesn't jump.
-74. As an editor user, I want a collapsed **Node** to stay collapsed after unrelated edits, so that my view is stable while I work.
-75. As an editor user, I want **Mixed content** collapsed into one row by default and element-only children expanded, so that prose reads as prose and structure reads as structure.
-76. As an editor user, I want to toggle any **Node** between collapsed and expanded, so that I can override the default.
-77. As an editor user, I want collapse state to reset to the default when I reopen a file, so that tagy keeps no hidden per-file state.
+79. As an editor user, I want my selection to stay on the same **Node** after an edit elsewhere, so that the cursor doesn't jump.
+80. As an editor user, I want a collapsed **Node** to stay collapsed after unrelated edits, so that my view is stable while I work.
+81. As an editor user, I want **Mixed content** collapsed into one row by default and element-only children expanded, so that prose reads as prose and structure reads as structure.
+82. As an editor user, I want to toggle any **Node** between collapsed and expanded, so that I can override the default.
+83. As an editor user, I want collapse state to reset to the default when I reopen a file, so that tagy keeps no hidden per-file state.
 
 ### Value types
 
-78. As an editor user, I want every value kept exactly as written (`1.0` stays `1.0`, `yes` stays `yes`), so that tagy never rewrites my data by guessing types.
-79. As an editor user, I want tagy later to offer type-aware inputs (dropdown for an enumeration, checkbox for a boolean, swatch for a color) when a schema or **Dialect** knows an **Attribute**'s **Value type**, so that I enter valid values faster.
+84. As an editor user, I want every value kept exactly as written (`1.0` stays `1.0`, `yes` stays `yes`), so that tagy never rewrites my data by guessing types.
+85. As an editor user, I want tagy later to offer type-aware inputs (dropdown for an enumeration, checkbox for a boolean, swatch for a color) when a schema or **Dialect** knows an **Attribute**'s **Value type**, so that I enter valid values faster.
 
 ### Row layout and Detail panel
 
-80. As an editor user, I want an **Element** row to show the tag and **Attributes** on one line, truncated when long, so that rows stay one line high.
-81. As an editor user, I want selecting a row to open the **Detail panel** with the full **Attributes** as a key-value table, so that I can see what was truncated and edit it.
-82. As an editor user, I want the same rows and **Detail panel** content in the TUI, web, and app, so that switching hosts doesn't change what I see.
+86. As an editor user, I want an **Element** row to show the tag and **Attributes** on one line, truncated when long, so that rows stay one line high.
+87. As an editor user, I want selecting a row to open the **Detail panel** with the full **Attributes** as a key-value table, so that I can see what was truncated and edit it.
+88. As an editor user, I want the same rows and **Detail panel** content in the TUI, web, and app, so that switching hosts doesn't change what I see.
 
 ### Front matter
 
-83. As a Markdown user, I want `---` YAML or `+++` TOML **Front matter** shown as one **Declaration** of kind `front_matter` with body language YAML or TOML, so that it has a place in the tree.
-84. As a Markdown user, I want the **Front matter** body kept as raw text and written back unchanged, so that tagy never reformats my metadata.
-85. As a Markdown user, I want to edit the raw **Front matter** text, so that I can change metadata before the key-value editor exists (W10).
+89. As a Markdown user, I want `---` YAML or `+++` TOML **Front matter** shown as one **Declaration** of kind `front_matter` with body language YAML or TOML, so that it has a place in the tree.
+90. As a Markdown user, I want the **Front matter** body kept as raw text and written back unchanged, so that tagy never reformats my metadata.
+91. As a Markdown user, I want to edit the raw **Front matter** text, so that I can change metadata before the key-value editor exists (W10).
 
 ### Large files
 
-86. As an editor user, I want a 10 MB XML file to open in about a second and each edit to show at once, so that big files feel like small ones.
-87. As an editor user, I want a warning before opening a very large file, so that I know it may be slow and can back out.
+92. As an editor user, I want a 10 MB XML file to open in about a second and each edit to show at once, so that big files feel like small ones.
+93. As an editor user, I want a warning before opening a very large file, so that I know it may be slow and can back out.
 
 ### Hosts
 
-88. As a terminal user, I want the same tree and edits in the TUI, so that I can work over SSH.
-89. As a browser user, I want the same tree and edits on the web with no install, so that I can edit a file anywhere.
-90. As a desktop or mobile user, I want the same tree and edits in the app, with native open and save, so that tagy works like a normal app.
-91. As a maintainer, I want all hosts driven by one **Session** in the core, so that a behavior fixed once is fixed everywhere.
+94. As a terminal user, I want the same tree and edits in the TUI, so that I can work over SSH.
+95. As a browser user, I want the same tree and edits on the web with no install, so that I can edit a file anywhere.
+96. As a desktop or mobile user, I want the same tree and edits in the app, with native open and save, so that tagy works like a normal app.
+97. As a maintainer, I want all hosts driven by one **Session** in the core, so that a behavior fixed once is fixed everywhere.
 
 ## Implementation Decisions
 
@@ -332,7 +338,7 @@ the same.
   **Node**'s ID and its subtree's IDs, and is refused when the result would be invalid for the
   **Source format** (same rule as every edit).
 - A moved **Node** takes the indentation of its new siblings, as an inserted **Node** does; lines
-  inside it shift by the same amount. Inside `<pre>` and `xml:space="preserve"` nothing is
+  inside it shift by the same amount, except blank lines, which stay empty. Inside `<pre>` and `xml:space="preserve"` nothing is
   re-indented.
 - Copy returns the selected **Node** (or adjacent siblings) as its source text; the host puts it
   on the clipboard. Cut is copy plus delete. The core never touches the clipboard itself.
@@ -383,6 +389,27 @@ the same.
 - An inserted **Node** takes the indentation of its preceding sibling, or of its following sibling
   when it is first; under an empty parent, the parent's indentation plus the unit inferred from
   the file.
+
+### Trailing whitespace and Trailing blank lines
+
+- **Trailing whitespace** (spaces and tabs before a line break) is kept byte-for-byte; only an
+  edit to that text or **Format** can change it. Its meaning differs by **Source format**: a
+  Markdown hard line break (two or more spaces), XML character data, HTML collapsible space.
+- A show-whitespace toggle in the **Raw pane** and in **Detail panel** text fields draws line-end
+  spaces as `·` and tabs as `→`. It is view state, off by default; tree rows do not mark it.
+- tagy never creates **Trailing whitespace**: inserted, moved, and pasted **Nodes** leave blank
+  lines empty instead of indenting them.
+- **Trailing blank lines** (after confy's Block): the run of blank lines right after a **Node**
+  belongs to it. Delete, move, and cut take them with the **Node**; copy and **Remark** do not
+  include them. They already exist as whitespace-only **Text nodes** (W7), so nothing new is
+  stored.
+- In Markdown, blank lines are syntax. After any **Intent**, blocks that need a blank line between
+  them keep at least one, so paragraphs and lists never merge.
+- The **Detail panel** shows a read-only "Blank after" count for the selected **Node**.
+- **Format** strips **Trailing whitespace** except Markdown hard line breaks and inside `<pre>`,
+  `xml:space="preserve"`, **CDATA**, **Comments**, and **Declarations**; **Lint** reports it,
+  fixed by **Format** rather than a one-click fix; whether **Format** limits runs of blank lines
+  is decided in O2.
 
 ### Values and Value types
 
@@ -470,6 +497,9 @@ the same.
     pastes leave serialize output identical; copy then paste round-trips the source text.
   - Search and filter: matches across tag, **Attribute**, and **Leaf node** text; filter keeps
     ancestors; neither changes serialize output.
+  - **Trailing whitespace** and **Trailing blank lines**: untouched on unrelated edits; inserts,
+    moves, and pastes create none; delete, move, and cut carry the blank lines; Markdown edits
+    never merge blocks.
   - Benchmarks: load, a single **Intent**, and a windowed **Snapshot** on 1 MB and 10 MB
     fixtures, tracked in CI against the performance targets.
   - wasm gate: `tagy-core` builds for `wasm32-unknown-unknown` in CI, and a check that the core
@@ -505,5 +535,3 @@ Not decided by this spec; each needs a decision before or during implementation:
   with markers kept in the source text.
 - Search options beyond plain case-insensitive text (regular expressions, search inside one
   field only).
-- Trailing blanks (raised 2026-11-30): spaces and tabs at the end of each line, before the line
-  break — how they are kept, shown, and treated by edits and **Format**.

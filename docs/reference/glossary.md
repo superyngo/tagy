@@ -187,3 +187,13 @@ tagy's proposal for an XML-family text that is not well-formed: each error (line
 and the proposed changes as a diff. Applied only when the user accepts; declining opens or keeps
 **Raw write**.
 _Avoid_: Auto-fix, recovery, Lint fix.
+
+**Trailing whitespace**:
+Spaces and tabs at the end of a line, before the line break. Kept byte-for-byte; only an edit to
+that text or **Format** changes it. In Markdown, two or more are a hard line break.
+_Avoid_: Trailing blanks (ambiguous with **Trailing blank lines**), trailing spaces.
+
+**Trailing blank lines**:
+The run of blank lines right after a **Node**, owned by it (after confy's Block): delete, move,
+and cut take them along. The **Detail panel** shows the count as "Blank after".
+_Avoid_: Trailing blanks (ambiguous with **Trailing whitespace**), blank after (the field label, not the term).
