@@ -551,10 +551,13 @@ Not decided by this spec; each needs a decision before or during implementation:
 
 - Parsers (main technical risk; tentative plan, confirmed or replaced by the parser spike, O4):
   `rowan` as the shared lossless syntax tree, as in confy, with the **Document tree** as a view
-  over it. XML (with **Dialects** and XHTML): a hand-written lexer and parser into `rowan` with
-  strict and lenient modes (lenient produces the **Repair** proposal). HTML: the `html5gum`
-  tokenizer (WHATWG tokenizer, pure Rust, source spans) with tagy's own tree building, since
-  `html5ever` gives no spans and moves nodes; where tagy's tree differs from a browser's, **Lint**
+  over it. XML (with **Dialects** and XHTML) and HTML: one hand-written lexer and parser into
+  `rowan` with an XML profile (strict, plus lenient for the **Repair** proposal) and an HTML
+  profile (case-insensitive names, void elements, raw-text `script` and `style`, optional end
+  tags, unquoted attributes). Lenient XML and HTML need mostly the same recovery, so one parser
+  gives one span mapping. Fallback, only if the HTML profile fails the spike's HTML corpus: the
+  `html5gum` tokenizer (WHATWG, pure Rust, source spans) with tagy's own tree building, since
+  `html5ever` gives no spans and moves nodes. Where tagy's tree differs from a browser's, **Lint**
   reports it. Markdown: `pulldown-cmark`'s offset iterator mapped to **CommonMark XML** names,
   with markers kept in the source text.
 - Search options beyond plain case-insensitive text (regular expressions, search inside one

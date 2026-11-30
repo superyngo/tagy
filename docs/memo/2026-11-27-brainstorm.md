@@ -37,7 +37,7 @@
 
 - **混合內容的顯示**：預設自動判斷（子節點有文字就收合成一行，全是 element 就展開）；使用者可手動切換，狀態只記到本次編輯結束（W8）。收合與展開只是畫面，不改模型。
 
-- **解析器（待 spike 驗證，O4）**：沿用 confy 的 `rowan` 當共同無損語法樹，節點樹是它的檢視。XML 自寫 lexer／parser（嚴格＋寬鬆，寬鬆用於 Repair）；HTML 用 `html5gum` 切 token、自己建樹（`html5ever` 不給位置且會搬節點），與瀏覽器樹不同處由 Lint 回報；Markdown 用 `pulldown-cmark` 的 offset iterator 轉成 CommonMark XML 名稱。
+- **解析器（待 spike 驗證，O4）**：沿用 confy 的 `rowan` 當共同無損語法樹，節點樹是它的檢視。XML 與 HTML 共用一個自寫 lexer／parser，分兩種設定：XML（嚴格＋寬鬆，寬鬆用於 Repair）與 HTML（大小寫不分、void 元素、script／style、可省略結尾、無引號屬性）；HTML 設定過不了測試集才改用 `html5gum` 切 token、自己建樹（`html5ever` 不給位置且會搬節點），與瀏覽器樹不同處由 Lint 回報；Markdown 用 `pulldown-cmark` 的 offset iterator 轉成 CommonMark XML 名稱。
 
 ### 待處理
 
@@ -184,7 +184,7 @@
 核准 O1 前，使用者要求自問：有沒有更聰明的實作捷徑？有沒有疊床架屋？我提出九點（皆為提案，逐項討論）：
 
 1. 原文為唯一真相，所有操作走同一條編輯管線（替換 → 局部重新解析 → 比對預期的樹）。決定：採用，寫入 spec「Edit pipeline」，O4 驗收加入 10 MB 單次操作 50 毫秒。
-2. XML 與 HTML 共用一個自寫 parser（兩種設定），取代 html5gum＋自建樹。（待討論）
+2. XML 與 HTML 共用一個自寫 parser（兩種設定），取代 html5gum＋自建樹。決定：採用，O4 先做兩種設定，HTML 測試集過不了才退回 html5gum。
 3. 插入新節點＝貼上片段（使用者輸入或範本）；Markdown 插入的就是 Markdown 文字。（待討論）
 4. 三個空的擴充點（宣告內文、值型別、方言）第一波先不建，只留欄位。（待討論）
 5. 方言偵測第一波只看副檔名，根元素／namespace 偵測延後。（待討論）
