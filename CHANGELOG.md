@@ -3,6 +3,7 @@
 ## [Unreleased]
 
 ### 2026-11-30
+- feat: O4 spike step 3, HTML profile over html5gum tokens, measured against html5lib-tests tree-construction
 - feat: O4 spike step 2, strict/lenient XML parser measured against W3C XML Conformance Test Suite
 - feat: scaffold the O4 spike workspace and fetch its corpora (step 1)
 - docs: draft the O4 spike plan
