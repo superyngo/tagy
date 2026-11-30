@@ -3,6 +3,7 @@
 ## [Unreleased]
 
 ### 2026-11-30
+- docs: O5 component sketches — View row node kinds, search/filter bar, Repair proposal screen
 - docs: decide O5 shell layout (Problems list as a bottom drawer), design/ TSX+Tailwind mock-ups added
 - docs: close O4 in BACKLOG, revise O1 and O3 specs with the spike's findings (xsd-schema chosen, dtd2xsd proven, one known not-wf gap tracked as W23)
 - feat: O4 spike step 8, hand-written DTD-to-XSD translator proven on the full XHTML 1.0 Strict and DocBook 4.5 DTDs

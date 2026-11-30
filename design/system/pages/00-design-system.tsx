@@ -1,6 +1,6 @@
 import type { Markup } from "@design/jsx/jsx-runtime";
 import { Figure, Page, Row, Section } from "../components/page.tsx";
-import { DetailField, ProblemRow, SEVERITIES, SeverityMark, TreeRow } from "../components/shell.tsx";
+import { DetailField, ProblemRow, SearchBar, SEVERITIES, SeverityMark, TreeRow } from "../components/shell.tsx";
 
 export default function DesignSystem(): Markup {
   return (
@@ -37,6 +37,57 @@ export default function DesignSystem(): Markup {
           <Figure title="with severity" caption="Bubbles from a descendant Problem.">
             <div class="w-48 rounded-panel bg-panel p-2 shadow-panel">
               <TreeRow depth={1} label="<body>" state="default" severity="error" />
+            </div>
+          </Figure>
+        </Row>
+      </Section>
+
+      <Section
+        title="Tree row — node kinds"
+        description="Element disclosure, a CDATA marker, and a Declaration's subtler tone. A whitespace-only Text node has no display text, so it draws no row at all."
+      >
+        <Row columns={5}>
+          <Figure title="Element, expanded">
+            <div class="w-48 rounded-panel bg-panel p-2 shadow-panel">
+              <TreeRow depth={1} label="<ul>" state="default" disclosure="expanded" />
+            </div>
+          </Figure>
+          <Figure title="Element, collapsed">
+            <div class="w-48 rounded-panel bg-panel p-2 shadow-panel">
+              <TreeRow depth={1} label="<ul>" state="default" disclosure="collapsed" />
+            </div>
+          </Figure>
+          <Figure title="Text node">
+            <div class="w-48 rounded-panel bg-panel p-2 shadow-panel">
+              <TreeRow depth={2} label="Hello world" state="default" />
+            </div>
+          </Figure>
+          <Figure title="CDATA" caption="A Text node with the CDATA flag.">
+            <div class="w-48 rounded-panel bg-panel p-2 shadow-panel">
+              <TreeRow depth={2} label="raw <markup> inside" state="default" cdata />
+            </div>
+          </Figure>
+          <Figure title="Declaration" caption="Format and Lint never touch it.">
+            <div class="w-48 rounded-panel bg-panel p-2 shadow-panel">
+              <TreeRow depth={0} label='<?xml version="1.0"?>' state="subtle" />
+            </div>
+          </Figure>
+        </Row>
+      </Section>
+
+      <Section
+        title="Search bar"
+        description="Above the Document tree. Query, match position, next/previous, filter and hide-comments toggles. View state only."
+      >
+        <Row columns={2}>
+          <Figure title="idle">
+            <div class="w-64 rounded-panel bg-panel shadow-panel">
+              <SearchBar query="" matchIndex={0} matchCount={0} />
+            </div>
+          </Figure>
+          <Figure title="matched, filter + hide-comments on">
+            <div class="w-64 rounded-panel bg-panel shadow-panel">
+              <SearchBar query="intro" matchIndex={2} matchCount={5} filterOn commentsHidden />
             </div>
           </Figure>
         </Row>

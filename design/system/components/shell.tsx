@@ -69,21 +69,34 @@ export function Breadcrumb(props: { path: string[] }): Markup {
   );
 }
 
-export type RowState = "default" | "selected" | "dimmed";
+export type RowState = "default" | "selected" | "dimmed" | "subtle";
 
 const INDENT = ["pl-1", "pl-4", "pl-7", "pl-10", "pl-13"] as const;
+const DISCLOSURE = { expanded: "▾", collapsed: "▸" } as const;
 
-/// One Document tree View row: indent by depth, optional severity mark, one line of label text.
-export function TreeRow(props: { depth: number; label: string; state: RowState; severity?: Severity }): Markup {
+/// One Document tree View row: indent by depth, optional disclosure triangle (Elements with
+/// children only), CDATA marker, severity mark, one line of label text.
+export function TreeRow(
+  props: {
+    depth: number;
+    label: string;
+    state: RowState;
+    disclosure?: "expanded" | "collapsed";
+    cdata?: boolean;
+    severity?: Severity;
+  },
+): Markup {
   const background = props.state === "selected" ? "bg-selected" : "";
-  const color = props.state === "dimmed" ? "text-dim" : "text-text";
+  const color = props.state === "dimmed" ? "text-dim" : props.state === "subtle" ? "text-muted" : "text-text";
   return (
     <div
       class={`flex h-5 items-center gap-1 rounded-control pr-1 text-body ${
         INDENT[Math.min(props.depth, 4)]
       } ${background} ${color}`}
     >
+      <span class="w-3 shrink-0 text-dim">{props.disclosure ? DISCLOSURE[props.disclosure] : ""}</span>
       {props.severity ? <SeverityMark level={props.severity} /> : null}
+      {props.cdata ? <span class="shrink-0 text-micro text-dim">CDATA</span> : null}
       <span class="truncate font-mono">{props.label}</span>
     </div>
   );
@@ -106,6 +119,67 @@ export function ProblemRow(props: { severity: Severity; message: string; state?:
     <div class={`flex items-center gap-1 rounded-control px-1 py-0.5 text-label ${background}`}>
       <SeverityMark level={props.severity} />
       <span class="truncate text-text">{props.message}</span>
+    </div>
+  );
+}
+
+/// A labeled action (Repair's Accept / Decline).
+export function Button(props: { children: Child; variant: "primary" | "secondary" }): Markup {
+  const style = props.variant === "primary" ? "bg-accent text-accent-ink" : "border border-border text-muted";
+  return (
+    <div class={`inline-flex h-7 items-center justify-center rounded-control px-3 text-label font-semibold ${style}`}>
+      {props.children}
+    </div>
+  );
+}
+
+/// One error in the Repair proposal: location, reason. Always an error — not-well-formed has one severity.
+export function RepairErrorRow(props: { location: string; reason: string }): Markup {
+  return (
+    <div class="flex items-center gap-2 rounded-control px-1 py-0.5 text-label">
+      <SeverityMark level="error" />
+      <span class="w-12 shrink-0 font-mono text-dim">{props.location}</span>
+      <span class="truncate text-text">{props.reason}</span>
+    </div>
+  );
+}
+
+const DIFF_PREFIX = { context: " ", add: "+", remove: "-" } as const;
+
+/// One line of the Repair proposal's diff: the changed lines highlighted, the rest as context.
+export function DiffLine(props: { kind: "context" | "add" | "remove"; text: string }): Markup {
+  const style = props.kind === "add"
+    ? "bg-added/15 text-added"
+    : props.kind === "remove"
+    ? "bg-error/15 text-error"
+    : "text-muted";
+  return (
+    <div class={`flex gap-2 truncate px-1 font-mono text-label ${style}`}>
+      <span class="w-3 shrink-0">{DIFF_PREFIX[props.kind]}</span>
+      <span class="truncate">{props.text}</span>
+    </div>
+  );
+}
+
+/// The Document tree's search/filter strip: query, match position, next/previous, filter and
+/// hide-comments toggles. View state only; it never changes the document.
+export function SearchBar(
+  props: { query: string; matchIndex: number; matchCount: number; filterOn?: boolean; commentsHidden?: boolean },
+): Markup {
+  const chip = (on?: boolean) =>
+    `shrink-0 rounded-control border px-1.5 text-micro font-semibold ${
+      on ? "border-accent bg-selected text-accent" : "border-border text-muted"
+    }`;
+  return (
+    <div class="flex items-center gap-1 border-b border-border bg-surface px-1 py-1 text-label">
+      <div class="flex-1 truncate rounded-control border border-border bg-panel px-1.5 py-0.5 text-text">
+        {props.query}
+      </div>
+      <span class="shrink-0 text-micro text-muted">{props.matchIndex}/{props.matchCount}</span>
+      <span class="shrink-0 text-dim">▴</span>
+      <span class="shrink-0 text-dim">▾</span>
+      <span class={chip(props.filterOn)}>Filter</span>
+      <span class={chip(props.commentsHidden)}>Hide comments</span>
     </div>
   );
 }

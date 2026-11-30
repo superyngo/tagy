@@ -23,6 +23,8 @@ export const COLOR = {
   error: "#e0665f",
   warning: "#d9a63e",
   info: "#5fb0e0",
+  // Repair diff: an added line. A removed line reuses `error`.
+  added: "#5fb876",
 } as const;
 
 export type ColorToken = keyof typeof COLOR;
