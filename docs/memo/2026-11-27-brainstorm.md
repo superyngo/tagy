@@ -221,3 +221,4 @@
 - 決定（大檔即時性）：第一版 Validate 全部視為整份文件檢查，編輯停止約 300 ms 後背景整份重跑，不延遲畫面更新；結果出來前顯示上一輪結果；10 MB 驗證時間進 CI benchmark，XSD wasm 實驗一併量測；局部重查放 Watching W20。
 - 決定（編輯輔助）：第一版 Validate 只驗證，不做 schema 輔助編輯（允許的子元素、屬性、列舉值選單），放 Watching W21，待 XSD crate 選定與 O5 畫面定案後再看。
 - 決定（邊界情況）：(1) 宣告的實際位置改變才重新取得並重跑（比照 confy ADR 0007）；(2) 沒有樹（Repair 被拒、原文模式）不跑 Validate，Raw pane 有未 Apply 修改時暫停並顯示上一輪結果；(3) 問題掛在出錯節點，缺少必要子元素時掛父 Element；(4) schema 本身無法解析或不合法時，Problems list 一筆 warning，不跑驗證、不擋編輯。
+- 決定（XSD 實驗）：併入 O4 spike，共用 fixture 與 benchmark；驗收加上選定可編 wasm、錯誤能對回節點的 XSD crate，並量 10 MB 整份驗證時間（W20 依據）。O3 spec 只寫「由 O4 選定」。O3 逐項討論結束，下一步寫 O3 spec。
