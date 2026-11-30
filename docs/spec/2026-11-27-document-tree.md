@@ -103,38 +103,39 @@ the same.
 50. As an editor user, I want whitespace on one line, such as the space in `<b>a</b> <i>b</i>`, shown as content, so that I can see and edit spaces that affect rendering.
 51. As an editor user, I want all whitespace shown inside `<pre>` and inside `xml:space="preserve"`, so that I can see every character where whitespace is meaningful.
 52. As an editor user, I want hidden whitespace still kept and written back unchanged, so that hiding is only a view.
+53. As an XML user, I want a whitespace-only **CDATA** section always shown, so that I can see, select, and delete a section the author wrote on purpose.
 
 ### Node identity and collapse
 
-53. As an editor user, I want my selection to stay on the same **Node** after an edit elsewhere, so that the cursor doesn't jump.
-54. As an editor user, I want a collapsed **Node** to stay collapsed after unrelated edits, so that my view is stable while I work.
-55. As an editor user, I want **Mixed content** collapsed into one row by default and element-only children expanded, so that prose reads as prose and structure reads as structure.
-56. As an editor user, I want to toggle any **Node** between collapsed and expanded, so that I can override the default.
-57. As an editor user, I want collapse state to reset to the default when I reopen a file, so that tagy keeps no hidden per-file state.
+54. As an editor user, I want my selection to stay on the same **Node** after an edit elsewhere, so that the cursor doesn't jump.
+55. As an editor user, I want a collapsed **Node** to stay collapsed after unrelated edits, so that my view is stable while I work.
+56. As an editor user, I want **Mixed content** collapsed into one row by default and element-only children expanded, so that prose reads as prose and structure reads as structure.
+57. As an editor user, I want to toggle any **Node** between collapsed and expanded, so that I can override the default.
+58. As an editor user, I want collapse state to reset to the default when I reopen a file, so that tagy keeps no hidden per-file state.
 
 ### Value types
 
-58. As an editor user, I want every value kept exactly as written (`1.0` stays `1.0`, `yes` stays `yes`), so that tagy never rewrites my data by guessing types.
-59. As an editor user, I want tagy later to offer type-aware inputs (dropdown for an enumeration, checkbox for a boolean, swatch for a color) when a schema or **Dialect** knows an **Attribute**'s **Value type**, so that I enter valid values faster.
+59. As an editor user, I want every value kept exactly as written (`1.0` stays `1.0`, `yes` stays `yes`), so that tagy never rewrites my data by guessing types.
+60. As an editor user, I want tagy later to offer type-aware inputs (dropdown for an enumeration, checkbox for a boolean, swatch for a color) when a schema or **Dialect** knows an **Attribute**'s **Value type**, so that I enter valid values faster.
 
 ### Row layout and Detail panel
 
-60. As an editor user, I want an **Element** row to show the tag and **Attributes** on one line, truncated when long, so that rows stay one line high.
-61. As an editor user, I want selecting a row to open the **Detail panel** with the full **Attributes** as a key-value table, so that I can see what was truncated and edit it.
-62. As an editor user, I want the same rows and **Detail panel** content in the TUI, web, and app, so that switching hosts doesn't change what I see.
+61. As an editor user, I want an **Element** row to show the tag and **Attributes** on one line, truncated when long, so that rows stay one line high.
+62. As an editor user, I want selecting a row to open the **Detail panel** with the full **Attributes** as a key-value table, so that I can see what was truncated and edit it.
+63. As an editor user, I want the same rows and **Detail panel** content in the TUI, web, and app, so that switching hosts doesn't change what I see.
 
 ### Front matter
 
-63. As a Markdown user, I want `---` YAML or `+++` TOML **Front matter** shown as one **Declaration** of kind `front_matter` with body language YAML or TOML, so that it has a place in the tree.
-64. As a Markdown user, I want the **Front matter** body kept as raw text and written back unchanged, so that tagy never reformats my metadata.
-65. As a Markdown user, I want to edit the raw **Front matter** text, so that I can change metadata before the key-value editor exists (W10).
+64. As a Markdown user, I want `---` YAML or `+++` TOML **Front matter** shown as one **Declaration** of kind `front_matter` with body language YAML or TOML, so that it has a place in the tree.
+65. As a Markdown user, I want the **Front matter** body kept as raw text and written back unchanged, so that tagy never reformats my metadata.
+66. As a Markdown user, I want to edit the raw **Front matter** text, so that I can change metadata before the key-value editor exists (W10).
 
 ### Hosts
 
-66. As a terminal user, I want the same tree and edits in the TUI, so that I can work over SSH.
-67. As a browser user, I want the same tree and edits on the web with no install, so that I can edit a file anywhere.
-68. As a desktop or mobile user, I want the same tree and edits in the app, with native open and save, so that tagy works like a normal app.
-69. As a maintainer, I want all hosts driven by one **Session** in the core, so that a behavior fixed once is fixed everywhere.
+67. As a terminal user, I want the same tree and edits in the TUI, so that I can work over SSH.
+68. As a browser user, I want the same tree and edits on the web with no install, so that I can edit a file anywhere.
+69. As a desktop or mobile user, I want the same tree and edits in the app, with native open and save, so that tagy works like a normal app.
+70. As a maintainer, I want all hosts driven by one **Session** in the core, so that a behavior fixed once is fixed everywhere.
 
 ## Implementation Decisions
 
@@ -249,6 +250,8 @@ the same.
   a line break is content and produces a row.
 - Inside `<pre>` and inside an **Element** with `xml:space="preserve"` (inherited by
   descendants), every whitespace-only **Text node** produces a row.
+- A **Text node** with the **CDATA** flag always produces a row, even when it holds only
+  whitespace with a line break: a CDATA section is written on purpose, never layout.
 - An inserted **Node** takes the indentation of its preceding sibling, or of its following sibling
   when it is first; under an empty parent, the parent's indentation plus the unit inferred from
   the file.
@@ -351,7 +354,6 @@ Not decided by this spec; each needs a decision before or during implementation:
 - Parsers: which XML, HTML, and Markdown parsers, and how each keeps source spans for the lossless
   round trip (confy uses `rowan` for its lossless tree). HTML5 parsers and common Markdown
   parsers do not keep exact source text; this is the main technical risk.
-- Whether a whitespace-only **CDATA** section follows the W7 hiding rule or is always shown.
 - Moving **Nodes** with their leading **Comments** (move is not a first-wave **Intent**).
 - Undo and redo, move or reorder **Nodes**, copy and paste, search and filter.
 - Error handling when a file does not parse at all (XML not well-formed): refuse to load, or load
