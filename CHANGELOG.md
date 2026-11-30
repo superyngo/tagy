@@ -3,6 +3,7 @@
 ## [Unreleased]
 
 ### 2026-11-30
+- feat: O4 spike step 6, native and web (Node proxy) load timings for four 10 MB generated fixtures
 - feat: O4 spike step 5, partial reparse edit pipeline, measured against a generated 10 MB XML fixture
 - feat: O4 spike step 4, Markdown profile over pulldown-cmark offsets, measured against CommonMark spec examples
 - feat: O4 spike step 3, HTML profile over html5gum tokens, measured against html5lib-tests tree-construction

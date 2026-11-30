@@ -4,6 +4,9 @@ version = "0.0.0"
 edition = "2021"
 publish = false
 
+[dependencies]
+spike-parse = { path = "../parse" }
+
 [[bin]]
 name = "spike-bench"
 path = "src/main.rs"

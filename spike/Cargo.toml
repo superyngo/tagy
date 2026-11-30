@@ -1,3 +1,3 @@
 [workspace]
 resolver = "2"
-members = ["parse", "xsd", "bench"]
+members = ["parse", "xsd", "bench", "bench-wasm"]
