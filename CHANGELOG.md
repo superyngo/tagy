@@ -3,6 +3,7 @@
 ## [Unreleased]
 
 ### 2026-11-30
+- docs: memo records the O2 Lint split into node-local and document-wide rules
 - docs: record the O2 seam with O1 and open O5 (UI layout and sketches, before O3)
 - docs: approve the O1 spec; O1 moves to Done
 - docs: memo records that Repair stays in the O1 first wave, closing the simplification review
