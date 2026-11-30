@@ -99,7 +99,7 @@ the same.
 45. As an editor user, I want to edit a **Text node**'s text, so that I can change content.
 46. As an editor user, I want to rename an **Element**'s tag, so that I can change its meaning.
 47. As an editor user, I want to add, edit, rename, and remove **Attributes** in a key-value table in the **Detail panel**, so that attribute editing feels like confy.
-48. As an editor user, I want to insert a new **Node** before, after, or inside a selected **Node**, so that I can extend the document.
+48. As an editor user, I want to insert a new **Node** before, after, or inside a selected **Node** by typing its markup into a field prefilled with a template for the **Source format**, so that I can extend the document in any format with one familiar step.
 49. As an editor user, I want a newly inserted **Node** to copy its siblings' indentation, so that the file still looks hand-written.
 50. As an editor user, I want to delete a **Node** and its subtree, so that I can remove content.
 51. As an editor user, I want an edit that would make the document invalid for its **Source format** to be refused with a message, leaving the document unchanged, so that I never save broken markup.
@@ -370,6 +370,11 @@ the same.
   On success the new **Nodes** get new IDs and the first line takes the insert indentation; on
   failure the paste is refused with the parser's reason. Text copied from other apps pastes the
   same way.
+- Insert is paste of typed text: the host opens a field prefilled with a template for the
+  **Source format** (XML and HTML: `<tag></tag>`; Markdown: an empty paragraph), and the user
+  edits it. The text then goes through paste unchanged, so insert, paste, and un-**Remark** share
+  one path and Markdown needs no per-kind syntax generation. There is no form-based insert by
+  **Node** kind.
 
 ### Search and filter
 

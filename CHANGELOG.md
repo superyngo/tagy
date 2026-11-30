@@ -3,6 +3,7 @@
 ## [Unreleased]
 
 ### 2026-11-30
+- docs: O1 insert becomes typed markup (prefilled per-format template) through the paste path
 - docs: O1 parser plan uses one hand-written parser with XML and HTML profiles; html5gum becomes the fallback
 - docs: O1 spec adds the Edit pipeline (text replacement, partial reparse, compare with the expected tree) as the one path for applying and refusing edits
 - docs: O1 spec — Trailing whitespace and Trailing blank lines rules (W16); O2 notes Format/Lint handling
