@@ -23,3 +23,7 @@ required-features = ["engine-xsd-schema"]
 [[bin]]
 name = "harness_xmlschema"
 required-features = ["engine-xmlschema"]
+
+[[bin]]
+name = "dtd2xsd"
+required-features = ["engine-xsd-schema"]

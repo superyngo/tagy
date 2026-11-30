@@ -26,8 +26,11 @@ cp "$dl/h5l/tree-construction"/*.dat html/tree-construction/
 echo "== CommonMark spec examples =="
 curl -sSL --max-time 30 -o markdown/spec.json https://spec.commonmark.org/0.31.2/spec.json
 
-echo "== XHTML 1.0 Strict DTD =="
+echo "== XHTML 1.0 Strict DTD (+ its 3 character-entity modules) =="
 curl -sSL --max-time 30 -o schema/xhtml1-strict.dtd https://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd
+for ent in xhtml-lat1 xhtml-symbol xhtml-special; do
+  curl -sSL --max-time 30 -o "schema/$ent.ent" "https://www.w3.org/TR/xhtml1/DTD/$ent.ent"
+done
 
 echo "== DocBook 4.5 DTD =="
 curl -sSL --max-time 60 -o "$dl/docbook-xml-4.5.zip" https://archive.docbook.org/xml/4.5/docbook-xml-4.5.zip
