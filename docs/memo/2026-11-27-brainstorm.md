@@ -203,3 +203,4 @@
 - 決定：Format 不動清單（縮排、行尾空白都不改），固定寫在核心：XML 的 `xml:space="preserve"` 元素及其子樹、CDATA；HTML 的 `<pre>`、`<textarea>`、`<script>`、`<style>`；Markdown 的程式碼區塊與 Front matter。代價：使用者自訂保留空白元素第一波不能加。
 - 決定：第一波 Lint 規則固定、不能個別關掉。單節點：屬性重複、XML 標籤大小寫不一致、HTML 已廢棄標籤、Markdown 標題跳級、行尾空白。全文件：ID 重複、文件內連結指向不存在的錨點。規則開關與自訂列入 Watching（W18）。
 - 決定：Lint 一鍵修正第一波只給行尾空白、XML 標籤大小寫不一致、Markdown 標題跳級三條，修正走 Edit pipeline 可復原；屬性重複、ID 重複、錨點找不到只標出。
+- 決定：Format 與 Lint 修正概念分開——Format 只動空白（改完的樹只差空白，可放心整份跑），Lint 修正會改內容、逐條由使用者決定。行尾空白修正直接呼叫 Format 的行尾空白程式，只套用該行，同樣避開不動清單；兩者都產生文字替換、走 Edit pipeline。

@@ -3,6 +3,7 @@
 ## [Unreleased]
 
 ### 2026-11-30
+- docs: memo records the O2 boundary between Format and Lint fixes
 - docs: memo records the three O2 Lint one-click fixes
 - docs: O2 first-wave Lint rule set fixed; rule configuration watched as W18
 - docs: memo records the O2 Format untouched list (whitespace-significant content)
