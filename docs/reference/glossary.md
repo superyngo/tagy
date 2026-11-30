@@ -103,8 +103,8 @@ Atomic: it applies fully or is refused and leaves the document unchanged.
 _Avoid_: Command, mutation, action.
 
 **Snapshot**:
-Everything a host draws for a **Session** at one moment: the **View rows**, the selection, and
-the **Detail panel** content. Serializable, so it crosses the wasm boundary.
+Everything a host draws for a **Session** at one moment: the **View rows**, the selection, the
+**Detail panel** content, the **Breadcrumb**, and the **Raw pane** state. Serializable, so it crosses the wasm boundary.
 _Avoid_: State, view model.
 
 **View row**:
@@ -156,3 +156,34 @@ Optional information about what an **Attribute** value or text should hold (inte
 enumeration, color, …), supplied by a schema or a **Dialect**. Drives type-aware editing and
 hints only; the **Document tree** always stores the original string.
 _Avoid_: Data type, KIND (confy's column), scalar type.
+
+**Raw pane**:
+The surface that shows the whole document as text instead of a tree, in two states: **Raw view**
+and **Raw write** (after confy). A view of the **Session**, never a second source of truth;
+mapped both ways to the tree (selection → source span, caret → **Node**).
+_Avoid_: Raw mode (ambiguous between the two states), source view, text editor.
+
+**Raw view**:
+The read-only state of the **Raw pane**, showing the serialized document.
+_Avoid_: Preview.
+
+**Raw write**:
+The editable state of the **Raw pane**: the user edits a **Document buffer**, then Apply (parse
+and replace the document) or Cancel (discard).
+_Avoid_: Edit mode, raw mode.
+
+**Document buffer**:
+The unapplied whole-document text held in **Raw write**. Differing from the document is not the
+same as the document differing from disk (unsaved).
+_Avoid_: Buffer (alone), draft.
+
+**Breadcrumb**:
+The path of tags from the root to the selected **Node**, shown in Tree and **Raw pane** alike;
+picking a segment selects that ancestor.
+_Avoid_: Path bar, crumbs.
+
+**Repair**:
+tagy's proposal for an XML-family text that is not well-formed: each error (line, column, reason)
+and the proposed changes as a diff. Applied only when the user accepts; declining opens or keeps
+**Raw write**.
+_Avoid_: Auto-fix, recovery, Lint fix.
