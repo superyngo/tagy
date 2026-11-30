@@ -118,6 +118,8 @@ whole document; a **Lint fix** may change content and is applied one **Problem**
   - XML: an **Element** with `xml:space="preserve"` and its whole subtree; **CDATA**.
   - HTML: `<pre>`, `<textarea>`, `<script>`, `<style>`.
 - Attribute lists are never wrapped, however long.
+- **Trailing blank lines** are kept as they are (never collapsed or removed); a collapse option
+  waits for W17.
 - Markdown: **Format** is unavailable in the first wave (indentation carries meaning); the
   **Intent** is refused with that reason.
 
@@ -204,7 +206,6 @@ Fixed set; rules cannot be turned off or configured (BACKLOG W18).
 
 Not decided by this spec; each needs a decision before or during implementation:
 
-- Whether **Format** collapses or keeps **Trailing blank lines**.
 - Inconsistent indentation against a fixed default may flag every line of a file written with
   another unit (e.g. 4 spaces) and no `.editorconfig`. Possible answers: compare against the
   file's dominant unit for this rule only, or accept it until W17.

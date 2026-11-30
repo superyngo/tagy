@@ -208,3 +208,4 @@
 - O2 spec 草稿：`../spec/2026-11-30-format-and-lint.md`（Draft）。
 - 決定（修正排序）：先處理 O2 spec 的 Further Notes，再依序 O3 → O4 → O5；取代「O2 後先做 O5」。
 - 決定（Further Notes 1）：嚴重度三級，Lint 與 Validate 共用——error 只給 Validate；warning：重複屬性、重複 ID、缺錨點、HTML 自動修補；info：縮排、行尾空白、大小寫、廢棄標籤、標題跳級。收合節點顯示子樹最高級。
+- 決定（Further Notes 2）：Format 保留 Trailing blank lines 原樣；壓縮選項併入 W17。
