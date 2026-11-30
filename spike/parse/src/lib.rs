@@ -2,5 +2,6 @@
 //! Throwaway code; see docs/plan/2026-11-30-o4-spike.md.
 
 pub mod html;
+pub mod markdown;
 pub mod syntax_kind;
 pub mod xml;
