@@ -3,6 +3,7 @@
 ## [Unreleased]
 
 ### 2026-11-30
+- docs: O1 spec unifies leading comments, Trailing comment, and Trailing blank lines into the Extent rule
 - docs: O1 first-wave Dialect detection uses the file extension only
 - docs: O1 first wave drops the Declaration, Value type, and Dialect extension points, keeping only the fields
 - docs: O1 insert becomes typed markup (prefilled per-format template) through the paste path

@@ -139,9 +139,16 @@ A **Leaf node** holding the text inside `<!-- -->`, placed at its source positio
 parent's children. Shown dimmed; all Comments can be hidden with one view toggle.
 _Avoid_: Remark (the toggle, not the node), note.
 
+**Extent**:
+What goes with a **Node** when it is deleted, moved, or cut: the **Node**, its leading comments
+(directly above, no blank line between), its **Trailing comment**, and its **Trailing blank
+lines**. Copy, **Remark**, and **Wrap** use the **Node** alone. Unlike confy's Block, it includes
+leading comments.
+_Avoid_: Block (confy's term, which excludes leading comments), span, range.
+
 **Trailing comment**:
 A comment on the same line after a **Node**. Not a **Node** and not a **View row**: shown in the
-**Detail panel** and kept with its **Node** (after confy).
+**Detail panel**; part of its **Node**'s **Extent** (after confy).
 _Avoid_: Inline comment node.
 
 **Remark**:
@@ -200,6 +207,5 @@ that text or **Format** changes it. In Markdown, two or more are a hard line bre
 _Avoid_: Trailing blanks (ambiguous with **Trailing blank lines**), trailing spaces.
 
 **Trailing blank lines**:
-The run of blank lines right after a **Node**, owned by it (after confy's Block): delete, move,
-and cut take them along. The **Detail panel** shows the count as "Blank after".
+The run of blank lines right after a **Node**; part of its **Extent** (after confy's Block). The **Detail panel** shows the count as "Blank after".
 _Avoid_: Trailing blanks (ambiguous with **Trailing whitespace**), blank after (the field label, not the term).

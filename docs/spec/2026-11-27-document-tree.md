@@ -302,10 +302,12 @@ the same.
 - A **Comment** is a row, drawn dimmed. A **Session**-level toggle shows or hides all
   **Comments**; like collapse, it is a view state only.
 - Attachment (after confy): a **Comment** directly above a **Node** with no blank line between is
-  that **Node**'s leading comment and is deleted with it. A comment on the same line after a
-  **Node** is a **Trailing comment**: not a **Node** or row, shown in the **Detail panel**, and
-  kept with its **Node**.
-- Moving a **Node** moves its leading comments and its **Trailing comment** with it.
+  that **Node**'s leading comment. A comment on the same line after a **Node** is a
+  **Trailing comment**: not a **Node** or row, shown in the **Detail panel**. Both belong to the
+  **Node**'s **Extent**.
+- One rule for what goes with a **Node**: delete, move, and cut act on its **Extent** (the
+  **Node**, its leading comments, its **Trailing comment**, and its **Trailing blank lines**);
+  copy, **Remark**, and **Wrap** act on the **Node** alone.
 - **Remark** turns one **Node** (or adjacent siblings) into one **Comment** holding their source
   text. Refused when that text contains `--` (not allowed inside an XML comment) or a nested
   comment (HTML would end the comment early at the inner `-->`).
@@ -423,8 +425,7 @@ the same.
 - tagy never creates **Trailing whitespace**: inserted, moved, and pasted **Nodes** leave blank
   lines empty instead of indenting them.
 - **Trailing blank lines** (after confy's Block): the run of blank lines right after a **Node**
-  belongs to it. Delete, move, and cut take them with the **Node**; copy and **Remark** do not
-  include them. They already exist as whitespace-only **Text nodes** (W7), so nothing new is
+  is part of its **Extent** (see Comments and Remark). They already exist as whitespace-only **Text nodes** (W7), so nothing new is
   stored.
 - In Markdown, blank lines are syntax. After any **Intent**, blocks that need a blank line between
   them keep at least one, so paragraphs and lists never merge.
