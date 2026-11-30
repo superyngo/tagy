@@ -551,16 +551,18 @@ the same.
 
 Not decided by this spec; each needs a decision before or during implementation:
 
-- Parsers (main technical risk; tentative plan, confirmed or replaced by the parser spike, O4):
-  `rowan` as the shared lossless syntax tree, as in confy, with the **Document tree** as a view
-  over it. XML (with **Dialects** and XHTML) and HTML: one hand-written lexer and parser into
-  `rowan` with an XML profile (strict, plus lenient for the **Repair** proposal) and an HTML
-  profile (case-insensitive names, void elements, raw-text `script` and `style`, optional end
-  tags, unquoted attributes). Lenient XML and HTML need mostly the same recovery, so one parser
-  gives one span mapping. Fallback, only if the HTML profile fails the spike's HTML corpus: the
-  `html5gum` tokenizer (WHATWG, pure Rust, source spans) with tagy's own tree building, since
-  `html5ever` gives no spans and moves nodes. Where tagy's tree differs from a browser's, **Lint**
-  reports it. Markdown: `pulldown-cmark`'s offset iterator mapped to **CommonMark XML** names,
-  with markers kept in the source text.
+- Parsers: confirmed by the O4 spike (2026-11-30, `docs/plan/2026-11-30-o4-spike.md`), mostly as
+  planned. `rowan` is the shared lossless syntax tree, as in confy, with the **Document tree** as
+  a view over it. XML (with **Dialects** and XHTML) and HTML: one hand-written lexer and parser
+  into `rowan` with an XML profile (strict, plus lenient for the **Repair** proposal) and an HTML
+  profile, tokenizing with the `html5gum` crate (WHATWG, pure Rust, source spans) and building
+  tagy's own tree on top, since `html5ever` gives no spans and moves nodes; the round trip was
+  byte-identical on the whole html5lib-tests corpus from the start, so the planned fallback
+  (hand-rolling the tokenizer too) was never needed. Where tagy's tree differs from a browser's,
+  **Lint** reports it. Markdown: `pulldown-cmark`'s offset iterator mapped to **CommonMark XML**
+  names, with markers kept in the source text. One gap found: the XML strict parser keeps the
+  internal DTD subset as an opaque span and does not check markup-declaration grammar inside it,
+  so it rejects only 29.3% of the W3C not-wf corpus, not the 100% this plan assumed — tracked as
+  BACKLOG W23, not blocking since **Repair** and editing still work for every file it does catch.
 - Search options beyond plain case-insensitive text (regular expressions, search inside one
   field only).
