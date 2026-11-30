@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<catalog>
+  <section id="s0" kind="prose">
+    <item ref="i0-0" status="active">
+      <title>Item 0-0 title text</title>
+      <body>Filler body text.</body>
+      <ref target="i0-last"/>
+    </item>
+    <item ref="i0-1" status="active">
+      <title>Item 0-1 title text</title>
+      <body>Filler body text.</body>
+      <ref target="i0-0"/>
+    </item>
+  </section>
+</catalog>

@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- O4 spike step 7: xs:include (same, absent target namespace) of item.xsd. -->
+<xs:schema xmlns:xs="http://www.w3.org/2001/XMLSchema">
+  <xs:include schemaLocation="item.xsd"/>
+
+  <xs:complexType name="SectionType">
+    <xs:sequence>
+      <!-- type= (not ref=) crosses the xs:include boundary into
+           item.xsd: xmlschema 0.0.14 only resolves xs:element ref=
+           within the same document (its per-document `tops` index is
+           never merged across xs:include/xs:import, parse.rs
+           parse_element/index_top_level), silently degrading to
+           Content::Any otherwise. type= does not have this gap. -->
+      <xs:element name="item" type="ItemType" maxOccurs="unbounded"/>
+    </xs:sequence>
+    <xs:attribute name="id" type="xs:ID" use="required"/>
+    <xs:attribute name="kind" type="xs:string" use="required"/>
+  </xs:complexType>
+
+  <xs:element name="section" type="SectionType"/>
+</xs:schema>

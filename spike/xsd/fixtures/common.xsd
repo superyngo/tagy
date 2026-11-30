@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- O4 spike step 7 (docs/plan/2026-11-30-o4-spike.md): a small hand-written
+     schema in its own namespace, xs:import-ed by item.xsd below. -->
+<xs:schema xmlns:xs="http://www.w3.org/2001/XMLSchema"
+           targetNamespace="urn:tagy:spike:common"
+           xmlns:c="urn:tagy:spike:common">
+  <xs:simpleType name="idRef">
+    <xs:restriction base="xs:string">
+      <xs:pattern value="i[0-9]+-([0-9]+|last)"/>
+    </xs:restriction>
+  </xs:simpleType>
+</xs:schema>

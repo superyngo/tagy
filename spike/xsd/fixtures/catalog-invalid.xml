@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- O4 spike step 7: two deliberate violations, to check that each error's
+     position maps back to a Node: item[2] is missing the required `status`
+     attribute; item[3]/ref[1]/@target does not match the idRef pattern. -->
+<catalog>
+  <section id="s0" kind="prose">
+    <item ref="i0-0" status="active">
+      <title>Item 0-0 title text</title>
+      <body>Filler body text.</body>
+      <ref target="i0-last"/>
+    </item>
+    <item ref="i0-1">
+      <title>Item 0-1 title text</title>
+      <body>Filler body text.</body>
+      <ref target="i0-0"/>
+    </item>
+    <item ref="i0-2" status="active">
+      <title>Item 0-2 title text</title>
+      <body>Filler body text.</body>
+      <ref target="not-an-id"/>
+    </item>
+  </section>
+</catalog>
