@@ -151,7 +151,11 @@ Fixed set; rules cannot be turned off or configured (BACKLOG W18).
 | Duplicate ID | document-wide | XML, HTML | — |
 | In-document link to a missing anchor | document-wide | HTML, Markdown | — |
 
-- Inconsistent indentation skips untouched content, matching **Format**.
+- Inconsistent indentation skips untouched content, matching **Format**. Its reference unit is
+  the file's own dominant indentation unit (for this rule only), so a file indented with 4 spaces
+  is not flagged line by line; it flags tabs mixed with spaces and steps that are not that unit.
+  Its **Lint fix** still runs **Format**, which uses the **Format** style (default plus
+  `.editorconfig`), so the fixed subtree may use a different unit than the one the rule measured.
 - The **Trailing whitespace** fix and the indentation fix call **Format**'s own code, limited to
   that line or subtree, so they always give the same result as **Format** and skip untouched
   content the same way.
@@ -206,9 +210,6 @@ Fixed set; rules cannot be turned off or configured (BACKLOG W18).
 
 Not decided by this spec; each needs a decision before or during implementation:
 
-- Inconsistent indentation against a fixed default may flag every line of a file written with
-  another unit (e.g. 4 spaces) and no `.editorconfig`. Possible answers: compare against the
-  file's dominant unit for this rule only, or accept it until W17.
 - The 2026-11-30 rule list said "XML tag case inconsistency"; XML start and end tags that differ
   in case do not parse, so this spec places the rule on HTML. Confirm.
 - The deprecated-HTML-tag list (source and version).

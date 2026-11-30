@@ -3,6 +3,7 @@
 ## [Unreleased]
 
 ### 2026-11-30
+- docs: O2 indentation rule measures the file's dominant unit
 - docs: O2 Format keeps Trailing blank lines
 - docs: O2 spec sets three shared severity levels
 - docs: resequence open work: O2 Further Notes, then O3, O4, O5
