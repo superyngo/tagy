@@ -13,7 +13,7 @@ them and does not change them.
 
 O1 makes tagy write back exactly what was there, so it never fixes messy layout on its own. Users
 still need two things a lossless editor does not give them: a way to clean up indentation when
-they choose to, and a way to see style problems (inconsistent indentation, duplicate IDs, broken
+they choose to, and a way to see problems (duplicate IDs, broken
 in-document links) without tagy changing anything behind their back. Both must stay safe: cleaning
 layout must never change content, and checking must never block editing or saving.
 
@@ -59,28 +59,24 @@ whole document; a **Lint fix** may change content and is applied one **Problem**
 19. As an editor user, I want **Lint** never to change the document, so that checking is always safe.
 20. As an editor user editing a large document, I want the previous **Problems** kept on screen until the new check finishes, so that markers do not flicker while I type.
 21. As an editor user editing a large document, I want checks to run shortly after I stop typing, so that they never slow down an edit.
-22. As an editor user, I want inconsistent indentation reported (tabs mixed with spaces, or a step that differs from the indentation unit), so that I find layout noise before it spreads.
-23. As an HTML user, I want each place where the parser had to repair the markup (an unclosed or misplaced tag) reported, so that I know where tagy's tree may differ from a browser's.
-24. As an editor user, I want duplicate **Attributes** on one **Element** reported, so that I catch a copy-paste mistake.
-25. As an HTML user, I want start and end tags whose names differ only in case reported, so that the markup stays consistent.
-26. As an HTML user, I want deprecated HTML tags reported, so that I can modernize old pages.
-27. As a Markdown user, I want a heading that skips a level reported, so that the outline stays well formed.
-28. As an editor user, I want **Trailing whitespace** reported, so that I can see it without turning on show-whitespace.
-29. As an editor user, I want duplicate IDs in the document reported, so that I catch broken references.
-30. As an editor user, I want an in-document link to a missing anchor reported, so that I catch dead links.
+22. As an HTML user, I want each place where the parser had to repair the markup (an unclosed or misplaced tag) reported, so that I know where tagy's tree may differ from a browser's.
+23. As an editor user, I want duplicate **Attributes** on one **Element** reported, so that I catch a copy-paste mistake.
+24. As an HTML user, I want start and end tags whose names differ only in case reported, so that the markup stays consistent.
+25. As an HTML user, I want deprecated HTML tags reported, so that I can modernize old pages.
+26. As a Markdown user, I want a heading that skips a level reported, so that the outline stays well formed.
+27. As an editor user, I want duplicate IDs in the document reported, so that I catch broken references.
+28. As an editor user, I want an in-document link to a missing anchor reported, so that I catch dead links.
 
 ### Problems and Lint fixes
 
-31. As an editor user, I want a row with a **Problem** to show its severity by color and symbol, so that I see problems while browsing the tree.
-32. As an editor user, I want a **Problem** inside a collapsed subtree marked on the collapsed ancestor, so that collapsing never hides a problem.
-33. As an editor user, I want a **Problems list** (a bottom pane in the TUI, a panel in web and app), so that I can review every **Problem** in one place.
-34. As an editor user, I want selecting an entry in the **Problems list** to select its **Node**, so that I get to the problem in one step.
-35. As an editor user, I want a one-click **Lint fix** for **Trailing whitespace**, so that I clean a line without formatting the whole subtree.
-36. As an editor user, I want a one-click **Lint fix** for inconsistent indentation, so that I fix layout with the same result **Format** would give.
-37. As an HTML user, I want a one-click **Lint fix** for tags whose names differ only in case, so that I fix it without editing by hand.
-38. As a Markdown user, I want a one-click **Lint fix** for a skipped heading level, so that I fix the outline without editing by hand.
-39. As an editor user, I want every **Lint fix** to be undoable, so that a fix I don't want costs nothing.
-40. As an editor user, I want duplicate **Attributes**, duplicate IDs, and missing anchors reported without a **Lint fix**, so that tagy never guesses which one I meant.
+29. As an editor user, I want a row with a **Problem** to show its severity by color and symbol, so that I see problems while browsing the tree.
+30. As an editor user, I want a **Problem** inside a collapsed subtree marked on the collapsed ancestor, so that collapsing never hides a problem.
+31. As an editor user, I want a **Problems list** (a bottom pane in the TUI, a panel in web and app), so that I can review every **Problem** in one place.
+32. As an editor user, I want selecting an entry in the **Problems list** to select its **Node**, so that I get to the problem in one step.
+33. As an HTML user, I want a one-click **Lint fix** for tags whose names differ only in case, so that I fix it without editing by hand.
+34. As a Markdown user, I want a one-click **Lint fix** for a skipped heading level, so that I fix the outline without editing by hand.
+35. As an editor user, I want every **Lint fix** to be undoable, so that a fix I don't want costs nothing.
+36. As an editor user, I want duplicate **Attributes**, duplicate IDs, and missing anchors reported without a **Lint fix**, so that tagy never guesses which one I meant.
 
 ## Implementation Decisions
 
@@ -140,24 +136,16 @@ Fixed set; rules cannot be turned off or configured (BACKLOG W18).
 
 | Rule | Formats | **Lint fix** |
 |---|---|---|
-| Inconsistent indentation (tabs mixed with spaces, or a step that is not the indentation unit) | XML, HTML | **Format** that subtree |
 | Parser-repaired markup (unclosed or misplaced tag) | HTML | — |
 | Duplicate **Attribute** | XML, HTML | — |
 | Start and end tag names differ only in case | HTML | lowercase both |
 | Deprecated tag | HTML | — |
 | Heading skips a level | Markdown | set the level to one below the previous heading |
-| **Trailing whitespace** | all | remove it on that line |
 | Duplicate ID | XML, HTML | — |
 | In-document link to a missing anchor | HTML, Markdown | — |
 
-- Inconsistent indentation skips untouched content, matching **Format**. Its reference unit is
-  the file's own dominant indentation unit (for this rule only), so a file indented with 4 spaces
-  is not flagged line by line; it flags tabs mixed with spaces and steps that are not that unit.
-  Its **Lint fix** still runs **Format**, which uses the **Format** style (default plus
-  `.editorconfig`), so the fixed subtree may use a different unit than the one the rule measured.
-- The **Trailing whitespace** fix and the indentation fix call **Format**'s own code, limited to
-  that line or subtree, so they always give the same result as **Format** and skip untouched
-  content the same way.
+- Whitespace is not linted: **Format** cleans indentation and **Trailing whitespace**, and the
+  **Raw pane** show-whitespace toggle (W16) shows them (revised 2026-11-30).
 - Deprecated tags: the non-conforming elements in the WHATWG HTML Living Standard, section
   "Obsolete features" (e.g. `font`, `center`, `marquee`, `frame`, `big`, `tt`), hard-coded in the
   core and updated with tagy releases. Obsolete attributes (e.g. `bgcolor`) are not checked in the
@@ -171,7 +159,7 @@ Fixed set; rules cannot be turned off or configured (BACKLOG W18).
     saving.
   - warning (yellow ▲): Duplicate **Attribute**, Duplicate ID, missing anchor, parser-repaired
     markup.
-  - info (blue ●): inconsistent indentation, **Trailing whitespace**, tag case, deprecated tag,
+  - info (blue ●): tag case, deprecated tag,
     heading level skip.
   - A collapsed ancestor shows the most severe level in its subtree.
 - Tree markers: a row with a **Problem** shows its severity by color and symbol; a **Problem**
@@ -194,8 +182,7 @@ Fixed set; rules cannot be turned off or configured (BACKLOG W18).
   - Subtree **Format** changes bytes only inside that subtree's span.
   - Each **Lint** rule: a positive and a negative fixture per format.
   - **Lint** never changes serialize output; pauses while an edit is open.
-  - Each **Lint fix**: applies, is undoable, and the **Trailing whitespace** and indentation fixes
-    equal **Format** on the same line or subtree.
+  - Each **Lint fix**: applies and is undoable.
   - Benchmark: one whole-document **Lint** run on the 10 MB fixture, tracked in CI.
 
 ## Out of Scope
@@ -210,5 +197,5 @@ Fixed set; rules cannot be turned off or configured (BACKLOG W18).
 ## Further Notes
 
 No open questions remain. Resolved on 2026-11-30: severity levels, **Trailing blank lines** kept,
-the indentation rule's reference unit, the tag-case rule on HTML only, and the deprecated-tag
+the tag-case rule on HTML only, and the deprecated-tag
 list.
