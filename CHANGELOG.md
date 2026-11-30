@@ -3,6 +3,7 @@
 ## [Unreleased]
 
 ### 2026-11-30
+- docs: O2 spec sets three shared severity levels
 - docs: resequence open work: O2 Further Notes, then O3, O4, O5
 - docs: O2 spec draft (Format and Lint); glossary adds Problem, Problems list, Lint fix
 - docs: memo records the O2 boundary between Format and Lint fixes

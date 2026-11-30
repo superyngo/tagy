@@ -157,6 +157,14 @@ Fixed set; rules cannot be turned off or configured (BACKLOG W18).
 
 ### Problems presentation (shared with Validate)
 
+- Severity, three levels shared with **Validate**:
+  - error (red ✖): **Validate** only; **Lint** never uses it, so it never looks like it blocks
+    saving.
+  - warning (yellow ▲): Duplicate **Attribute**, Duplicate ID, missing anchor, parser-repaired
+    markup.
+  - info (blue ●): inconsistent indentation, **Trailing whitespace**, tag case, deprecated tag,
+    heading level skip.
+  - A collapsed ancestor shows the most severe level in its subtree.
 - Tree markers: a row with a **Problem** shows its severity by color and symbol; a **Problem**
   inside a collapsed subtree is marked on the collapsed ancestor.
 - **Problems list**: TUI bottom pane; web and app panel. Selecting an entry selects its **Node**.
@@ -196,8 +204,6 @@ Fixed set; rules cannot be turned off or configured (BACKLOG W18).
 
 Not decided by this spec; each needs a decision before or during implementation:
 
-- Severity levels (e.g. error, warning, info) and which level each **Lint** rule uses; to be set
-  together with O3 so **Validate** uses the same scale.
 - Whether **Format** collapses or keeps **Trailing blank lines**.
 - Inconsistent indentation against a fixed default may flag every line of a file written with
   another unit (e.g. 4 spaces) and no `.editorconfig`. Possible answers: compare against the

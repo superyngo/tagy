@@ -207,3 +207,4 @@
 - 決定：與 11-27 O2 定案的五處對齊——(1) 樣式以今天為準，從檔案推斷併入 W17；(2) Markdown 第一波不做 Format，不動清單拿掉 Markdown 兩項；(3) 混合內容補進不動清單；(4) Lint 補回縮排不一致與 HTML 解析器自動修補兩條（單節點）；(5) 一鍵修正改為四條，加上縮排不一致（對子樹跑 Format）。
 - O2 spec 草稿：`../spec/2026-11-30-format-and-lint.md`（Draft）。
 - 決定（修正排序）：先處理 O2 spec 的 Further Notes，再依序 O3 → O4 → O5；取代「O2 後先做 O5」。
+- 決定（Further Notes 1）：嚴重度三級，Lint 與 Validate 共用——error 只給 Validate；warning：重複屬性、重複 ID、缺錨點、HTML 自動修補；info：縮排、行尾空白、大小寫、廢棄標籤、標題跳級。收合節點顯示子樹最高級。
