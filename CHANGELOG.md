@@ -3,6 +3,7 @@
 ## [Unreleased]
 
 ### 2026-11-30
+- docs: O1 spec — trailing blanks open item narrowed to line-end whitespace
 - docs: O1 spec — leading and trailing comments move with their node; trailing blanks added as an open item
 - docs: O1 spec — whitespace-only CDATA is always shown (W7 exception)
 - docs: O1 spec — an edit putting `]]>` inside CDATA is refused

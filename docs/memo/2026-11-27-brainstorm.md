@@ -34,7 +34,7 @@
 ### 待處理
 
 - 寫三份 spec：O1 節點模型等（草稿：`../spec/2026-11-27-document-tree.md`）；O2 格式化與 lint；O3 Validate。O2、O3 引用 O1。
-- Trailing blanks 怎麼處理（2026-11-30 使用者提出，已列入 O1 spec Further Notes；意思待確認：行尾空白、檔尾空行、或文字節點尾端空白）。
+- Trailing blanks 怎麼處理（2026-11-30 使用者提出，指每行行尾的空白；已列入 O1 spec Further Notes）。
 
 ---
 
@@ -163,3 +163,4 @@
 2. 只有空白的 CDATA：選項有套用 W7（含換行就隱藏）或一律顯示。決定：一律顯示——CDATA 是作者刻意寫的，不是排版縮排，隱藏會讓人看不到也無法選取、刪除。（定案，補進 W7）
 3. 搬移時帶走前置註解：先前依 confy 已定「前置註解在搬移與刪除時都跟著節點」，只是搬移不在第一版。決定：規則直接寫進 spec（日後加入搬移時，前置註解與 Trailing comment 一起搬）；搬移本身是否進第一版留到第 5 項。（定案）
 - 使用者另提：trailing blanks 怎麼處理？已記入 O1 spec Further Notes 與總覽待處理，之後逐項討論。
+- 使用者補充：trailing blanks 指每行行尾的空白（換行前的空格、tab）。

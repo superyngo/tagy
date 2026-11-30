@@ -360,6 +360,5 @@ Not decided by this spec; each needs a decision before or during implementation:
 - Error handling when a file does not parse at all (XML not well-formed): refuse to load, or load
   as raw text.
 - Large-file performance.
-- Trailing blanks (raised 2026-11-30; meaning to confirm): whitespace at line ends, blank lines at
-  the end of the file, or trailing whitespace inside a **Text node** — how each is kept, shown,
-  and treated by edits and **Format**.
+- Trailing blanks (raised 2026-11-30): spaces and tabs at the end of each line, before the line
+  break — how they are kept, shown, and treated by edits and **Format**.
