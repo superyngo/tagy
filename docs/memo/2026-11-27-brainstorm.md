@@ -224,3 +224,4 @@
 - 決定（XSD 實驗）：併入 O4 spike，共用 fixture 與 benchmark；驗收加上選定可編 wasm、錯誤能對回節點的 XSD crate，並量 10 MB 整份驗證時間（W20 依據）。O3 spec 只寫「由 O4 選定」。O3 逐項討論結束，下一步寫 O3 spec。
 - 決定（精簡 1，修訂 O2）：Lint 與 Validate 共用一套排程：所有規則編輯停止約 300 ms 後背景整份檢查，結果出來前顯示上一輪；刪除 node-local/document-wide 分類、50 ms 要求與增量測試；benchmark 改量 10 MB 整份 Lint；W20 擴為兩者的局部重查。接受標記晚約 300 ms 出現。
 - 決定（精簡 2，修訂 O2）：刪除縮排與 Trailing whitespace 兩條 Lint 規則及其 Lint fix；空白一律交給 Format，Raw pane 顯示空白開關（W16）負責看見；Lint 剩 7 條結構與內容規則，O2 user story 由 40 減為 36。
+- 決定（精簡 3，修訂 O3）：DTD 不自寫驗證器，改為解析 DTD 後轉成等價 XSD，交同一個 XSD crate 驗證；O4 spike 以 XHTML 1.0 Strict 與 DocBook 4.5 驗證可行性並列出無法轉換的寫法；失敗則 DTD 退回 Watching，不回到自寫驗證器。
