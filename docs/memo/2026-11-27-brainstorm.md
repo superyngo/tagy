@@ -213,3 +213,7 @@
 - 決定（Further Notes 4）：標籤大小寫規則只適用 HTML（XML 大小寫不符無法解析）；XML 命名風格混用不在第一波。
 - 決定（Further Notes 5）：廢棄標籤以 WHATWG Living Standard「Obsolete features」的 non-conforming 元素為準，寫死於核心；廢棄屬性不在第一波（W18）。O2 Further Notes 全數結清。
 - O2 spec 已核准（2026-11-30）。下一步：O3（Validate）。
+
+## O3 逐項（2026-11-30）
+
+- 決定（schema 來源）：比照 confy，只看文件宣告；第一波只取宣告中的實際位置（DOCTYPE SYSTEM ID、`xsi:schemaLocation` 的位置部分、`xsi:noNamespaceSchemaLocation`），可為本機路徑或 URL。命名空間與 PUBLIC ID 只是名字，需 catalog 對照，放 Watching W19，使用者直覺應併入方言擴充層（W3）。

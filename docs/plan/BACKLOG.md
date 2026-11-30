@@ -52,6 +52,7 @@ that would promote it to Open, and the date it was last re-read.
 | W16 Decided 2026-11-30: **Trailing whitespace** kept byte-for-byte, show-whitespace toggle in the **Raw pane** only (view state), never created by tagy; **Trailing blank lines** owned by the preceding **Node** (after confy: delete/move/cut carry them, copy and **Remark** do not), Markdown block separation always kept; the "Blank after" count was dropped 2026-11-30 (the **Raw pane** shows the spacing) | Exploration stage; specified in the O1 spec | First spec lands — restate there | 2026-11-30 |
 | W17 **Format** style beyond fixed per-Dialect defaults + `.editorconfig` (indent, line ending): a tagy config file, and detecting the existing file's style | First wave keeps styles fixed to stay small (decided 2026-11-30) | Users ask to keep a house style `.editorconfig` cannot express | 2026-11-30 |
 | W18 **Lint** rule configuration: turning rules off per project, custom rules | First wave ships a small fixed rule set (decided 2026-11-30) | A fixed rule produces noise users cannot silence | 2026-11-30 |
+| W19 Schema catalog: mapping a namespace or DOCTYPE PUBLIC ID to a schema, so documents that declare only a namespace (SVG, modern XHTML, Office, Android) can be validated; likely belongs to the per-**Dialect** extension layer (W3) | First wave **Validate** uses only schema locations the document itself declares (decided 2026-11-30) | Per-**Dialect** features are planned, or users ask to validate namespace-only files | 2026-11-30 |
 
 ## Done
 
