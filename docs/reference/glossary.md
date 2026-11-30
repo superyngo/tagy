@@ -105,7 +105,8 @@ _Avoid_: Diagnostic, error (only one severity), warning, issue.
 
 **Schema location**:
 Where a document says its schema lives: a DOCTYPE SYSTEM ID, a location in `xsi:schemaLocation`,
-or `xsi:noNamespaceSchemaLocation`; a local path or a URL. The only schema source **Validate** uses.
+or `xsi:noNamespaceSchemaLocation`; a local path or a URL. With the internal DTD subset, the only schema
+source **Validate** uses.
 _Avoid_: Schema hint, namespace (a name, not a location), PUBLIC ID.
 
 **Resource request**:
