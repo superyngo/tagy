@@ -3,6 +3,7 @@
 ## [Unreleased]
 
 ### 2026-11-30
+- docs: O1 spec — an edit putting `]]>` inside CDATA is refused
 - docs: Leaf node variants (Text/CDATA, Comment with Remark, Declaration with language extension point) and Value types as an optional layer; O1 spec revised
 
 ### 2026-11-27

@@ -53,7 +53,7 @@ the same.
 15. As an editor user, I want a **Text node** to have no children and no **Attributes**, so that the only way to structure text is explicit.
 16. As an XML user, I want a **CDATA** section shown as a **Text node** with a CDATA marker, so that I read and edit it like any text.
 17. As an XML user, I want the CDATA shell kept on save, so that my `<![CDATA[ ]]>` source is unchanged.
-18. As an XML user, I want typing `]]>` inside **CDATA** never to produce broken markup, so that a save is always well-formed.
+18. As an XML user, I want an edit that puts `]]>` inside **CDATA** refused with a reason, so that a save is always well-formed.
 
 ### Comments
 
@@ -186,8 +186,9 @@ the same.
 - Shown as a **Text node** row with a CDATA marker; edited as plain text; **Wrap** and **Unwrap**
   work as for any **Text node**.
 - Written back inside its original `<![CDATA[ ]]>` shell.
-- Text containing `]]>` must never produce broken markup (split into two sections or refuse; see
-  Further Notes).
+- An edit whose text contains `]]>` (the CDATA end marker) is refused with a reason, like any
+  invalid edit. tagy does not split the section or drop the shell; this keeps the round trip
+  lossless and the model to one row per section.
 
 ### Comments and Remark
 
@@ -350,7 +351,6 @@ Not decided by this spec; each needs a decision before or during implementation:
 - Parsers: which XML, HTML, and Markdown parsers, and how each keeps source spans for the lossless
   round trip (confy uses `rowan` for its lossless tree). HTML5 parsers and common Markdown
   parsers do not keep exact source text; this is the main technical risk.
-- **CDATA** text containing `]]>`: split into two sections automatically, or refuse.
 - Whether a whitespace-only **CDATA** section follows the W7 hiding rule or is always shown.
 - Moving **Nodes** with their leading **Comments** (move is not a first-wave **Intent**).
 - Undo and redo, move or reorder **Nodes**, copy and paste, search and filter.
