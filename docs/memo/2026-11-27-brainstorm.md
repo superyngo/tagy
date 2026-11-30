@@ -200,3 +200,4 @@
 - 使用者交代：O2 spec 寫完後先停住，不接著寫 O3，先處理 UI 構型與草圖（BACKLOG O5）。
 - 決定：Lint 規則分兩類。單節點規則（標籤寫法、屬性重複等）每次編輯後只重跑改到的節點；全文件規則（如 ID 重複）延後到停止打字約 300 毫秒後才跑，不擋畫面更新。代價：全文件問題稍慢出現。
 - 決定：Format 樣式第一波用每種 Dialect 的固定預設（縮排 2 格、屬性不換行等），只另讀 `.editorconfig` 的縮排與換行符；tagy 自己的設定檔與沿用原檔風格偵測列入 Watching（W17）。
+- 決定：Format 不動清單（縮排、行尾空白都不改），固定寫在核心：XML 的 `xml:space="preserve"` 元素及其子樹、CDATA；HTML 的 `<pre>`、`<textarea>`、`<script>`、`<style>`；Markdown 的程式碼區塊與 Front matter。代價：使用者自訂保留空白元素第一波不能加。
