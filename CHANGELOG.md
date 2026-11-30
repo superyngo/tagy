@@ -3,6 +3,7 @@
 ## [Unreleased]
 
 ### 2026-11-30
+- docs: O1 first wave drops the Declaration, Value type, and Dialect extension points, keeping only the fields
 - docs: O1 insert becomes typed markup (prefilled per-format template) through the paste path
 - docs: O1 parser plan uses one hand-written parser with XML and HTML profiles; html5gum becomes the fallback
 - docs: O1 spec adds the Edit pipeline (text replacement, partial reparse, compare with the expected tree) as the one path for applying and refusing edits
