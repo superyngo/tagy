@@ -3,6 +3,7 @@
 ## [Unreleased]
 
 ### 2026-11-30
+- feat: scaffold the O4 spike workspace and fetch its corpora (step 1)
 - docs: draft the O4 spike plan
 - docs: include the internal DTD subset in O3 Validate
 - docs: align the O1 spec with O2 and O3 (Load inputs, Snapshot contents, stale notes)

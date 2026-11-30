@@ -1,0 +1,9 @@
+[package]
+name = "spike-bench"
+version = "0.0.0"
+edition = "2021"
+publish = false
+
+[[bin]]
+name = "spike-bench"
+path = "src/main.rs"

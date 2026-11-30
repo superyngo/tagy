@@ -4,3 +4,8 @@ docs/tmp/*-scratch/
 # OS / editor
 .DS_Store
 *.swp
+spike/corpus/xml/
+spike/corpus/html/
+spike/corpus/markdown/
+spike/corpus/schema/
+spike/corpus/10mb/
