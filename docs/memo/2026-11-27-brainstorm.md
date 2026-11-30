@@ -229,3 +229,4 @@
 - 決定（精簡 5，修訂 O2）：文件的 Validate 有成功跑時，Lint 跳過「重複 ID」整條規則，避免重複回報；schema 缺失或壞掉時照常檢查。精確版（只跳過 schema 定為 ID 型別的屬性）放 Watching W22。精簡檢討 5 點全部處理完畢。
 - O3 spec 草稿已寫：`docs/spec/2026-11-30-validate.md`（Status: Draft，29 則 user story），待審。
 - 決定（O3 spec 補充）：文件宣告的相對位置以文件位置為基準；取得失敗或 schema 壞掉的 warning 掛在根 Element；所有資源到齊才驗證，缺一個就整份不驗證，不做部分驗證。
+- O3 spec 核准（2026-11-30）。下一步：O4。

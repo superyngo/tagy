@@ -3,6 +3,7 @@
 ## [Unreleased]
 
 ### 2026-11-30
+- docs: approve the O3 spec
 - docs: confirm O3 spec gap-fills (relative base, root placement, no partial Validate)
 - docs: draft the O3 Validate spec
 - docs: Lint skips duplicate IDs when Validate ran (revises O2); precise skip to W22
