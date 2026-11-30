@@ -97,6 +97,22 @@ One open document in `tagy-core`: its **Document tree** plus all editor state (s
 collapse). The only interface hosts (TUI, web, app) use, and the one seam tests use.
 _Avoid_: Editor, buffer, workspace.
 
+**Problem**:
+One finding from **Lint** or **Validate**: a severity, a message, the **Node** it belongs to (by
+ID), and a source span. Shown as a tree marker and in the **Problems list**; never blocks editing
+or saving.
+_Avoid_: Diagnostic, error (only one severity), warning, issue.
+
+**Problems list**:
+The list of every current **Problem** (TUI bottom pane; web and app panel). Selecting an entry
+selects its **Node**.
+_Avoid_: Error list, diagnostics panel.
+
+**Lint fix**:
+A one-click **Intent** that resolves one **Problem** of a few **Lint** rules. Undoable; may change
+content, unlike **Format**, which changes only whitespace.
+_Avoid_: Quick fix, auto-fix, Format.
+
 **Intent**:
 One user action dispatched to a **Session** (e.g. **Wrap**, rename tag, add **Attribute**).
 Atomic: it applies fully or is refused and leaves the document unchanged.
