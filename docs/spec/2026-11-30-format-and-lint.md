@@ -210,6 +210,4 @@ Fixed set; rules cannot be turned off or configured (BACKLOG W18).
 
 Not decided by this spec; each needs a decision before or during implementation:
 
-- The 2026-11-30 rule list said "XML tag case inconsistency"; XML start and end tags that differ
-  in case do not parse, so this spec places the rule on HTML. Confirm.
 - The deprecated-HTML-tag list (source and version).

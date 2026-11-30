@@ -3,6 +3,7 @@
 ## [Unreleased]
 
 ### 2026-11-30
+- docs: O2 tag-case rule confirmed as HTML only
 - docs: O2 indentation rule measures the file's dominant unit
 - docs: O2 Format keeps Trailing blank lines
 - docs: O2 spec sets three shared severity levels

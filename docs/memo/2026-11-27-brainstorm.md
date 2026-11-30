@@ -210,3 +210,4 @@
 - 決定（Further Notes 1）：嚴重度三級，Lint 與 Validate 共用——error 只給 Validate；warning：重複屬性、重複 ID、缺錨點、HTML 自動修補；info：縮排、行尾空白、大小寫、廢棄標籤、標題跳級。收合節點顯示子樹最高級。
 - 決定（Further Notes 2）：Format 保留 Trailing blank lines 原樣；壓縮選項併入 W17。
 - 決定（Further Notes 3）：縮排不一致以檔案自身主要縮排單位為基準（只限這條規則）；一鍵修正仍跑 Format 樣式，單位可能不同，spec 註明。
+- 決定（Further Notes 4）：標籤大小寫規則只適用 HTML（XML 大小寫不符無法解析）；XML 命名風格混用不在第一波。
