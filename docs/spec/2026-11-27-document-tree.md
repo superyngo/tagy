@@ -199,6 +199,8 @@ the same.
   that **Node**'s leading comment and is deleted with it. A comment on the same line after a
   **Node** is a **Trailing comment**: not a **Node** or row, shown in the **Detail panel**, and
   kept with its **Node**.
+- When moving **Nodes** is added (not a first-wave **Intent**), a **Node**'s leading comments and
+  its **Trailing comment** move with it.
 - **Remark** turns one **Node** (or adjacent siblings) into one **Comment** holding their source
   text. Refused when that text contains `--` (not allowed inside an XML comment) or a nested
   comment (HTML would end the comment early at the inner `-->`).
@@ -354,8 +356,10 @@ Not decided by this spec; each needs a decision before or during implementation:
 - Parsers: which XML, HTML, and Markdown parsers, and how each keeps source spans for the lossless
   round trip (confy uses `rowan` for its lossless tree). HTML5 parsers and common Markdown
   parsers do not keep exact source text; this is the main technical risk.
-- Moving **Nodes** with their leading **Comments** (move is not a first-wave **Intent**).
 - Undo and redo, move or reorder **Nodes**, copy and paste, search and filter.
 - Error handling when a file does not parse at all (XML not well-formed): refuse to load, or load
   as raw text.
 - Large-file performance.
+- Trailing blanks (raised 2026-11-30; meaning to confirm): whitespace at line ends, blank lines at
+  the end of the file, or trailing whitespace inside a **Text node** — how each is kept, shown,
+  and treated by edits and **Format**.
