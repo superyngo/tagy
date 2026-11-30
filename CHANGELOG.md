@@ -3,6 +3,7 @@
 ## [Unreleased]
 
 ### 2026-11-30
+- docs: approve the O2 spec
 - docs: O2 deprecated-tag list follows WHATWG; Further Notes closed
 - docs: O2 tag-case rule confirmed as HTML only
 - docs: O2 indentation rule measures the file's dominant unit

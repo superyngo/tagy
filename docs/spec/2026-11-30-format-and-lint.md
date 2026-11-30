@@ -1,5 +1,5 @@
 # Format and Lint
-Status: Draft
+Status: Approved
 
 The second spec (BACKLOG O2). It covers **Format** (rewriting layout on command) and **Lint**
 (reporting style problems, with a few **Lint fixes**), and how their **Problems** are shown. It
