@@ -7,7 +7,9 @@ The living backlog is [BACKLOG.md](BACKLOG.md) — undated, never frozen while w
 
 ## In progress
 
-_None._
+| Date | Document | Status |
+|---|---|---|
+| 2026-11-30 | [O4 spike: parsers and XSD validation](2026-11-30-o4-spike.md) | Draft |
 
 ## Landed
 
