@@ -219,3 +219,4 @@
 - 決定（schema 來源）：比照 confy，只看文件宣告；第一波只取宣告中的實際位置（DOCTYPE SYSTEM ID、`xsi:schemaLocation` 的位置部分、`xsi:noNamespaceSchemaLocation`），可為本機路徑或 URL。命名空間與 PUBLIC ID 只是名字，需 catalog 對照，放 Watching W19，使用者直覺應併入方言擴充層（W3）。
 - 決定（schema 取得）：比照 confy 交接（Snapshot 帶取得請求 → host 讀檔或下載 → Intent 送回）；XSD include/import 與 DTD 外部實體多輪取齊後才驗證，相對路徑以引用它的 schema 位置為基準；開檔自動下載不詢問，同一 URL 單次開啟只下載一次，不寫磁碟快取；失敗（找不到、下載失敗、網頁 CORS）在 Problems list 顯示一筆 warning，不擋編輯。
 - 決定（大檔即時性）：第一版 Validate 全部視為整份文件檢查，編輯停止約 300 ms 後背景整份重跑，不延遲畫面更新；結果出來前顯示上一輪結果；10 MB 驗證時間進 CI benchmark，XSD wasm 實驗一併量測；局部重查放 Watching W20。
+- 決定（編輯輔助）：第一版 Validate 只驗證，不做 schema 輔助編輯（允許的子元素、屬性、列舉值選單），放 Watching W21，待 XSD crate 選定與 O5 畫面定案後再看。
