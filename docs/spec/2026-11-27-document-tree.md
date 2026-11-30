@@ -190,6 +190,30 @@ the same.
   confy.
 - Hosts read files and hand the core text plus a file name; the core never opens files.
 
+### Edit pipeline
+
+- The source text is the only document state; the **Document tree** is parsed from it. Every
+  **Intent** that changes the document runs the **Edit pipeline**:
+  1. Translate the **Intent** into one or more text replacements on the source, plus the tree the
+     edit should produce, with **Node** IDs already assigned (the expected tree).
+  2. Reparse only the smallest **Element** that encloses the replacements; reparse the whole
+     document when that region does not parse on its own.
+  3. Compare the result with the expected tree. Match: commit, taking IDs from the expected tree.
+     Parse failure or mismatch: refuse with the reason and leave the document unchanged.
+- Every refusal in this spec is this one check, not a separate mechanism: `]]>` in CDATA, `--` or
+  a nested comment in a **Remark**, a paste or un-**Remark** that does not parse, a move the
+  target does not allow, Markdown blocks that would merge, and any edit invalid for the
+  **Source format**.
+- Apply in **Raw write** and an accepted **Repair** have no expected tree: **Nodes** whose source
+  text is unchanged keep their IDs, the rest get new IDs (see Raw pane).
+- An undo step stores the replaced text and the IDs its **Nodes** had; undo applies the inverse
+  replacement and restores those IDs. Redo replays the forward step.
+- Source: confy's block-edit design
+  (`~/repos/confy/docs/spec/2026-09-15-block-edit-whole-file-reparse-design.md`), where routing
+  every edit through text and reparse cut code and sped edits up.
+- The 50 ms **Intent** target (Performance) depends on the partial reparse; the O4 spike measures
+  it.
+
 ### The Session seam
 
 - One **Session** per open document. It is the only interface hosts use and the only seam tests

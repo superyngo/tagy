@@ -102,6 +102,12 @@ One user action dispatched to a **Session** (e.g. **Wrap**, rename tag, add **At
 Atomic: it applies fully or is refused and leaves the document unchanged.
 _Avoid_: Command, mutation, action.
 
+**Edit pipeline**:
+How every **Intent** that changes the document runs: translate it into text replacements on the
+source plus the expected tree, reparse the smallest enclosing **Element**, and commit only if the
+result matches the expected tree; otherwise refuse. The one place edits are applied and refused.
+_Avoid_: Mutation path, splice engine, apply step.
+
 **Snapshot**:
 Everything a host draws for a **Session** at one moment: the **View rows**, the selection, the
 **Detail panel** content, the **Breadcrumb**, and the **Raw pane** state. Serializable, so it crosses the wasm boundary.

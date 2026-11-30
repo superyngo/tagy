@@ -3,6 +3,7 @@
 ## [Unreleased]
 
 ### 2026-11-30
+- docs: O1 spec adds the Edit pipeline (text replacement, partial reparse, compare with the expected tree) as the one path for applying and refusing edits
 - docs: O1 spec — Trailing whitespace and Trailing blank lines rules (W16); O2 notes Format/Lint handling
 - docs: O1 spec — tentative parser plan; BACKLOG O4 parser spike
 - docs: O1 spec — performance targets, windowed Snapshot, large-file warning; O2/O3 note live-check speed; W15
