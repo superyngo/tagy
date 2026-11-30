@@ -199,5 +199,5 @@ that text or **Format** changes it. In Markdown, two or more are a hard line bre
 _Avoid_: Trailing blanks (ambiguous with **Trailing blank lines**), trailing spaces.
 
 **Trailing blank lines**:
-The run of blank lines right after a **Node**; part of its **Extent** (after confy's Block). The **Detail panel** shows the count as "Blank after".
-_Avoid_: Trailing blanks (ambiguous with **Trailing whitespace**), blank after (the field label, not the term).
+The run of blank lines right after a **Node**; part of its **Extent** (after confy's Block).
+_Avoid_: Trailing blanks (ambiguous with **Trailing whitespace**).

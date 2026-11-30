@@ -3,6 +3,7 @@
 ## [Unreleased]
 
 ### 2026-11-30
+- docs: O1 drops the "Blank after" count and the Detail panel show-whitespace toggle
 - docs: O1 Raw pane is always editable; Raw view and Raw write merge into one state driven by unapplied changes
 - docs: O1 spec unifies leading comments, Trailing comment, and Trailing blank lines into the Extent rule
 - docs: O1 first-wave Dialect detection uses the file extension only
