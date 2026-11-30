@@ -11,6 +11,9 @@ curl -sSL --max-time 60 -o "$dl/xmlts.tar.gz" https://www.w3.org/XML/Test/xmlts2
 rm -rf xml/xmlconf && mkdir -p xml/xmlconf
 tar -xzf "$dl/xmlts.tar.gz" -C xml/xmlconf
 
+echo "== XML conformance manifest (xml/manifest.json, used by the xml-conformance harness) =="
+python3 "$(dirname "$0")/gen_xml_manifest.py"
+
 echo "== html5lib-tests tree-construction (pinned: upstream moved these to wpt, =="
 echo "   so we pin the last commit before removal, 9329e64) =="
 rm -rf "$dl/h5l"
