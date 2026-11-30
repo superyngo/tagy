@@ -3,6 +3,7 @@
 ## [Unreleased]
 
 ### 2026-11-30
+- docs: O1 spec — undo/redo, move, copy and paste, search and filter in the first wave (W14)
 - docs: O1 spec — Raw pane with two-way mapping, Breadcrumb, and Repair for files that do not parse (W13)
 - docs: O1 spec — trailing blanks open item narrowed to line-end whitespace
 - docs: O1 spec — leading and trailing comments move with their node; trailing blanks added as an open item

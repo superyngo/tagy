@@ -6,7 +6,7 @@ variants), **Wrap**, **Comments** and **Remark**, **Declarations**, whitespace, 
 row layout, **Front matter**, the **Raw pane** with two-way mapping, the **Breadcrumb**, and
 **Repair** of files that do not parse, all behind one test seam: the core **Session**. The
 **Format**/**Lint** spec (O2) and the **Validate** spec (O3) build on this one. Decisions come
-from `docs/memo/2026-11-27-brainstorm.md` and BACKLOG W1–W13; this spec restates them and does
+from `docs/memo/2026-11-27-brainstorm.md` and BACKLOG W1–W14; this spec restates them and does
 not change them.
 
 ## Problem Statement
@@ -104,55 +104,67 @@ the same.
 50. As an editor user, I want to delete a **Node** and its subtree, so that I can remove content.
 51. As an editor user, I want an edit that would make the document invalid for its **Source format** to be refused with a message, leaving the document unchanged, so that I never save broken markup.
 
+### Undo, move, copy and paste, search
+
+52. As an editor user, I want to undo and redo every edit, including a **Raw write** Apply and an accepted **Repair**, so that no change is a risk.
+53. As an editor user, I want undo to bring back the same selection and collapse state, so that I land where I was.
+54. As an editor user, I want to move a **Node** up or down among its siblings, so that I can reorder content.
+55. As an editor user, I want to move a **Node** into another parent, so that I can restructure the document.
+56. As an editor user, I want a moved **Node** to keep its leading comments and **Trailing comment** and fit its new siblings' indentation, so that the file still reads well.
+57. As an editor user, I want to copy or cut a **Node** (or adjacent siblings) as markup text, so that I can reuse it here or in another app.
+58. As an editor user, I want to paste markup text before, after, or inside a **Node**, refused with a reason when it does not parse there, so that pasting never breaks the document.
+59. As an editor user, I want to search tags, **Attribute** names and values, and text, stepping through the matches, so that I can find things in a large document.
+60. As an editor user, I want to filter the tree to matching **Nodes** and their ancestors, so that I can focus on what I'm looking for.
+
 ### Raw pane and Breadcrumb
 
-52. As an editor user, I want to switch between the tree and a **Raw view** of the whole document at any time, so that I can see the markup itself.
-53. As an editor user, I want to edit the whole document as text in **Raw write**, then Apply or Cancel, so that I can make edits the tree has no operation for.
-54. As an editor user, I want an Apply whose text does not parse to show the errors and a **Repair** proposal, letting me accept it or keep editing, so that a bad buffer never replaces a good document.
-55. As an editor user, I want selecting a **Node** in the tree to select its source in the **Raw pane**, so that I see exactly which text it is.
-56. As an editor user, I want moving the caret in the **Raw pane** to reveal and select the **Node** it sits in, so that I can find text in the tree.
-57. As an editor user, I want a **Breadcrumb** showing the path from the root to the selected **Node**, live in the tree and the **Raw pane**, so that I always know where I am.
-58. As an editor user, I want to pick a **Breadcrumb** segment to select that ancestor, so that I can climb the tree in one step.
+61. As an editor user, I want to switch between the tree and a **Raw view** of the whole document at any time, so that I can see the markup itself.
+62. As an editor user, I want to edit the whole document as text in **Raw write**, then Apply or Cancel, so that I can make edits the tree has no operation for.
+63. As an editor user, I want an Apply whose text does not parse to show the errors and a **Repair** proposal, letting me accept it or keep editing, so that a bad buffer never replaces a good document.
+64. As an editor user, I want selecting a **Node** in the tree to select its source in the **Raw pane**, so that I see exactly which text it is.
+65. As an editor user, I want moving the caret in the **Raw pane** to reveal and select the **Node** it sits in, so that I can find text in the tree.
+66. As an editor user, I want a **Breadcrumb** showing the path from the root to the selected **Node**, live in the tree and the **Raw pane**, so that I always know where I am.
+67. As an editor user, I want to pick a **Breadcrumb** segment to select that ancestor, so that I can climb the tree in one step.
 
 ### Whitespace
 
-59. As an editor user, I want whitespace-only **Text nodes** that contain a line break (indentation) hidden from the tree, so that the tree is not cluttered with layout.
-60. As an editor user, I want whitespace on one line, such as the space in `<b>a</b> <i>b</i>`, shown as content, so that I can see and edit spaces that affect rendering.
-61. As an editor user, I want all whitespace shown inside `<pre>` and inside `xml:space="preserve"`, so that I can see every character where whitespace is meaningful.
-62. As an editor user, I want hidden whitespace still kept and written back unchanged, so that hiding is only a view.
-63. As an XML user, I want a whitespace-only **CDATA** section always shown, so that I can see, select, and delete a section the author wrote on purpose.
+68. As an editor user, I want whitespace-only **Text nodes** that contain a line break (indentation) hidden from the tree, so that the tree is not cluttered with layout.
+69. As an editor user, I want whitespace on one line, such as the space in `<b>a</b> <i>b</i>`, shown as content, so that I can see and edit spaces that affect rendering.
+70. As an editor user, I want all whitespace shown inside `<pre>` and inside `xml:space="preserve"`, so that I can see every character where whitespace is meaningful.
+71. As an editor user, I want hidden whitespace still kept and written back unchanged, so that hiding is only a view.
+72. As an XML user, I want a whitespace-only **CDATA** section always shown, so that I can see, select, and delete a section the author wrote on purpose.
 
 ### Node identity and collapse
 
-64. As an editor user, I want my selection to stay on the same **Node** after an edit elsewhere, so that the cursor doesn't jump.
-65. As an editor user, I want a collapsed **Node** to stay collapsed after unrelated edits, so that my view is stable while I work.
-66. As an editor user, I want **Mixed content** collapsed into one row by default and element-only children expanded, so that prose reads as prose and structure reads as structure.
-67. As an editor user, I want to toggle any **Node** between collapsed and expanded, so that I can override the default.
-68. As an editor user, I want collapse state to reset to the default when I reopen a file, so that tagy keeps no hidden per-file state.
+73. As an editor user, I want my selection to stay on the same **Node** after an edit elsewhere, so that the cursor doesn't jump.
+74. As an editor user, I want a collapsed **Node** to stay collapsed after unrelated edits, so that my view is stable while I work.
+75. As an editor user, I want **Mixed content** collapsed into one row by default and element-only children expanded, so that prose reads as prose and structure reads as structure.
+76. As an editor user, I want to toggle any **Node** between collapsed and expanded, so that I can override the default.
+77. As an editor user, I want collapse state to reset to the default when I reopen a file, so that tagy keeps no hidden per-file state.
 
 ### Value types
 
-69. As an editor user, I want every value kept exactly as written (`1.0` stays `1.0`, `yes` stays `yes`), so that tagy never rewrites my data by guessing types.
-70. As an editor user, I want tagy later to offer type-aware inputs (dropdown for an enumeration, checkbox for a boolean, swatch for a color) when a schema or **Dialect** knows an **Attribute**'s **Value type**, so that I enter valid values faster.
+78. As an editor user, I want every value kept exactly as written (`1.0` stays `1.0`, `yes` stays `yes`), so that tagy never rewrites my data by guessing types.
+79. As an editor user, I want tagy later to offer type-aware inputs (dropdown for an enumeration, checkbox for a boolean, swatch for a color) when a schema or **Dialect** knows an **Attribute**'s **Value type**, so that I enter valid values faster.
 
 ### Row layout and Detail panel
 
-71. As an editor user, I want an **Element** row to show the tag and **Attributes** on one line, truncated when long, so that rows stay one line high.
-72. As an editor user, I want selecting a row to open the **Detail panel** with the full **Attributes** as a key-value table, so that I can see what was truncated and edit it.
-73. As an editor user, I want the same rows and **Detail panel** content in the TUI, web, and app, so that switching hosts doesn't change what I see.
+80. As an editor user, I want an **Element** row to show the tag and **Attributes** on one line, truncated when long, so that rows stay one line high.
+81. As an editor user, I want selecting a row to open the **Detail panel** with the full **Attributes** as a key-value table, so that I can see what was truncated and edit it.
+82. As an editor user, I want the same rows and **Detail panel** content in the TUI, web, and app, so that switching hosts doesn't change what I see.
 
 ### Front matter
 
-74. As a Markdown user, I want `---` YAML or `+++` TOML **Front matter** shown as one **Declaration** of kind `front_matter` with body language YAML or TOML, so that it has a place in the tree.
-75. As a Markdown user, I want the **Front matter** body kept as raw text and written back unchanged, so that tagy never reformats my metadata.
-76. As a Markdown user, I want to edit the raw **Front matter** text, so that I can change metadata before the key-value editor exists (W10).
+83. As a Markdown user, I want `---` YAML or `+++` TOML **Front matter** shown as one **Declaration** of kind `front_matter` with body language YAML or TOML, so that it has a place in the tree.
+84. As a Markdown user, I want the **Front matter** body kept as raw text and written back unchanged, so that tagy never reformats my metadata.
+85. As a Markdown user, I want to edit the raw **Front matter** text, so that I can change metadata before the key-value editor exists (W10).
 
 ### Hosts
 
-77. As a terminal user, I want the same tree and edits in the TUI, so that I can work over SSH.
-78. As a browser user, I want the same tree and edits on the web with no install, so that I can edit a file anywhere.
-79. As a desktop or mobile user, I want the same tree and edits in the app, with native open and save, so that tagy works like a normal app.
-80. As a maintainer, I want all hosts driven by one **Session** in the core, so that a behavior fixed once is fixed everywhere.
+86. As a terminal user, I want the same tree and edits in the TUI, so that I can work over SSH.
+87. As a browser user, I want the same tree and edits on the web with no install, so that I can edit a file anywhere.
+88. As a desktop or mobile user, I want the same tree and edits in the app, with native open and save, so that tagy works like a normal app.
+89. As a maintainer, I want all hosts driven by one **Session** in the core, so that a behavior fixed once is fixed everywhere.
 
 ## Implementation Decisions
 
@@ -188,7 +200,9 @@ the same.
   (one **Node** or adjacent siblings, with a tag); **Unwrap**; edit **Comment** text; insert
   **Comment**; **Remark** and un-**Remark**; edit **Declaration** body; toggle show/hide
   **Comments**; switch Tree, **Raw view**, **Raw write**; edit the **Document buffer**; Apply;
-  Cancel; move the **Raw pane** caret; accept or decline a **Repair**.
+  Cancel; move the **Raw pane** caret; accept or decline a **Repair**; undo; redo; move **Node**
+  (up, down, into another parent); copy; cut; paste (before, after, inside); search, next and
+  previous match; toggle filter.
 
 ### Document tree
 
@@ -259,8 +273,7 @@ the same.
   that **Node**'s leading comment and is deleted with it. A comment on the same line after a
   **Node** is a **Trailing comment**: not a **Node** or row, shown in the **Detail panel**, and
   kept with its **Node**.
-- When moving **Nodes** is added (not a first-wave **Intent**), a **Node**'s leading comments and
-  its **Trailing comment** move with it.
+- Moving a **Node** moves its leading comments and its **Trailing comment** with it.
 - **Remark** turns one **Node** (or adjacent siblings) into one **Comment** holding their source
   text. Refused when that text contains `--` (not allowed inside an XML comment) or a nested
   comment (HTML would end the comment early at the inner `-->`).
@@ -282,6 +295,40 @@ the same.
   examples: confy's key-value editor and formatting for YAML or TOML **Front matter** (W10), PI
   pseudo-attributes as a key-value table, DTD-aware editing. Adding one must not change the
   **Document tree** model or the **Intent** set beyond new body-edit **Intents**.
+
+### Undo and redo
+
+- The **Session** keeps a history of every **Intent** that changed the document, including Apply
+  and an accepted **Repair**. View-only **Intents** (select, collapse, show or hide **Comments**,
+  search, filter, Raw pane mode) are not in the history.
+- Undo restores the previous document exactly, including the **Node** IDs it had, so selection
+  and collapse come back with it. Redo replays the undone step. A new edit after an undo clears
+  the redo steps.
+- The history lasts for the **Session** and is not saved.
+
+### Move, copy, and paste
+
+- Move up or down swaps a **Node** with its neighbouring sibling, skipping hidden whitespace.
+  Move into another parent places it before, after, or inside a target **Node**. A move keeps the
+  **Node**'s ID and its subtree's IDs, and is refused when the result would be invalid for the
+  **Source format** (same rule as every edit).
+- A moved **Node** takes the indentation of its new siblings, as an inserted **Node** does; lines
+  inside it shift by the same amount. Inside `<pre>` and `xml:space="preserve"` nothing is
+  re-indented.
+- Copy returns the selected **Node** (or adjacent siblings) as its source text; the host puts it
+  on the clipboard. Cut is copy plus delete. The core never touches the clipboard itself.
+- Paste parses the text as a fragment in the target parent's context, the same as un-**Remark**.
+  On success the new **Nodes** get new IDs and the first line takes the insert indentation; on
+  failure the paste is refused with the parser's reason. Text copied from other apps pastes the
+  same way.
+
+### Search and filter
+
+- Search matches tag names, **Attribute** names and values, and the text of every **Leaf node**,
+  as plain text, case-insensitive by default. Matches are listed in document order; next and
+  previous select a match and expand its collapsed ancestors.
+- Filter shows only matching **Nodes** and their ancestors; clearing it restores the tree. Search
+  and filter are view state and never change the document.
 
 ### Lossless round trip
 
@@ -398,6 +445,12 @@ the same.
     entities, stray `<`) yields errors with positions and a proposal that parses; accept loads,
     decline opens **Raw write** with no tree.
   - Identity: selection and collapse survive a sequence of unrelated **Intents**.
+  - Undo and redo: undo after every kind of **Intent** (including Apply and **Repair**) restores
+    serialize output and IDs; redo replays; a new edit clears redo.
+  - Move, copy, paste: moves keep IDs and comments and re-indent; refused moves and unparseable
+    pastes leave serialize output identical; copy then paste round-trips the source text.
+  - Search and filter: matches across tag, **Attribute**, and **Leaf node** text; filter keeps
+    ancestors; neither changes serialize output.
   - wasm gate: `tagy-core` builds for `wasm32-unknown-unknown` in CI, and a check that the core
     has no file-system access.
 - Prior art: confy's `confy-core` tests — `roundtrip.rs`, `roundtrip_proptest.rs`,
@@ -424,7 +477,8 @@ Not decided by this spec; each needs a decision before or during implementation:
   round trip (confy uses `rowan` for its lossless tree). HTML5 parsers and common Markdown
   parsers do not keep exact source text; this is the main technical risk. The XML side also needs
   a lenient mode that produces the **Repair** proposal.
-- Undo and redo, move or reorder **Nodes**, copy and paste, search and filter.
+- Search options beyond plain case-insensitive text (regular expressions, search inside one
+  field only).
 - Large-file performance.
 - Trailing blanks (raised 2026-11-30): spaces and tabs at the end of each line, before the line
   break — how they are kept, shown, and treated by edits and **Format**.
