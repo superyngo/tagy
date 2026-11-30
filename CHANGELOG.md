@@ -2,6 +2,9 @@
 
 ## [Unreleased]
 
+### 2026-11-30
+- docs: Leaf node variants (Text/CDATA, Comment with Remark, Declaration with language extension point) and Value types as an optional layer; O1 spec revised
+
 ### 2026-11-27
 - docs: draft O1 spec — document tree and editing session; glossary Session, Intent, Snapshot, View row, Detail panel
 - docs: Lint and Validate results display and live timing decided; O2 discussion closed

@@ -40,10 +40,9 @@ A name–value pair on an **Element**.
 _Avoid_: Property, field.
 
 **Text node**:
-A **Node** holding character data between or inside **Elements**. It has no tag, no
-**Attributes**, and no children. **Element** and Text node are the only two kinds of **Node**:
-text that carries attributes, such as `<b class="x">world</b>`, is an **Element** whose only
-child is a Text node, not a third kind.
+A **Leaf node** holding character data between or inside **Elements**. It has no tag, no
+**Attributes**, and no children. Text that carries attributes, such as `<b class="x">world</b>`, is an **Element** whose only
+child is a Text node. A Text node is one variant of **Leaf node**.
 _Avoid_: String, value, implicit text, explicit text.
 
 **Validate**:
@@ -68,8 +67,8 @@ _Avoid_: Beautify, pretty-print, auto-format.
 
 **Front matter**:
 The metadata block at the top of a Markdown file (`---` YAML or `+++` TOML). Not part of
-CommonMark; tagy keeps it as one `front_matter` **Element** with a `format` attribute and one raw
-**Text node**, written back unchanged.
+CommonMark; tagy keeps it as one **Declaration** of kind `front_matter` with body language `yaml`
+or `toml`, written back unchanged.
 _Avoid_: Metadata block, header, YAML header.
 
 **Lint**:
@@ -117,3 +116,43 @@ _Avoid_: Line, item.
 The pane that shows the selected **Node** in full: an **Element**'s **Attributes** as a
 key-value table, or a **Text node**'s whole text.
 _Avoid_: Inspector, properties pane.
+
+**Leaf node**:
+Any **Node** other than an **Element**: no tag, no **Attributes**, no children. Variants:
+**Text node** (optionally **CDATA**), **Comment**, and **Declaration**. Only an **Element** has
+children.
+_Avoid_: Special node, non-element node.
+
+**CDATA**:
+A `<![CDATA[ ]]>` section in XML. tagy treats it as a **Text node** with a CDATA flag: shown with
+a marker, edited as plain text, written back inside its original shell.
+_Avoid_: CDATA node, raw text.
+
+**Comment**:
+A **Leaf node** holding the text inside `<!-- -->`, placed at its source position among its
+parent's children. Shown dimmed; all Comments can be hidden with one view toggle.
+_Avoid_: Remark (the toggle, not the node), note.
+
+**Trailing comment**:
+A comment on the same line after a **Node**. Not a **Node** and not a **View row**: shown in the
+**Detail panel** and kept with its **Node** (after confy).
+_Avoid_: Inline comment node.
+
+**Remark**:
+The toggle that turns a **Node** (or adjacent siblings) into a **Comment**, and back. Turning
+back succeeds only when the comment text parses as markup in its parent's context; otherwise it
+is refused.
+_Avoid_: Comment out, disable.
+
+**Declaration**:
+A **Leaf node** with a kind and a raw body: XML declaration, processing instruction, doctype
+(XML or HTML), or **Front matter**. Carries a body language (e.g. `yaml`, `toml`, `dtd`) so
+language-aware editors and formatters can be added later; the first wave edits it as raw text.
+**Format** and **Lint** never touch it.
+_Avoid_: Metadata node, header, prolog.
+
+**Value type**:
+Optional information about what an **Attribute** value or text should hold (integer, date,
+enumeration, color, …), supplied by a schema or a **Dialect**. Drives type-aware editing and
+hints only; the **Document tree** always stores the original string.
+_Avoid_: Data type, KIND (confy's column), scalar type.

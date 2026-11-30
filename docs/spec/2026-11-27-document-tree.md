@@ -1,8 +1,9 @@
 # Document tree and editing session
 Status: Draft
 
-The first spec (BACKLOG O1). It covers the **Document tree** model, **Wrap**, whitespace, **Node**
-identity, row layout, and **Front matter**, all behind one test seam: the core **Session**. The
+The first spec (BACKLOG O1). It covers the **Document tree** model (**Element** and **Leaf node**
+variants), **Wrap**, **Comments** and **Remark**, **Declarations**, whitespace, **Node** identity,
+row layout, and **Front matter**, all behind one test seam: the core **Session**. The
 **Format**/**Lint** spec (O2) and the **Validate** spec (O3) build on this one. Decisions come
 from `docs/memo/2026-11-27-brainstorm.md` and BACKLOG W1–W11; this spec restates them and does
 not change them.
@@ -19,8 +20,9 @@ key–value config files; markup has no equivalent.
 
 ## Solution
 
-tagy parses a file in its **Source format** into a **Document tree** with only two kinds of
-**Node**: **Element** and **Text node**. The user browses the tree as rows, selects a row to edit
+tagy parses a file in its **Source format** into a **Document tree** where only an **Element**
+has children; every other **Node** is a **Leaf node**: a **Text node** (optionally **CDATA**), a
+**Comment**, or a **Declaration**. The user browses the tree as rows, selects a row to edit
 it in a **Detail panel**, and changes the document through tree operations, including **Wrap**
 and **Unwrap**. Saving writes the original source text back byte-for-byte except where the user
 made an edit; whitespace the user never touched is never rewritten. The same core runs in the
@@ -41,70 +43,98 @@ the same.
 8. As an editor user, I want saving after an edit to change only the bytes of the nodes I edited, so that my diff shows only my change.
 9. As an editor user who shares files with others, I want their indentation, line endings, quoting, and attribute order preserved, so that I don't create noise in their history.
 
-### The two node kinds
+### Node kinds
 
-10. As an editor user, I want every item in the tree to be either an **Element** or a **Text node**, so that the model is simple to learn.
+10. As an editor user, I want every item in the tree to be either an **Element**, the only kind with children, or a **Leaf node**, so that the model is simple to learn.
 11. As an editor user, I want an **Element** row to show its tag name and **Attributes**, so that I can identify it without opening it.
 12. As an editor user, I want a **Text node** row to show its text, so that I can read content in the tree.
 13. As an editor user, I want `<b class="x">world</b>` to appear as a `b` **Element** containing one **Text node**, so that text never secretly carries attributes.
 14. As an editor user, I want `<span>a<b>b</b>c</span>` to appear as a `span` with three children in order, so that **Mixed content** keeps its true order.
 15. As an editor user, I want a **Text node** to have no children and no **Attributes**, so that the only way to structure text is explicit.
+16. As an XML user, I want a **CDATA** section shown as a **Text node** with a CDATA marker, so that I read and edit it like any text.
+17. As an XML user, I want the CDATA shell kept on save, so that my `<![CDATA[ ]]>` source is unchanged.
+18. As an XML user, I want typing `]]>` inside **CDATA** never to produce broken markup, so that a save is always well-formed.
+
+### Comments
+
+19. As an editor user, I want each **Comment** shown as a row at its position among its siblings, so that I see comments where they are in the file.
+20. As an editor user, I want to edit a **Comment**'s text, so that I can keep notes current.
+21. As an editor user, I want to insert and delete a **Comment**, so that I can annotate the document.
+22. As an editor user, I want to show or hide all **Comments** with one toggle, so that I can focus on structure when I need to.
+23. As an editor user, I want to **Remark** a **Node** (turn it into a **Comment**), so that I can disable markup without deleting it.
+24. As an editor user, I want to un-**Remark** a **Comment** whose text parses as markup in its place, so that I can re-enable disabled markup.
+25. As an editor user, I want a **Remark** or un-**Remark** that would produce invalid markup refused with a reason, so that the document never breaks.
+26. As an editor user, I want a **Comment** directly above a **Node** to go with that **Node** when I delete it, so that its explanation doesn't become orphaned.
+27. As an editor user, I want a **Trailing comment** on the same line after a **Node** shown in the **Detail panel**, so that it stays attached without taking a row.
+
+### Declarations
+
+28. As an XML user, I want the XML declaration, processing instructions, and the doctype shown as **Declaration** rows, so that everything in the file has a place in the tree.
+29. As an HTML user, I want `<!DOCTYPE html>` shown as a **Declaration** row, so that I see the document mode.
+30. As an editor user, I want to edit a **Declaration**'s raw text, so that I can change it without leaving tagy.
+31. As an editor user, I want **Format** and **Lint** never to touch a **Declaration** body, so that tagy doesn't reformat text it doesn't understand.
+32. As an editor user, I want tagy later to offer an editor and formatter matched to a **Declaration**'s body language (e.g. YAML **Front matter**), so that metadata gets proper tooling.
 
 ### Wrap and Unwrap
 
-16. As an editor user, I want to **Wrap** a selected **Text node** in a new **Element** by command, so that I can give text a tag.
-17. As an editor user, I want to **Wrap** several adjacent sibling **Nodes** in one new **Element**, so that I can group them.
-18. As an editor user, I want adding an **Attribute** to a **Text node** to **Wrap** it automatically, so that I don't have to wrap first and then add the attribute.
-19. As an editor user of HTML, I want an automatic **Wrap** to pre-fill the tag `span`, so that the common case needs no typing.
-20. As an editor user of generic XML, I want an automatic **Wrap** to leave the tag empty for me to fill, so that tagy never invents a tag my schema doesn't know.
-21. As an editor user of an XML **Dialect**, I want the **Dialect** to be able to supply its own default wrap tag, so that the default fits the vocabulary.
-22. As an editor user, I want to change the pre-filled wrap tag before or after the **Wrap**, so that the default is only a suggestion.
-23. As an editor user of Markdown, I want actions that would need an automatic **Wrap** to be refused, so that I don't create markup Markdown cannot express.
-24. As an editor user, I want to **Unwrap** an **Element**, removing it and keeping its children in place, so that I can undo a wrap or strip a tag.
+33. As an editor user, I want to **Wrap** a selected **Text node** in a new **Element** by command, so that I can give text a tag.
+34. As an editor user, I want to **Wrap** several adjacent sibling **Nodes** in one new **Element**, so that I can group them.
+35. As an editor user, I want adding an **Attribute** to a **Text node** to **Wrap** it automatically, so that I don't have to wrap first and then add the attribute.
+36. As an editor user of HTML, I want an automatic **Wrap** to pre-fill the tag `span`, so that the common case needs no typing.
+37. As an editor user of generic XML, I want an automatic **Wrap** to leave the tag empty for me to fill, so that tagy never invents a tag my schema doesn't know.
+38. As an editor user of an XML **Dialect**, I want the **Dialect** to be able to supply its own default wrap tag, so that the default fits the vocabulary.
+39. As an editor user, I want to change the pre-filled wrap tag before or after the **Wrap**, so that the default is only a suggestion.
+40. As an editor user of Markdown, I want actions that would need an automatic **Wrap** to be refused, so that I don't create markup Markdown cannot express.
+41. As an editor user, I want to **Unwrap** an **Element**, removing it and keeping its children in place, so that I can undo a wrap or strip a tag.
 
 ### Editing
 
-25. As an editor user, I want to edit a **Text node**'s text, so that I can change content.
-26. As an editor user, I want to rename an **Element**'s tag, so that I can change its meaning.
-27. As an editor user, I want to add, edit, rename, and remove **Attributes** in a key-value table in the **Detail panel**, so that attribute editing feels like confy.
-28. As an editor user, I want to insert a new **Node** before, after, or inside a selected **Node**, so that I can extend the document.
-29. As an editor user, I want a newly inserted **Node** to copy its siblings' indentation, so that the file still looks hand-written.
-30. As an editor user, I want to delete a **Node** and its subtree, so that I can remove content.
-31. As an editor user, I want an edit that would make the document invalid for its **Source format** to be refused with a message, leaving the document unchanged, so that I never save broken markup.
+42. As an editor user, I want to edit a **Text node**'s text, so that I can change content.
+43. As an editor user, I want to rename an **Element**'s tag, so that I can change its meaning.
+44. As an editor user, I want to add, edit, rename, and remove **Attributes** in a key-value table in the **Detail panel**, so that attribute editing feels like confy.
+45. As an editor user, I want to insert a new **Node** before, after, or inside a selected **Node**, so that I can extend the document.
+46. As an editor user, I want a newly inserted **Node** to copy its siblings' indentation, so that the file still looks hand-written.
+47. As an editor user, I want to delete a **Node** and its subtree, so that I can remove content.
+48. As an editor user, I want an edit that would make the document invalid for its **Source format** to be refused with a message, leaving the document unchanged, so that I never save broken markup.
 
 ### Whitespace
 
-32. As an editor user, I want whitespace-only **Text nodes** that contain a line break (indentation) hidden from the tree, so that the tree is not cluttered with layout.
-33. As an editor user, I want whitespace on one line, such as the space in `<b>a</b> <i>b</i>`, shown as content, so that I can see and edit spaces that affect rendering.
-34. As an editor user, I want all whitespace shown inside `<pre>` and inside `xml:space="preserve"`, so that I can see every character where whitespace is meaningful.
-35. As an editor user, I want hidden whitespace still kept and written back unchanged, so that hiding is only a view.
+49. As an editor user, I want whitespace-only **Text nodes** that contain a line break (indentation) hidden from the tree, so that the tree is not cluttered with layout.
+50. As an editor user, I want whitespace on one line, such as the space in `<b>a</b> <i>b</i>`, shown as content, so that I can see and edit spaces that affect rendering.
+51. As an editor user, I want all whitespace shown inside `<pre>` and inside `xml:space="preserve"`, so that I can see every character where whitespace is meaningful.
+52. As an editor user, I want hidden whitespace still kept and written back unchanged, so that hiding is only a view.
 
 ### Node identity and collapse
 
-36. As an editor user, I want my selection to stay on the same **Node** after an edit elsewhere, so that the cursor doesn't jump.
-37. As an editor user, I want a collapsed **Node** to stay collapsed after unrelated edits, so that my view is stable while I work.
-38. As an editor user, I want **Mixed content** collapsed into one row by default and element-only children expanded, so that prose reads as prose and structure reads as structure.
-39. As an editor user, I want to toggle any **Node** between collapsed and expanded, so that I can override the default.
-40. As an editor user, I want collapse state to reset to the default when I reopen a file, so that tagy keeps no hidden per-file state.
+53. As an editor user, I want my selection to stay on the same **Node** after an edit elsewhere, so that the cursor doesn't jump.
+54. As an editor user, I want a collapsed **Node** to stay collapsed after unrelated edits, so that my view is stable while I work.
+55. As an editor user, I want **Mixed content** collapsed into one row by default and element-only children expanded, so that prose reads as prose and structure reads as structure.
+56. As an editor user, I want to toggle any **Node** between collapsed and expanded, so that I can override the default.
+57. As an editor user, I want collapse state to reset to the default when I reopen a file, so that tagy keeps no hidden per-file state.
+
+### Value types
+
+58. As an editor user, I want every value kept exactly as written (`1.0` stays `1.0`, `yes` stays `yes`), so that tagy never rewrites my data by guessing types.
+59. As an editor user, I want tagy later to offer type-aware inputs (dropdown for an enumeration, checkbox for a boolean, swatch for a color) when a schema or **Dialect** knows an **Attribute**'s **Value type**, so that I enter valid values faster.
 
 ### Row layout and Detail panel
 
-41. As an editor user, I want an **Element** row to show the tag and **Attributes** on one line, truncated when long, so that rows stay one line high.
-42. As an editor user, I want selecting a row to open the **Detail panel** with the full **Attributes** as a key-value table, so that I can see what was truncated and edit it.
-43. As an editor user, I want the same rows and **Detail panel** content in the TUI, web, and app, so that switching hosts doesn't change what I see.
+60. As an editor user, I want an **Element** row to show the tag and **Attributes** on one line, truncated when long, so that rows stay one line high.
+61. As an editor user, I want selecting a row to open the **Detail panel** with the full **Attributes** as a key-value table, so that I can see what was truncated and edit it.
+62. As an editor user, I want the same rows and **Detail panel** content in the TUI, web, and app, so that switching hosts doesn't change what I see.
 
 ### Front matter
 
-44. As a Markdown user, I want `---` YAML or `+++` TOML **Front matter** shown as one `front_matter` **Element** with `format="yaml"` or `format="toml"`, so that it has a place in the tree.
-45. As a Markdown user, I want the **Front matter** body kept as one raw **Text node** and written back unchanged, so that tagy never reformats my metadata.
-46. As a Markdown user, I want to edit the raw **Front matter** text, so that I can change metadata before the key-value editor exists (W10).
+63. As a Markdown user, I want `---` YAML or `+++` TOML **Front matter** shown as one **Declaration** of kind `front_matter` with body language YAML or TOML, so that it has a place in the tree.
+64. As a Markdown user, I want the **Front matter** body kept as raw text and written back unchanged, so that tagy never reformats my metadata.
+65. As a Markdown user, I want to edit the raw **Front matter** text, so that I can change metadata before the key-value editor exists (W10).
 
 ### Hosts
 
-47. As a terminal user, I want the same tree and edits in the TUI, so that I can work over SSH.
-48. As a browser user, I want the same tree and edits on the web with no install, so that I can edit a file anywhere.
-49. As a desktop or mobile user, I want the same tree and edits in the app, with native open and save, so that tagy works like a normal app.
-50. As a maintainer, I want all hosts driven by one **Session** in the core, so that a behavior fixed once is fixed everywhere.
+66. As a terminal user, I want the same tree and edits in the TUI, so that I can work over SSH.
+67. As a browser user, I want the same tree and edits on the web with no install, so that I can edit a file anywhere.
+68. As a desktop or mobile user, I want the same tree and edits in the app, with native open and save, so that tagy works like a normal app.
+69. As a maintainer, I want all hosts driven by one **Session** in the core, so that a behavior fixed once is fixed everywhere.
 
 ## Implementation Decisions
 
@@ -135,15 +165,59 @@ the same.
   serializable (as confy's `Intent`/`SessionSnapshot` are through serde-wasm-bindgen).
 - First-wave **Intents**: select **Node**; toggle collapse; edit text; rename tag; add, edit,
   rename, remove **Attribute**; insert **Node** (before, after, inside); delete **Node**; **Wrap**
-  (one **Node** or adjacent siblings, with a tag); **Unwrap**.
+  (one **Node** or adjacent siblings, with a tag); **Unwrap**; edit **Comment** text; insert
+  **Comment**; **Remark** and un-**Remark**; edit **Declaration** body; toggle show/hide
+  **Comments**.
 
 ### Document tree
 
-- Two **Node** kinds only: **Element** (tag, ordered **Attributes**, ordered children) and
-  **Text node** (character data, no tag, no **Attributes**, no children).
+- Only an **Element** (tag, ordered **Attributes**, ordered children) has children. Every other
+  **Node** is a **Leaf node**: no tag, no **Attributes**, no children. Variants:
+  - **Text node**: character data. A **CDATA** section is a **Text node** with a CDATA flag.
+  - **Comment**: the text inside `<!-- -->` (also HTML comments in Markdown).
+  - **Declaration**: a kind label plus raw text.
 - Markdown **Nodes** use **CommonMark XML** names.
-- Comments, processing instructions, CDATA sections, and doctype declarations are not **Nodes**
-  in this spec; they are kept in the source text and written back unchanged (see Further Notes).
+- Every **Leaf node** sits at its source position among its parent's children; the parent is the
+  **Element** that lexically encloses it, so there is no level guessing (unlike confy's
+  line-based comments).
+
+### CDATA
+
+- Shown as a **Text node** row with a CDATA marker; edited as plain text; **Wrap** and **Unwrap**
+  work as for any **Text node**.
+- Written back inside its original `<![CDATA[ ]]>` shell.
+- Text containing `]]>` must never produce broken markup (split into two sections or refuse; see
+  Further Notes).
+
+### Comments and Remark
+
+- A **Comment** is a row, drawn dimmed. A **Session**-level toggle shows or hides all
+  **Comments**; like collapse, it is a view state only.
+- Attachment (after confy): a **Comment** directly above a **Node** with no blank line between is
+  that **Node**'s leading comment and is deleted with it. A comment on the same line after a
+  **Node** is a **Trailing comment**: not a **Node** or row, shown in the **Detail panel**, and
+  kept with its **Node**.
+- **Remark** turns one **Node** (or adjacent siblings) into one **Comment** holding their source
+  text. Refused when that text contains `--` (not allowed inside an XML comment) or a nested
+  comment (HTML would end the comment early at the inner `-->`).
+- Un-**Remark** parses the **Comment** text as a fragment in its parent's context. It replaces the
+  **Comment** with the parsed **Nodes** only when parsing succeeds; otherwise it is refused with
+  the parser's reason and the **Comment** stays.
+
+### Declarations and their extension point
+
+- **Declaration** kinds in the first wave: XML declaration (`<?xml …?>`), processing instruction
+  (any position, labelled with its target), doctype (XML, including an internal DTD subset;
+  HTML), and Markdown **Front matter**. Candidate: Markdown link reference definitions, which
+  CommonMark XML drops.
+- Every **Declaration** carries a kind and a body language (e.g. `yaml`, `toml`, `dtd`, PI
+  pseudo-attributes, or none). The first wave edits the body as raw text only and writes it back
+  unchanged unless edited; **Format** and **Lint** skip it.
+- Extension point: the core picks a body editor and a body formatter by body language through an
+  extensible layer (the same pattern as **Dialects**), with raw text as the fallback. Later
+  examples: confy's key-value editor and formatting for YAML or TOML **Front matter** (W10), PI
+  pseudo-attributes as a key-value table, DTD-aware editing. Adding one must not change the
+  **Document tree** model or the **Intent** set beyond new body-edit **Intents**.
 
 ### Lossless round trip
 
@@ -178,11 +252,25 @@ the same.
   when it is first; under an empty parent, the parent's indentation plus the unit inferred from
   the file.
 
+### Values and Value types
+
+- The **Document tree** stores every **Attribute** value and every **Leaf node** text as its
+  original string. The core never converts values to numbers, booleans, or dates; this is what
+  keeps the round trip lossless.
+- A **Value type** is optional information about a value, supplied by a loaded schema (XSD or DTD,
+  O3) or by a **Dialect** (e.g. HTML boolean and enumerated attributes, SVG colors and lengths).
+  It may drive type-aware inputs in the **Detail panel** and type hints alongside **Validate**; it
+  never blocks an edit and never changes stored text.
+- The first wave has no **Value types**: every value is edited as a string. Only the extension
+  point is in scope: providers keyed by schema or **Dialect**, the same pattern as **Dialects**
+  and the **Declaration** extension point.
+
 ### Node identity (W8)
 
 - Each **Node** gets an internal ID at load. IDs are stable for the **Session**: an **Intent**
   never changes the ID of a **Node** it did not create or delete; **Wrap** and **Unwrap** keep the
-  IDs of the wrapped children.
+  IDs of the wrapped children. **Remark** gives the new **Comment** a new ID; un-**Remark** gives
+  the restored **Nodes** new IDs.
 - IDs are not written to the file and not persisted across **Sessions**.
 - Selection and collapse state are keyed by ID.
 
@@ -195,15 +283,17 @@ the same.
   **Node**; the toggle lasts for the **Session**. Collapse is a view state and never changes the
   document. This rule is provisional (W5) and may be retuned after hands-on use.
 - The **Detail panel** for an **Element** lists its **Attributes** as an ordered key-value table;
-  for a **Text node**, its full text.
+  for a **Text node** or **Comment**, its full text; for a **Declaration**, its body (raw text in
+  the first wave). An **Element**'s **Trailing comment** also shows there.
 
 ### Front matter
 
-- A Markdown file that starts with a `---` or `+++` fenced block gets one `front_matter`
-  **Element** as the first child of `document`, with `format="yaml"` or `format="toml"` and one
-  raw **Text node** holding the block body.
+- A Markdown file that starts with a `---` or `+++` fenced block gets one **Declaration** of kind
+  `front_matter` as the first child of `document`, with body language `yaml` or `toml` and the
+  block body as raw text. **XML export** writes it as `<front_matter format="yaml">` (or `toml`).
 - The fences and body are written back unchanged unless the user edits the body text.
-- **Format** and **Lint** never touch it (O2). Key-value editing is later (W10).
+- **Format** and **Lint** never touch it (O2). Key-value editing is later (W10), through the
+  **Declaration** extension point.
 
 ### Dialects (W3)
 
@@ -230,6 +320,10 @@ the same.
     refusal, IDs kept.
   - Whitespace visibility: line-break whitespace hidden, same-line spaces shown, `<pre>` and
     `xml:space="preserve"` (including inheritance) shown.
+  - **Leaf node** variants: **CDATA** shell, **Comments**, and **Declarations** of every kind
+    round-trip byte-for-byte and appear as the right rows.
+  - **Remark**/un-**Remark**: round trip restores equivalent markup; refusals (`--`, nested
+    comment, unparseable text) leave serialize output identical; leading-comment deletion.
   - Identity: selection and collapse survive a sequence of unrelated **Intents**.
   - wasm gate: `tagy-core` builds for `wasm32-unknown-unknown` in CI, and a check that the core
     has no file-system access.
@@ -242,7 +336,9 @@ the same.
 - **Format**, **Lint** (O2) and **Validate** (O3).
 - Package formats: OOXML, EPUB, ODF (W2).
 - HTML-like templates: Vue, Svelte, JSX, BBCode (W4).
-- Key-value editing of **Front matter** (W10).
+- **Value types** and type-aware editing; only the extension point is in scope.
+- Language-aware editing and formatting of **Declaration** bodies, including key-value editing
+  of **Front matter** (W10); only the extension point is in scope.
 - The **Dialect** extension point beyond a default wrap tag, including SVG preview (W3).
 - Inline `<svg>` and MathML inside HTML (foreign content).
 - Persisting collapse state or any other per-file state across **Sessions**.
@@ -254,8 +350,9 @@ Not decided by this spec; each needs a decision before or during implementation:
 - Parsers: which XML, HTML, and Markdown parsers, and how each keeps source spans for the lossless
   round trip (confy uses `rowan` for its lossless tree). HTML5 parsers and common Markdown
   parsers do not keep exact source text; this is the main technical risk.
-- Comments, processing instructions, CDATA, and doctype: kept as source text here; whether they
-  become visible rows is open.
+- **CDATA** text containing `]]>`: split into two sections automatically, or refuse.
+- Whether a whitespace-only **CDATA** section follows the W7 hiding rule or is always shown.
+- Moving **Nodes** with their leading **Comments** (move is not a first-wave **Intent**).
 - Undo and redo, move or reorder **Nodes**, copy and paste, search and filter.
 - Error handling when a file does not parse at all (XML not well-formed): refuse to load, or load
   as raw text.
