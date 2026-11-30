@@ -3,6 +3,7 @@
 ## [Unreleased]
 
 ### 2026-11-30
+- docs: merge O3 fetch rules into one generic resource request
 - docs: validate DTDs by translating them to XSD; spike in O4
 - docs: drop the indentation and Trailing whitespace Lint rules (revises O2)
 - docs: one deferred whole-document scheduler for Lint and Validate (revises O2)
