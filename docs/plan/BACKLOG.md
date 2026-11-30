@@ -9,7 +9,7 @@ last checked against the tree — not when it was opened.
 
 | ID | Opened | Verified | Pri | Finding | Evidence | Effort | Acceptance |
 |---|---|---|---|---|---|---|---|
-| O5 | 2026-11-30 | 2026-11-30 | P1 | UI layout (構型) and sketches, owner-led. Sequencing (revised 2026-11-30): settle the O2 spec Further Notes, then O3, O4, O5 in order | `docs/memo/2026-11-27-brainstorm.md` (O2 銜接) | M | Owner approves a layout and sketches recorded under `docs/` |
+| O5 | 2026-11-30 | 2026-11-30 | P1 | UI layout (構型) and sketches, owner-led. Sequencing (revised 2026-11-30): settle the O2 spec Further Notes, then O3, O4, O5 in order. Shell layout decided 2026-11-30: Problems list as a bottom drawer (full-width, below Document tree + Detail panel); Detail panel a thin right sidebar; component-level sketches (View row states, toolbar, dialogs) still open | `docs/memo/2026-11-27-brainstorm.md` (O2 銜接); `design/system/pages/01-shell-layout.tsx` (shell layout decision) | M | Owner approves a layout and sketches recorded under `docs/` |
 
 ## Pending verification
 

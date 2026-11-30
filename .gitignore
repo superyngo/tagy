@@ -9,3 +9,6 @@ spike/corpus/html/
 spike/corpus/markdown/
 spike/corpus/schema/
 spike/corpus/10mb/
+
+# design/ build output (HTML/PNG rendered from system/)
+design/pages/
