@@ -47,7 +47,7 @@ the same.
 8. As an editor user who shares files with others, I want their indentation, line endings, quoting, and attribute order preserved, so that I don't create noise in their history.
 9. As an XML user, I want a file that is not well-formed to show me each error (line, column, reason) and the proposed **Repair** with every change highlighted before anything loads, so that nothing is fixed behind my back.
 10. As an XML user, I want to accept the **Repair** and get the tree, with the file on disk unchanged until I save, so that I decide when the fix is written.
-11. As an XML user, I want to decline the **Repair** and get the file in **Raw write** with the errors marked, so that I can fix it by hand without leaving tagy.
+11. As an XML user, I want to decline the **Repair** and get the file in the **Raw pane** with the errors marked, so that I can fix it by hand without leaving tagy.
 
 ### Node kinds
 
@@ -104,7 +104,7 @@ the same.
 
 ### Undo, move, copy and paste, search
 
-50. As an editor user, I want to undo and redo every edit, including a **Raw write** Apply and an accepted **Repair**, so that no change is a risk.
+50. As an editor user, I want to undo and redo every edit, including a **Raw pane** Apply and an accepted **Repair**, so that no change is a risk.
 51. As an editor user, I want undo to bring back the same selection and collapse state, so that I land where I was.
 52. As an editor user, I want to move a **Node** up or down among its siblings, so that I can reorder content.
 53. As an editor user, I want to move a **Node** into another parent, so that I can restructure the document.
@@ -116,8 +116,8 @@ the same.
 
 ### Raw pane and Breadcrumb
 
-59. As an editor user, I want to switch between the tree and a **Raw view** of the whole document at any time, so that I can see the markup itself.
-60. As an editor user, I want to edit the whole document as text in **Raw write**, then Apply or Cancel, so that I can make edits the tree has no operation for.
+59. As an editor user, I want to switch between the tree and a **Raw pane** of the whole document at any time, so that I can see the markup itself.
+60. As an editor user, I want to type into the **Raw pane** directly, with Apply and Cancel appearing once I have changed something, so that I can make edits the tree has no operation for without switching modes.
 61. As an editor user, I want an Apply whose text does not parse to show the errors and a **Repair** proposal, letting me accept it or keep editing, so that a bad buffer never replaces a good document.
 62. As an editor user, I want selecting a **Node** in the tree to select its source in the **Raw pane**, so that I see exactly which text it is.
 63. As an editor user, I want moving the caret in the **Raw pane** to reveal and select the **Node** it sits in, so that I can find text in the tree.
@@ -201,7 +201,7 @@ the same.
   a nested comment in a **Remark**, a paste or un-**Remark** that does not parse, a move the
   target does not allow, Markdown blocks that would merge, and any edit invalid for the
   **Source format**.
-- Apply in **Raw write** and an accepted **Repair** have no expected tree: **Nodes** whose source
+- Apply in the **Raw pane** and an accepted **Repair** have no expected tree: **Nodes** whose source
   text is unchanged keep their IDs, the rest get new IDs (see Raw pane).
 - An undo step stores the replaced text and the IDs its **Nodes** had; undo applies the inverse
   replacement and restores those IDs. Redo replays the forward step.
@@ -231,7 +231,7 @@ the same.
   rename, remove **Attribute**; insert **Node** (before, after, inside); delete **Node**; **Wrap**
   (one **Node** or adjacent siblings, with a tag); **Unwrap**; edit **Comment** text; insert
   **Comment**; **Remark** and un-**Remark**; edit **Declaration** body; toggle show/hide
-  **Comments**; switch Tree, **Raw view**, **Raw write**; edit the **Document buffer**; Apply;
+  **Comments**; switch Tree and **Raw pane**; edit the **Document buffer**; Apply;
   Cancel; move the **Raw pane** caret; accept or decline a **Repair**; undo; redo; move **Node**
   (up, down, into another parent); copy; cut; paste (before, after, inside); search, next and
   previous match; toggle filter.
@@ -259,11 +259,12 @@ the same.
 
 ### Raw pane and two-way mapping
 
-- After confy: the **Raw pane** shows the whole document as text in two states. **Raw view** is
-  read-only and shows Serialize output. **Raw write** edits a **Document buffer**: Apply parses the
-  whole buffer and, on success, replaces the document as one atomic **Intent**; Cancel discards
-  the buffer. The **Session** stays the only source of truth; the pane is a view of it.
-- Raw pane mode and the **Document buffer** live in the **Session**, so every host behaves the
+- The **Raw pane** shows the whole document as text in a **Document buffer** and is always
+  editable; there are no separate view and write modes (unlike confy). While the buffer equals
+  the document it shows Serialize output. Typing gives it unapplied changes and shows Apply and
+  Cancel: Apply parses the whole buffer and, on success, replaces the document as one atomic
+  **Intent**; Cancel resets the buffer to the document. The **Session** stays the only source of truth; the pane is a view of it.
+- Whether the Tree or **Raw pane** is shown and the **Document buffer** live in the **Session**, so every host behaves the
   same.
 - Apply replaces the document: **Nodes** whose source text is unchanged keep their IDs where the
   parser can match them; the rest get new IDs. Selection and collapse follow surviving IDs.
@@ -271,14 +272,14 @@ the same.
   - Tree → text: selecting a **Node** selects its source span in the **Raw pane**.
   - Text → tree: moving the caret selects the innermost **Node** whose span contains it, expanding
     collapsed ancestors so its row is visible.
-  - In **Raw write**, text → tree works while the **Document buffer** equals the document. Once the
+  - Text → tree works while the **Document buffer** equals the document. Once the
     buffer has unapplied changes no tree matches it, so caret mapping pauses until Apply or Cancel.
 
 ### Breadcrumb
 
 - The **Breadcrumb** shows the tags from the root to the selected **Node**; a **Leaf node** ends
   it with its kind (text, comment, or the **Declaration** kind).
-- Picking a segment selects that ancestor. It stays live in Tree, **Raw view**, and **Raw write**,
+- Picking a segment selects that ancestor. It stays live in Tree and the **Raw pane**,
   and follows the text → tree mapping.
 
 ### Files that do not parse (Repair)
@@ -290,10 +291,10 @@ the same.
   the user decides.
   - Accept: the repaired text loads as the document. It now differs from the file on disk, so the
     document is unsaved; the file changes only when the user saves.
-  - Decline: the **Session** opens in **Raw write** with the original text as the **Document
+  - Decline: the **Session** opens in the **Raw pane** with the original text as the **Document
     buffer**, errors marked, and no tree. The tree appears after an Apply that parses.
-- An Apply in **Raw write** whose buffer does not parse gets the same **Repair** proposal. Accept
-  applies the repaired text; decline keeps the user in **Raw write** with the errors marked.
+- An Apply in the **Raw pane** whose buffer does not parse gets the same **Repair** proposal. Accept
+  applies the repaired text; decline keeps the user in the **Raw pane** with the errors marked.
 - A **Repair** is the only path where tagy proposes changes the user did not type, and it always
   needs confirmation. The lossless round trip guarantee applies to input that parses.
 
@@ -345,7 +346,7 @@ the same.
 
 - The **Session** keeps a history of every **Intent** that changed the document, including Apply
   and an accepted **Repair**. View-only **Intents** (select, collapse, show or hide **Comments**,
-  search, filter, Raw pane mode) are not in the history.
+  search, filter, Tree or **Raw pane** shown) are not in the history.
 - Undo restores the previous document exactly, including the **Node** IDs it had, so selection
   and collapse come back with it. Redo replays the undone step. A new edit after an undo clears
   the redo steps.
@@ -513,7 +514,7 @@ the same.
     and **Leaf node** fixtures; mapping pauses on a dirty **Document buffer**.
   - **Repair**: a corpus of not-well-formed XML (unclosed tags, unquoted attributes, bad
     entities, stray `<`) yields errors with positions and a proposal that parses; accept loads,
-    decline opens **Raw write** with no tree.
+    decline opens the **Raw pane** with no tree.
   - Identity: selection and collapse survive a sequence of unrelated **Intents**.
   - Undo and redo: undo after every kind of **Intent** (including Apply and **Repair**) restores
     serialize output and IDs; redo replays; a new edit clears redo.

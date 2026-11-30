@@ -171,22 +171,14 @@ hints only; the **Document tree** always stores the original string.
 _Avoid_: Data type, KIND (confy's column), scalar type.
 
 **Raw pane**:
-The surface that shows the whole document as text instead of a tree, in two states: **Raw view**
-and **Raw write** (after confy). A view of the **Session**, never a second source of truth;
-mapped both ways to the tree (selection → source span, caret → **Node**).
-_Avoid_: Raw mode (ambiguous between the two states), source view, text editor.
-
-**Raw view**:
-The read-only state of the **Raw pane**, showing the serialized document.
-_Avoid_: Preview.
-
-**Raw write**:
-The editable state of the **Raw pane**: the user edits a **Document buffer**, then Apply (parse
-and replace the document) or Cancel (discard).
-_Avoid_: Edit mode, raw mode.
+The surface that shows the whole document as text instead of a tree. Always editable: while its
+**Document buffer** equals the document it is a plain view; once it has unapplied changes it
+offers Apply and Cancel. A view of the **Session**, never a second source of truth; mapped both
+ways to the tree (selection → source span, caret → **Node**).
+_Avoid_: Raw view, Raw write (merged 2026-11-30; confy keeps both), raw mode, source view, text editor.
 
 **Document buffer**:
-The unapplied whole-document text held in **Raw write**. Differing from the document is not the
+The whole-document text in the **Raw pane**; it has unapplied changes when it differs from the document, until Apply or Cancel. Differing from the document is not the
 same as the document differing from disk (unsaved).
 _Avoid_: Buffer (alone), draft.
 
@@ -198,7 +190,7 @@ _Avoid_: Path bar, crumbs.
 **Repair**:
 tagy's proposal for an XML-family text that is not well-formed: each error (line, column, reason)
 and the proposed changes as a diff. Applied only when the user accepts; declining opens or keeps
-**Raw write**.
+the **Raw pane** with the errors marked.
 _Avoid_: Auto-fix, recovery, Lint fix.
 
 **Trailing whitespace**:
