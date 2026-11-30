@@ -191,4 +191,5 @@
 6. 前置註解、行尾註解、節點後空行三條歸屬規則合成一個「節點的範圍」。決定：採用，命名 Extent（不沿用 confy 的 Block，因為含前置註解）；刪除、搬移、剪下用 Extent，複製、Remark、包裹只用節點本身；順帶統一剪下也帶走註解。
 7. Raw view 與 Raw write 合成一個隨時可編輯的 Raw pane。決定：採用；內容等於文件時就是檢視，一打字就有未套用修改、出現 Apply／Cancel、對應暫停；glossary 移除 Raw view／Raw write。
 8. 拿掉「Blank after」欄位與詳細面板的顯示空白開關。決定：兩項都拿掉；空白顯示開關只留在 Raw pane；故事 76 移出。
-9. Repair 提案延後。（待討論）
+9. Repair 提案延後。決定：不延後，留在第一波——寬鬆解析已由 HTML 設定分攤，Repair 只多「寫成合法 XML」與產生差異。
+- 九點檢討全部處理完畢。
