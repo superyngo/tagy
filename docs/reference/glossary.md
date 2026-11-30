@@ -103,6 +103,16 @@ ID), and a source span. Shown as a tree marker and in the **Problems list**; nev
 or saving.
 _Avoid_: Diagnostic, error (only one severity), warning, issue.
 
+**Schema location**:
+Where a document says its schema lives: a DOCTYPE SYSTEM ID, a location in `xsi:schemaLocation`,
+or `xsi:noNamespaceSchemaLocation`; a local path or a URL. The only schema source **Validate** uses.
+_Avoid_: Schema hint, namespace (a name, not a location), PUBLIC ID.
+
+**Resource request**:
+The core asking the host for one file it needs (a schema, an included schema, a DTD external
+entity) through the **Snapshot**; the host answers with an **Intent**. The core does no I/O.
+_Avoid_: Fetch request, schema request, download.
+
 **Problems list**:
 The list of every current **Problem** (TUI bottom pane; web and app panel). Selecting an entry
 selects its **Node**.

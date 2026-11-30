@@ -3,6 +3,7 @@
 ## [Unreleased]
 
 ### 2026-11-30
+- docs: draft the O3 Validate spec
 - docs: Lint skips duplicate IDs when Validate ran (revises O2); precise skip to W22
 - docs: merge O3 fetch rules into one generic resource request
 - docs: validate DTDs by translating them to XSD; spike in O4
