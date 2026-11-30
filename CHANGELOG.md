@@ -3,6 +3,7 @@
 ## [Unreleased]
 
 ### 2026-11-30
+- feat: O4 spike step 5, partial reparse edit pipeline, measured against a generated 10 MB XML fixture
 - feat: O4 spike step 4, Markdown profile over pulldown-cmark offsets, measured against CommonMark spec examples
 - feat: O4 spike step 3, HTML profile over html5gum tokens, measured against html5lib-tests tree-construction
 - feat: O4 spike step 2, strict/lenient XML parser measured against W3C XML Conformance Test Suite

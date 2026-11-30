@@ -26,3 +26,7 @@ path = "src/bin/html_conformance.rs"
 [[bin]]
 name = "markdown-conformance"
 path = "src/bin/markdown_conformance.rs"
+
+[[bin]]
+name = "edit-pipeline"
+path = "src/bin/edit_pipeline.rs"

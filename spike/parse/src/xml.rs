@@ -43,6 +43,24 @@ pub fn parse(src: &str, mode: Mode) -> ParseResult {
     ParseResult { green: p.builder.finish(), errors: p.errors, fatal: p.fatal }
 }
 
+/// Parses `src` as a single **Element** (not a full document: no prolog, no
+/// trailing `Misc*`), for partial reparse (docs/plan/2026-11-30-o4-spike.md
+/// step 5): `src` is normally not a whole file but one **Element**'s own
+/// text, sliced out of a larger document by `crate::edit::reparse`.
+pub fn parse_element(src: &str, mode: Mode) -> ParseResult {
+    let mut p = Parser {
+        src,
+        pos: 0,
+        mode,
+        builder: GreenNodeBuilder::new(),
+        errors: Vec::new(),
+        fatal: false,
+        open: Vec::new(),
+    };
+    let _ = p.element();
+    ParseResult { green: p.builder.finish(), errors: p.errors, fatal: p.fatal }
+}
+
 /// `Err(())` only ever means "strict mode must abort now"; lenient mode never
 /// returns it (it records the error and recovers instead).
 type R = Result<(), ()>;
