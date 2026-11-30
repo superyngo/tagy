@@ -144,6 +144,9 @@ Fixed set; rules cannot be turned off or configured (BACKLOG W18).
 | Duplicate ID | XML, HTML | — |
 | In-document link to a missing anchor | HTML, Markdown | — |
 
+- Duplicate ID is skipped for a document whose **Validate** ran (schema fetched and parsed), so the
+  same ID is not reported twice; if the schema is missing or broken, **Lint** checks it as usual
+  (revised 2026-11-30; a precise per-ID-type skip is BACKLOG W22).
 - Whitespace is not linted: **Format** cleans indentation and **Trailing whitespace**, and the
   **Raw pane** show-whitespace toggle (W16) shows them (revised 2026-11-30).
 - Deprecated tags: the non-conforming elements in the WHATWG HTML Living Standard, section

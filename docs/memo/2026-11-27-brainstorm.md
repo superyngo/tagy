@@ -226,3 +226,4 @@
 - 決定（精簡 2，修訂 O2）：刪除縮排與 Trailing whitespace 兩條 Lint 規則及其 Lint fix；空白一律交給 Format，Raw pane 顯示空白開關（W16）負責看見；Lint 剩 7 條結構與內容規則，O2 user story 由 40 減為 36。
 - 決定（精簡 3，修訂 O3）：DTD 不自寫驗證器，改為解析 DTD 後轉成等價 XSD，交同一個 XSD crate 驗證；O4 spike 以 XHTML 1.0 Strict 與 DocBook 4.5 驗證可行性並列出無法轉換的寫法；失敗則 DTD 退回 Watching，不回到自寫驗證器。
 - 決定（精簡 4，修訂 O3）：取得規則收斂為兩條：(1) 每次提交後重讀宣告，缺少的資源以通用「資源請求」交接向 host 要（schema、include/import、DTD 外部實體皆同，多輪）；(2) 同一位置單次開啟只取得一次。「位置變了才重新取得」由此自然成立，不另立規則。`.editorconfig` 維持 O2 開檔時由 host 傳入。
+- 決定（精簡 5，修訂 O2）：文件的 Validate 有成功跑時，Lint 跳過「重複 ID」整條規則，避免重複回報；schema 缺失或壞掉時照常檢查。精確版（只跳過 schema 定為 ID 型別的屬性）放 Watching W22。精簡檢討 5 點全部處理完畢。
