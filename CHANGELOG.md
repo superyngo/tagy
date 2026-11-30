@@ -3,6 +3,7 @@
 ## [Unreleased]
 
 ### 2026-11-30
+- docs: memo records the three O2 Lint one-click fixes
 - docs: O2 first-wave Lint rule set fixed; rule configuration watched as W18
 - docs: memo records the O2 Format untouched list (whitespace-significant content)
 - docs: O2 Format styles are fixed per Dialect plus `.editorconfig`; config file and style detection watched as W17
