@@ -6,3 +6,4 @@ Current behavior lives in [`../reference/`](../reference/README.md).
 
 | # | Decision | Status |
 |---|---|---|
+| [0001](0001-tagy-architecture.md) | Workspace splits into tagy-core, tagy-tui, tagy-ffi, web/, tagy-tauri | Implemented |

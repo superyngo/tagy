@@ -1,0 +1,11 @@
+<?xml version="1.0"?>
+<?xml-stylesheet type="text/xsl" href="style.xsl"?>
+<!DOCTYPE root [
+  <!-- an internal subset, kept opaque in M1 -->
+  <!ENTITY greeting "hello">
+]>
+<!-- a leading comment -->
+<root>
+  <?custom-pi some data ?>
+  <leaf/>
+</root>

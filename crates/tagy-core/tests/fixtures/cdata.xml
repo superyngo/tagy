@@ -1,0 +1,4 @@
+<root>
+  <!-- CDATA preserves markup-looking text verbatim -->
+  <script><![CDATA[if (a < b && b > c) { return "<ok/>"; }]]></script>
+</root>

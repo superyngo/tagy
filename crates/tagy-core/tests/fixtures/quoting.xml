@@ -1,0 +1,4 @@
+<root>
+  <a single='value' double="value"/>
+  <b mixed="it's" also='she said "hi"'/>
+</root>

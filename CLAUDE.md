@@ -10,4 +10,11 @@ Conduct only. Start at [CONTEXT.md](CONTEXT.md); do not restate reference conten
 - **Commits:** Conventional Commits (`feat:`, `fix:`, `docs:`); each commit adds its entry under
   `## [Unreleased]` → `### YYYY-MM-DD` in `CHANGELOG.md`.
 - **`docs/memo/`** is human-owned: read or tidy only when asked.
-- Build and test commands: none yet; add them here when code lands.
+- **Build and test:**
+  ```bash
+  cargo test -p tagy-core                                        # unit + integration tests
+  cargo test -p tagy-core -- --ignored                            # + corpus conformance checks
+  cargo check -p tagy-core --target wasm32-unknown-unknown        # wasm target builds
+  cargo clippy -p tagy-core --all-targets -- -D warnings          # lint (must be clean before commit)
+  cargo fmt -p tagy-core                                          # format
+  ```

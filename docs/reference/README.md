@@ -4,7 +4,9 @@ Current behavior only. Anything historical — a superseded design, a shipped pl
 investigation — lives in `../spec/`, `../plan/`, `../debug/`, or `../audit/`, not here.
 
 - **[glossary.md](glossary.md)** — canonical vocabulary; read first.
+- **[ARCHITECTURE.md](ARCHITECTURE.md)** — workspace and `tagy-core` module layout.
 
-Machine-checked: none yet.
+Machine-checked: `cargo test -p tagy-core` (unit + Session-seam integration tests) and
+`cargo check -p tagy-core --target wasm32-unknown-unknown`, run locally — no CI workflow yet.
 
 See also [`../adr/`](../adr/README.md) for decision records.

@@ -12,3 +12,6 @@ spike/corpus/10mb/
 
 # design/ build output (HTML/PNG rendered from system/)
 design/pages/
+
+# Rust build artifacts
+/target/

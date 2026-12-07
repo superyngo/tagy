@@ -1,6 +1,6 @@
 # tagy-core M1: workspace, Document tree, and a read-only Session (XML)
 
-Status: Draft — awaiting owner approval before any task starts
+Status: Done
 
 **Goal:** stand up `tagy-core` and its **Session** seam end-to-end for one **Source format**
 only — XML, strict parsing — read-only. Load an XML file into a **Document tree**, hand back a
@@ -77,12 +77,12 @@ crates/tagy-core/
 
 **Files:** create `Cargo.toml` (root), `crates/tagy-core/Cargo.toml`, `crates/tagy-core/src/lib.rs`
 
-- [ ] Root `Cargo.toml`: `[workspace]` with `members = ["crates/tagy-core"]`.
-- [ ] `crates/tagy-core/Cargo.toml`: `rowan`, `unicode-ident` (the spike's fix for non-ASCII
+- [x] Root `Cargo.toml`: `[workspace]` with `members = ["crates/tagy-core"]`.
+- [x] `crates/tagy-core/Cargo.toml`: `rowan`, `unicode-ident` (the spike's fix for non-ASCII
       names). No `serde`/`wasm-bindgen` yet — M1 has no wire contract to serialize, that lands
       with `tagy-ffi` in a later plan; the crate still must build for the wasm target without
       them.
-- [ ] `lib.rs`: empty module declarations only.
+- [x] `lib.rs`: empty module declarations only.
 
 **Acceptance:** `cargo build -p tagy-core` and
 `cargo check -p tagy-core --target wasm32-unknown-unknown` both succeed on the empty crate.
@@ -91,13 +91,13 @@ crates/tagy-core/
 
 **Files:** create `crates/tagy-core/src/syntax/{mod.rs,xml.rs}`
 
-- [ ] `SyntaxKind` enum and `rowan::Language` impl, named for tagy (not reusing the spike's own
+- [x] `SyntaxKind` enum and `rowan::Language` impl, named for tagy (not reusing the spike's own
       enum — it is throwaway per the O4 spike's own Layout note).
-- [ ] Port the spike's strict XML profile (`spike/parse/src/xml.rs`): hand-written recursive-
+- [x] Port the spike's strict XML profile (`spike/parse/src/xml.rs`): hand-written recursive-
       descent lexer + parser into `rowan`, well-formedness only, no DTD markup-declaration
       grammar (the spike's own recorded gap, BACKLOG W23 — carried over unchanged, not M1's
       problem to fix).
-- [ ] No lenient profile, no `Repair` healing — strict only.
+- [x] No lenient profile, no `Repair` healing — strict only.
 
 **Acceptance:** the crate's own `tests/fixtures/*.xml` round-trip byte-identical
 (`text == reparsed.to_string()`). Separately, point a `--ignored` conformance test at the same
@@ -110,12 +110,12 @@ not part of every `cargo test`.
 
 **Files:** create `crates/tagy-core/src/tree/{mod.rs,node.rs,project.rs}`
 
-- [ ] `NodeId`: an opaque newtype (not a reusable array index), assigned at load by walking the
+- [x] `NodeId`: an opaque newtype (not a reusable array index), assigned at load by walking the
       `rowan` tree depth-first in source order.
-- [ ] `NodeKind`: `Element { tag, attributes: Vec<(String, String)> }` (ordered, per §Document
+- [x] `NodeKind`: `Element { tag, attributes: Vec<(String, String)> }` (ordered, per §Document
       tree) and `Leaf(LeafKind)` where `LeafKind` is `Text { cdata: bool }`, `Comment`, or
       `Declaration` (one generic kind in M1, see "Not in M1").
-- [ ] `project`: `rowan::SyntaxNode` (XML profile output) -> a tree of `Node`s with IDs assigned.
+- [x] `project`: `rowan::SyntaxNode` (XML profile output) -> a tree of `Node`s with IDs assigned.
 
 **Acceptance:** loading the same text twice in the same process assigns IDs in the same order
 (determinism, not a specific numeric scheme). A **CDATA** section projects as a `Text` leaf with
@@ -125,9 +125,9 @@ the flag set, per §CDATA.
 
 **Files:** create `crates/tagy-core/src/tree/view.rs`
 
-- [ ] `ViewRow { id: NodeId, depth: u32, kind: NodeKind, text: String }`. An **Element** row's
+- [x] `ViewRow { id: NodeId, depth: u32, kind: NodeKind, text: String }`. An **Element** row's
       `text` is tag + attributes, untruncated — truncation is a host's job per spec.
-- [ ] Default collapse rule: an **Element** whose children include a non-whitespace **Text
+- [x] Default collapse rule: an **Element** whose children include a non-whitespace **Text
       node** collapses into one row; an element-only **Element** expands. Collapse is
       session-only view state (not written to the document), toggled by `ToggleCollapse`
       (Task 5).
@@ -140,16 +140,16 @@ read-only slice of it).
 
 **Files:** create `crates/tagy-core/src/{session.rs,snapshot.rs}`
 
-- [ ] `Session::load(text: &str, file_name: &str) -> Session`. **Source format** detection: `.xml`
+- [x] `Session::load(text: &str, file_name: &str) -> Session`. **Source format** detection: `.xml`
       only; any other extension is a hard `panic!`/`Result::Err` boundary for M1 (real **Dialect
       detection** is out of scope here, see "Not in M1"). A file that is not well-formed is a
       hard load error in M1 (no **Repair** yet — see "Not in M1").
-- [ ] `Session::dispatch(intent) -> ()` for exactly two **Intents**: `SelectNode(NodeId)`,
+- [x] `Session::dispatch(intent) -> ()` for exactly two **Intents**: `SelectNode(NodeId)`,
       `ToggleCollapse(NodeId)`. Neither touches the document text.
-- [ ] `Session::snapshot(range) -> Snapshot`: windowed **View rows** + total row count only. This
+- [x] `Session::snapshot(range) -> Snapshot`: windowed **View rows** + total row count only. This
       is a strict subset of the spec's full **Snapshot** shape (§The Session seam); the struct
       doc comment says so, so nobody mistakes it for the final wire contract.
-- [ ] `Session::serialize() -> String`: must equal the original text, unchanged, in M1 (no edits
+- [x] `Session::serialize() -> String`: must equal the original text, unchanged, in M1 (no edits
       are possible yet).
 
 **Acceptance:** every test in this task drives the **Session** only — load, dispatch, snapshot,
@@ -162,11 +162,11 @@ count, every row, and the re-serialized text matches the input byte-for-byte.
 **Files:** `crates/tagy-core/tests/no_fs_gate.rs`; a CI workflow if none exists yet, otherwise a
 documented local command
 
-- [ ] `cargo check -p tagy-core --target wasm32-unknown-unknown` passes with the full M1 surface
+- [x] `cargo check -p tagy-core --target wasm32-unknown-unknown` passes with the full M1 surface
       (not just the Task 1 empty crate).
-- [ ] A `no_fs_gate` test adapted from confy's own (`~/repos/confy/crates/confy-core/tests/
+- [x] A `no_fs_gate` test adapted from confy's own (`~/repos/confy/crates/confy-core/tests/
       no_fs_gate.rs` if present) asserting `tagy-core` depends on nothing that opens files.
-- [ ] Check first whether this repo has any CI workflow at all; if not, this task only documents
+- [x] Check first whether this repo has any CI workflow at all; if not, this task only documents
       the two local commands above in `docs/reference/README.md`'s "Machine-checked" line — adding
       CI itself is out of scope for M1 unless the owner asks for it here.
 
@@ -177,14 +177,14 @@ documented local command
 **Files:** create `docs/adr/0001-tagy-architecture.md`, `docs/reference/ARCHITECTURE.md`; edit
 `docs/plan/BACKLOG.md` (W11 Watching -> Done), `docs/adr/README.md`, `docs/reference/README.md`
 
-- [ ] W11's own trigger text ("First code lands — promote to an ADR and
+- [x] W11's own trigger text ("First code lands — promote to an ADR and
       `docs/reference/ARCHITECTURE.md`") fires once this plan's code lands. Write ADR 0001: the
       `tagy-core`/`tagy-tui`/`tagy-ffi`/`web/`/`tagy-tauri` split, why (confy's own architecture,
       reused), alternatives not taken (a single native-only crate; a direct web framework without
       a wasm core) and why they were rejected.
-- [ ] `docs/reference/ARCHITECTURE.md`: current-behavior description of the workspace as it
+- [x] `docs/reference/ARCHITECTURE.md`: current-behavior description of the workspace as it
       stands after M1 (one crate, no hosts yet) — not a restatement of the ADR's reasoning.
-- [ ] Move the W11 row from BACKLOG's Watching table to Done, `Closed by` this task's commit —
+- [x] Move the W11 row from BACKLOG's Watching table to Done, `Closed by` this task's commit —
       same mechanics as an Open row closing, since the row's own trigger has now fired and been
       acted on.
 
