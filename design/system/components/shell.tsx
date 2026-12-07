@@ -103,11 +103,47 @@ export function TreeRow(
 }
 
 /// One row of the Detail panel's Attribute key-value table.
-export function DetailField(props: { name: string; value: string }): Markup {
+export function DetailField(props: { name: string; value: string; editing?: boolean }): Markup {
   return (
-    <div class="flex gap-2 px-1 py-0.5 text-label">
+    <div class="flex items-center gap-2 px-1 py-0.5 text-label">
       <span class="w-16 shrink-0 truncate text-muted">{props.name}</span>
-      <span class="truncate font-mono text-text">{props.value}</span>
+      {props.editing
+        ? <InlineField value={props.value} />
+        : <span class="truncate font-mono text-text">{props.value}</span>}
+    </div>
+  );
+}
+
+/// An editable text box: Wrap's pre-filled tag, Insert's template, or a Detail field being
+/// edited. The accent border marks it as live input, not a label.
+export function InlineField(props: { value: string }): Markup {
+  return (
+    <span class="rounded-control border border-accent bg-panel px-1 font-mono text-body text-text">
+      {props.value}
+    </span>
+  );
+}
+
+/// A ghost row that adds a new item in place: "+ Attribute" in the Detail panel.
+export function GhostRow(props: { label: string }): Markup {
+  return (
+    <div class="flex items-center gap-1 rounded-control border border-dashed border-border px-1 py-0.5 text-label text-dim">
+      <span>+ {props.label}</span>
+    </div>
+  );
+}
+
+/// The Detail panel's content for a selected Text node: its whole text, not a key-value table.
+export function TextPanel(props: { text: string }): Markup {
+  return <div class="whitespace-pre-wrap px-1 py-0.5 text-body text-text">{props.text}</div>;
+}
+
+/// An Intent refused with a reason (Remark, Wrap, Insert/paste). The document stays unchanged.
+export function Refusal(props: { reason: string }): Markup {
+  return (
+    <div class="flex items-center gap-2 rounded-control px-1 py-0.5 text-label">
+      <SeverityMark level="error" />
+      <span class="truncate text-text">{props.reason}</span>
     </div>
   );
 }

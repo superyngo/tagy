@@ -2,6 +2,9 @@
 
 ## [Unreleased]
 
+### 2026-12-07
+- docs: O5 component sketches — Detail panel Attribute table/Text panel, Wrap/Remark/Insert affordances
+
 ### 2026-11-30
 - docs: O5 component sketches — View row node kinds, search/filter bar, Repair proposal screen
 - docs: decide O5 shell layout (Problems list as a bottom drawer), design/ TSX+Tailwind mock-ups added

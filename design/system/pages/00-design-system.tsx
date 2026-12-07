@@ -1,6 +1,16 @@
 import type { Markup } from "@design/jsx/jsx-runtime";
 import { Figure, Page, Row, Section } from "../components/page.tsx";
-import { DetailField, ProblemRow, SearchBar, SEVERITIES, SeverityMark, TreeRow } from "../components/shell.tsx";
+import {
+  DetailField,
+  GhostRow,
+  ProblemRow,
+  Refusal,
+  SearchBar,
+  SEVERITIES,
+  SeverityMark,
+  TextPanel,
+  TreeRow,
+} from "../components/shell.tsx";
 
 export default function DesignSystem(): Markup {
   return (
@@ -94,10 +104,51 @@ export default function DesignSystem(): Markup {
       </Section>
 
       <Section title="Detail field" description="One row of the Detail panel's Attribute key-value table.">
-        <Row columns={1}>
+        <Row columns={2}>
           <Figure title="default">
             <div class="w-48 rounded-panel bg-panel p-2 shadow-panel">
               <DetailField name="id" value="main" />
+            </div>
+          </Figure>
+          <Figure title="editing" caption="Add, edit, rename, remove in place.">
+            <div class="w-48 rounded-panel bg-panel p-2 shadow-panel">
+              <DetailField name="id" value="main" editing />
+            </div>
+          </Figure>
+        </Row>
+      </Section>
+
+      <Section title="Ghost row" description="Adds a new item in place: '+ Attribute' in the Detail panel.">
+        <Row columns={1}>
+          <Figure title="default">
+            <div class="w-48 rounded-panel bg-panel p-2 shadow-panel">
+              <GhostRow label="Attribute" />
+            </div>
+          </Figure>
+        </Row>
+      </Section>
+
+      <Section
+        title="Text panel"
+        description="The Detail panel's content for a Text node: its whole text, not a table."
+      >
+        <Row columns={1}>
+          <Figure title="default">
+            <div class="w-48 rounded-panel bg-panel shadow-panel">
+              <TextPanel text="Hello world, this is the opening paragraph." />
+            </div>
+          </Figure>
+        </Row>
+      </Section>
+
+      <Section
+        title="Refusal"
+        description="An Intent refused with a reason (Remark, Wrap, Insert/paste). The document stays unchanged."
+      >
+        <Row columns={1}>
+          <Figure title="default">
+            <div class="w-64 rounded-panel bg-panel p-2 shadow-panel">
+              <Refusal reason="Nested comment — un-Remark refused" />
             </div>
           </Figure>
         </Row>
