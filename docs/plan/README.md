@@ -9,6 +9,7 @@ The living backlog is [BACKLOG.md](BACKLOG.md) — undated, never frozen while w
 
 | Date | Document | Status |
 |---|---|---|
+| 2026-12-07 | [tagy-core M4: InsertNode and DeleteNode Intents](2026-12-07-tagy-core-m4-plan.md) | Draft |
 
 ## Landed
 

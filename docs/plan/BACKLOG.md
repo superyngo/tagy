@@ -9,6 +9,7 @@ last checked against the tree — not when it was opened.
 
 | ID | Opened | Verified | Pri | Finding | Evidence | Effort | Acceptance |
 |---|---|---|---|---|---|---|---|
+| O9 | 2026-12-07 | 2026-12-07 | P1 | **tagy-core** M4: the first two Node-count-changing **Intents** — `InsertNode` (before/after/inside, from typed markup text) and `DeleteNode` (Node-only, no **Extent** yet) — plus the structural-replace mechanism they both need. Plan drafted 2026-12-07, awaiting owner approval before any task starts | `docs/plan/2026-12-07-tagy-core-m4-plan.md` | M | Every task's acceptance in the plan passes; `cargo check -p tagy-core --target wasm32-unknown-unknown` and the no-file-system gate both still pass |
 
 ## Pending verification
 
