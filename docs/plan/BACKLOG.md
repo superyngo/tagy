@@ -9,6 +9,7 @@ last checked against the tree — not when it was opened.
 
 | ID | Opened | Verified | Pri | Finding | Evidence | Effort | Acceptance |
 |---|---|---|---|---|---|---|---|
+| O7 | 2026-12-07 | 2026-12-07 | P1 | **tagy-core** M2: the **Edit pipeline**, plus three mutating **Intents** that never change **Node** count — `EditText` (**Text node**/**CDATA** content), `RenameTag`, `SetAttribute`/`RemoveAttribute`. Plan drafted 2026-12-07, awaiting owner approval before any task starts | `docs/plan/2026-12-07-tagy-core-m2-plan.md` | M | Every task's acceptance in the plan passes; `cargo check -p tagy-core --target wasm32-unknown-unknown` and the no-file-system gate both still pass |
 
 ## Pending verification
 

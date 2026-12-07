@@ -3,6 +3,7 @@
 ## [Unreleased]
 
 ### 2026-12-07
+- docs: open O7 in BACKLOG, draft the tagy-core M2 plan (Edit pipeline, EditText/RenameTag/SetAttribute/RemoveAttribute Intents) — awaiting approval before code starts
 - feat: tagy-core M1 — workspace scaffold, strict-mode XML parser ported from the O4 spike onto `rowan`, Document tree projection with Node identity (W8), View rows with the default collapse rule (W5/W9), the Session seam (Load/Snapshot/Serialize) with two read-only Intents (select, toggle collapse); close O6, promote W11 to ADR 0001 + `docs/reference/ARCHITECTURE.md`
 - docs: open O6 in BACKLOG, draft the tagy-core M1 plan (workspace scaffold, Document tree, read-only Session) — awaiting approval before code starts; mark O4 spike Landed in docs/plan/README.md
 - docs: close O5 in BACKLOG — Raw pane, Move/copy/paste, Declaration and Trailing comment in the Detail panel, large-file warning
