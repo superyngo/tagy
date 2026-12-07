@@ -3,6 +3,7 @@
 ## [Unreleased]
 
 ### 2026-12-07
+- docs: open O8 in BACKLOG, draft the tagy-core M3 plan (EditComment/EditDeclaration/RenameAttribute, completing the content-only editing surface) — awaiting approval before code starts
 - feat: tagy-core M2 — the Edit pipeline (`edit.rs`: whole-document reparse + shape check, `Refusal`), plus `EditText`, `RenameTag`, `SetAttribute`/`RemoveAttribute` Intents, each content-only, never changing Node count/order; `dispatch` returns `Result<(), Refusal>`; `serialize()` returns the live text; close O7
 - docs: open O7 in BACKLOG, draft the tagy-core M2 plan (Edit pipeline, EditText/RenameTag/SetAttribute/RemoveAttribute Intents) — awaiting approval before code starts
 - feat: tagy-core M1 — workspace scaffold, strict-mode XML parser ported from the O4 spike onto `rowan`, Document tree projection with Node identity (W8), View rows with the default collapse rule (W5/W9), the Session seam (Load/Snapshot/Serialize) with two read-only Intents (select, toggle collapse); close O6, promote W11 to ADR 0001 + `docs/reference/ARCHITECTURE.md`

@@ -9,6 +9,7 @@ last checked against the tree — not when it was opened.
 
 | ID | Opened | Verified | Pri | Finding | Evidence | Effort | Acceptance |
 |---|---|---|---|---|---|---|---|
+| O8 | 2026-12-07 | 2026-12-07 | P1 | **tagy-core** M3: finish the content-only editing surface — `EditComment` (**Comment** text), `EditDeclaration` (**Declaration** body, delimiters kept intact), `RenameAttribute` (the add/edit/rename/remove **Attribute** gap M2 left). Plan drafted 2026-12-07, awaiting owner approval before any task starts | `docs/plan/2026-12-07-tagy-core-m3-plan.md` | M | Every task's acceptance in the plan passes; `cargo check -p tagy-core --target wasm32-unknown-unknown` and the no-file-system gate both still pass |
 
 ## Pending verification
 
