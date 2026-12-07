@@ -1,6 +1,6 @@
 import type { Markup } from "@design/jsx/jsx-runtime";
 import { Figure, Page, Row, Section } from "../components/page.tsx";
-import { AppWindow, DetailField, GhostRow, Region, TextPanel } from "../components/shell.tsx";
+import { AppWindow, DetailField, GhostRow, Region, TextPanel, TrailingComment } from "../components/shell.tsx";
 
 const WIDTH = 180;
 const HEIGHT = 140;
@@ -44,6 +44,32 @@ function TextNodeSelected(): Markup {
   );
 }
 
+/// Selecting a Declaration: its body as raw text in the first wave; Format and Lint skip it.
+function DeclarationSelected(): Markup {
+  return (
+    <AppWindow width={WIDTH} height={HEIGHT}>
+      <Region title="Detail panel" grow>
+        <TextPanel text='<?xml version="1.0" encoding="UTF-8"?>' />
+      </Region>
+    </AppWindow>
+  );
+}
+
+/// An Element's Trailing comment shows at the end of its panel content, after its Attributes.
+function TrailingCommentShown(): Markup {
+  return (
+    <AppWindow width={WIDTH} height={HEIGHT}>
+      <Region title="Detail panel" grow>
+        <DetailField name="tag" value="p" />
+        <DetailField name="class" value="intro" />
+        <DetailField name="id" value="—" />
+        <GhostRow label="Attribute" />
+        <TrailingComment text="<!-- keep -->" />
+      </Region>
+    </AppWindow>
+  );
+}
+
 export default function DetailPanel(): Markup {
   return (
     <Page
@@ -66,6 +92,20 @@ export default function DetailPanel(): Markup {
           </Figure>
           <Figure title="Text node selected" caption="Its whole text, not a table — a Text node has no Attributes.">
             <TextNodeSelected />
+          </Figure>
+        </Row>
+      </Section>
+
+      <Section
+        title="Declaration and Trailing comment"
+        description="A Declaration's body is raw text in the first wave; an Element's Trailing comment ends its panel content."
+      >
+        <Row columns={2}>
+          <Figure title="Declaration selected" caption="Edited as raw text only; Format and Lint never touch it.">
+            <DeclarationSelected />
+          </Figure>
+          <Figure title="Trailing comment" caption="A comment on the same line after the Node; not a row of its own.">
+            <TrailingCommentShown />
           </Figure>
         </Row>
       </Section>

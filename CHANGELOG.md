@@ -3,6 +3,7 @@
 ## [Unreleased]
 
 ### 2026-12-07
+- docs: close O5 in BACKLOG — Raw pane, Move/copy/paste, Declaration and Trailing comment in the Detail panel, large-file warning
 - docs: O5 component sketches — Detail panel Attribute table/Text panel, Wrap/Remark/Insert affordances
 
 ### 2026-11-30

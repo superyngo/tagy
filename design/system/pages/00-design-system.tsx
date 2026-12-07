@@ -4,11 +4,13 @@ import {
   DetailField,
   GhostRow,
   ProblemRow,
+  RawLine,
   Refusal,
   SearchBar,
   SEVERITIES,
   SeverityMark,
   TextPanel,
+  TrailingComment,
   TreeRow,
 } from "../components/shell.tsx";
 
@@ -136,6 +138,42 @@ export default function DesignSystem(): Markup {
           <Figure title="default">
             <div class="w-48 rounded-panel bg-panel shadow-panel">
               <TextPanel text="Hello world, this is the opening paragraph." />
+            </div>
+          </Figure>
+        </Row>
+      </Section>
+
+      <Section
+        title="Trailing comment"
+        description="An Element's Detail panel content, after its Attributes: a comment on the same line, not a row of its own."
+      >
+        <Row columns={1}>
+          <Figure title="default">
+            <div class="w-48 rounded-panel bg-panel p-2 shadow-panel">
+              <TrailingComment text="<!-- keep -->" />
+            </div>
+          </Figure>
+        </Row>
+      </Section>
+
+      <Section
+        title="Raw line"
+        description="One line of the Raw pane's Document buffer: plain, highlighted (the selected Node's span), or with a Trailing whitespace marker."
+      >
+        <Row columns={3}>
+          <Figure title="default">
+            <div class="w-48 rounded-panel bg-panel p-2 shadow-panel">
+              <RawLine text='<p class="intro">' />
+            </div>
+          </Figure>
+          <Figure title="highlighted" caption="Tree → text: the selected Node's source span.">
+            <div class="w-48 rounded-panel bg-panel p-2 shadow-panel">
+              <RawLine text='<p class="intro">' highlight />
+            </div>
+          </Figure>
+          <Figure title="with tail" caption="Show-whitespace toggle: · for a space, → for a tab.">
+            <div class="w-48 rounded-panel bg-panel p-2 shadow-panel">
+              <RawLine text="Hello world" tail="··" />
             </div>
           </Figure>
         </Row>

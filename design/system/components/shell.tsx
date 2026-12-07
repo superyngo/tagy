@@ -138,6 +138,23 @@ export function TextPanel(props: { text: string }): Markup {
   return <div class="whitespace-pre-wrap px-1 py-0.5 text-body text-text">{props.text}</div>;
 }
 
+/// An Element's Trailing comment, shown at the end of its Detail panel content — not a row
+/// of its own.
+export function TrailingComment(props: { text: string }): Markup {
+  return <div class="truncate px-1 py-0.5 font-mono text-label text-dim">{props.text}</div>;
+}
+
+/// One line of the Raw pane's Document buffer. `highlight` marks the selected Node's source
+/// span; `tail` marks Trailing whitespace (· for a space, → for a tab) when that toggle is on.
+export function RawLine(props: { text: string; highlight?: boolean; tail?: string }): Markup {
+  return (
+    <div class={`flex truncate px-1 font-mono text-body ${props.highlight ? "bg-selected" : ""} text-text`}>
+      <span class="truncate">{props.text}</span>
+      {props.tail ? <span class="text-dim">{props.tail}</span> : null}
+    </div>
+  );
+}
+
 /// An Intent refused with a reason (Remark, Wrap, Insert/paste). The document stays unchanged.
 export function Refusal(props: { reason: string }): Markup {
   return (
