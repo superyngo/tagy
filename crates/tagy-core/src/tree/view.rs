@@ -79,25 +79,27 @@ fn push(node: &Node, depth: u32, collapse: &CollapseState, out: &mut Vec<ViewRow
 
 fn view_row(node: &Node, depth: u32) -> ViewRow {
     match &node.kind {
-        NodeKind::Element { tag, attributes } => ViewRow {
+        NodeKind::Element {
+            tag, attributes, ..
+        } => ViewRow {
             id: node.id,
             depth,
             kind: ViewRowKind::Element,
             text: element_text(tag, attributes),
         },
-        NodeKind::Leaf(LeafKind::Text { content, cdata }) => ViewRow {
+        NodeKind::Leaf(LeafKind::Text { content, cdata, .. }) => ViewRow {
             id: node.id,
             depth,
             kind: ViewRowKind::Text { cdata: *cdata },
             text: content.clone(),
         },
-        NodeKind::Leaf(LeafKind::Comment { content }) => ViewRow {
+        NodeKind::Leaf(LeafKind::Comment { content, .. }) => ViewRow {
             id: node.id,
             depth,
             kind: ViewRowKind::Comment,
             text: content.clone(),
         },
-        NodeKind::Leaf(LeafKind::Declaration { kind, content }) => ViewRow {
+        NodeKind::Leaf(LeafKind::Declaration { kind, content, .. }) => ViewRow {
             id: node.id,
             depth,
             kind: ViewRowKind::Declaration(*kind),

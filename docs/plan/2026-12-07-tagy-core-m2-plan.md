@@ -1,6 +1,6 @@
 # tagy-core M2: the Edit pipeline and three mutating Intents (XML)
 
-Status: Draft — awaiting owner approval
+Status: Done
 
 **Goal:** add the **Edit pipeline** (§Edit pipeline) to `tagy-core` and the smallest set of
 mutating **Intents** that exercise it end to end, still XML-only: `EditText` (a **Text node**'s
@@ -87,8 +87,8 @@ crates/tagy-core/tests/
 
 **Files:** `crates/tagy-core/src/tree/{node.rs,project.rs}`
 
-- [ ] Add the spans listed in "File structure" above to `Node`/`NodeKind` (internal only).
-- [ ] `project` captures them from the `rowan` tree's token ranges already available while
+- [x] Add the spans listed in "File structure" above to `Node`/`NodeKind` (internal only).
+- [x] `project` captures them from the `rowan` tree's token ranges already available while
       walking; no change to any shape M1's tests already pin.
 
 **Acceptance:** every M1 test still passes unchanged (spans are additive). A new unit test
@@ -99,13 +99,13 @@ confirms a Node's content span slices the original source text to exactly that N
 
 **Files:** create `crates/tagy-core/src/edit.rs`
 
-- [ ] A function taking the current source text, one or more `(byte range, replacement text)`
+- [x] A function taking the current source text, one or more `(byte range, replacement text)`
       pairs (ordered, non-overlapping), and a shape check. It splices the replacements, reparses
       the whole result with `syntax::xml::parse`, projects it with `tree::project`, and returns
       `Ok((new_text, new_nodes))` only when parsing succeeded and the check passes; otherwise
       `Err(Refusal)`. Never mutates anything outside its own return value — a refusal leaves the
       caller's Session exactly as it was.
-- [ ] `Refusal { message: String }`: one reason string (§Edit pipeline: "refused with a reason"),
+- [x] `Refusal { message: String }`: one reason string (§Edit pipeline: "refused with a reason"),
       not a typed enum of every failure mode — M2 has too few failure shapes to need one yet.
 
 **Acceptance:** this module has no **Intent** shape of its own to test in isolation (§Testing
@@ -116,13 +116,13 @@ Session-level tests.
 
 **Files:** `crates/tagy-core/src/session.rs`
 
-- [ ] `Intent::EditText(NodeId, String)`: targets a **Text node** (CDATA or not), replaces its
+- [x] `Intent::EditText(NodeId, String)`: targets a **Text node** (CDATA or not), replaces its
       content span with the given text. A **CDATA** node refuses new text containing `]]>`
       outright (§CDATA — checked before attempting a reparse, since it is always wrong, not a
       separate mechanism from the one refusal rule). Any other result that fails to reparse, or
       reparses into a different shape than expected, is also a `Refusal` (e.g. unescaped `<`/`&`
       changing the document's structure).
-- [ ] Targeting a non-Text **Node** (an **Element**, **Comment**, or **Declaration**) is a
+- [x] Targeting a non-Text **Node** (an **Element**, **Comment**, or **Declaration**) is a
       `Refusal`, not a panic.
 
 **Acceptance:** a Session-level test edits a Text node's content and confirms `serialize()`
@@ -133,7 +133,7 @@ unchanged; targeting an Element is refused.
 
 **Files:** `crates/tagy-core/src/session.rs`
 
-- [ ] `Intent::RenameTag(NodeId, String)`: targets an **Element**, replaces its open tag's name
+- [x] `Intent::RenameTag(NodeId, String)`: targets an **Element**, replaces its open tag's name
       span and (when present) its close tag's name span with the new name; a self-closing
       Element has only the one span. Refused when the Node isn't an Element, or the result does
       not reparse (an invalid XML Name) — no separate name-validity check duplicated outside the
@@ -147,12 +147,12 @@ refused, `serialize()` unchanged.
 
 **Files:** `crates/tagy-core/src/session.rs`
 
-- [ ] `Intent::SetAttribute(NodeId, String, String)` adds the Attribute when the name is absent,
+- [x] `Intent::SetAttribute(NodeId, String, String)` adds the Attribute when the name is absent,
       edits its value when present. `Intent::RemoveAttribute(NodeId, String)` removes it. Both
       rewrite the Element's *whole* open tag (its name plus every Attribute, each re-serialized as
       `name="value"`) rather than touching only the one Attribute's span — see "Open questions"
       for the tradeoff this accepts.
-- [ ] Refused when the Node isn't an Element, or the Attribute name is not a valid XML Name.
+- [x] Refused when the Node isn't an Element, or the Attribute name is not a valid XML Name.
 
 **Acceptance:** a Session-level test adds a new Attribute, edits an existing one, and removes one,
 each confirming `serialize()` changed only the target Element's open tag and no other bytes; an
@@ -162,12 +162,12 @@ invalid Attribute name is refused.
 
 **Files:** `crates/tagy-core/src/{session.rs,lib.rs}`
 
-- [ ] `dispatch` returns `Result<(), Refusal>` (M1's `()` return never needed a refusal path,
+- [x] `dispatch` returns `Result<(), Refusal>` (M1's `()` return never needed a refusal path,
       since neither `SelectNode` nor `ToggleCollapse` can fail). Both M1 Intents now always
       return `Ok(())`.
-- [ ] `serialize()` returns the Session's live text, reflecting every committed edit.
-- [ ] `lib.rs` re-exports `Refusal`.
-- [ ] Update every M1 test/example (`examples/smoke.rs`, `tests/roundtrip.rs`) whose `dispatch`
+- [x] `serialize()` returns the Session's live text, reflecting every committed edit.
+- [x] `lib.rs` re-exports `Refusal`.
+- [x] Update every M1 test/example (`examples/smoke.rs`, `tests/roundtrip.rs`) whose `dispatch`
       calls now return a `Result` they must handle.
 
 **Acceptance:** `cargo test -p tagy-core` passes every M1 test, updated only where the `dispatch`
@@ -177,9 +177,9 @@ signature changed, not where behavior changed.
 
 **Files:** create `crates/tagy-core/tests/intents.rs`
 
-- [ ] Collect Tasks 3-5's acceptance tests into one file, mirroring `tests/roundtrip.rs`'s shape
+- [x] Collect Tasks 3-5's acceptance tests into one file, mirroring `tests/roundtrip.rs`'s shape
       (§Testing Decisions: "drives the Session only").
-- [ ] A shared "changed only the targeted span" helper: diff old and new `serialize()` output and
+- [x] A shared "changed only the targeted span" helper: diff old and new `serialize()` output and
       assert the only differing byte range sits inside the edited Node's (or, for Attribute
       edits, the Element's open-tag) span — a hand-rolled check, not property-based testing
       (§Testing Decisions' "Property-based round trip" group is later work, same as M1).
@@ -192,11 +192,11 @@ wasm32-unknown-unknown` and `tests/no_fs_gate.rs` still pass unchanged.
 **Files:** `CHANGELOG.md`, `docs/plan/BACKLOG.md` (O7 → Done), `docs/reference/ARCHITECTURE.md`,
 `docs/plan/README.md`
 
-- [ ] `docs/reference/ARCHITECTURE.md`: add `edit.rs` and the three new Intents to the current-
+- [x] `docs/reference/ARCHITECTURE.md`: add `edit.rs` and the three new Intents to the current-
       state module description.
-- [ ] Close O7 in BACKLOG; move this plan from "In progress" to "Landed" in
+- [x] Close O7 in BACKLOG; move this plan from "In progress" to "Landed" in
       `docs/plan/README.md`.
-- [ ] CHANGELOG entry.
+- [x] CHANGELOG entry.
 
 **Acceptance:** same doc-closing mechanics as M1's Task 7.
 

@@ -50,7 +50,9 @@ fn select_and_toggle_collapse_are_read_only_intents() {
         .find(|r| r.text == "catalog")
         .expect("catalog row");
 
-    session.dispatch(Intent::SelectNode(catalog_row.id));
+    session
+        .dispatch(Intent::SelectNode(catalog_row.id))
+        .unwrap();
     assert_eq!(session.selected(), Some(catalog_row.id));
 
     // "title" is mixed-content, so it's collapsed by default (§View rows and
@@ -60,7 +62,9 @@ fn select_and_toggle_collapse_are_read_only_intents() {
         .iter()
         .find(|r| r.text == "title")
         .expect("title row");
-    session.dispatch(Intent::ToggleCollapse(title_row.id));
+    session
+        .dispatch(Intent::ToggleCollapse(title_row.id))
+        .unwrap();
     let after = session.snapshot(0..usize::MAX);
 
     assert_eq!(

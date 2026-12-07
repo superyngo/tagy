@@ -2,7 +2,8 @@
 
 use super::node::{DeclarationKind, LeafKind, Node, NodeId, NodeKind};
 use crate::syntax::{SyntaxKind::*, SyntaxNode};
-use rowan::NodeOrToken;
+use rowan::{NodeOrToken, TextRange};
+use std::ops::Range;
 
 /// Projects `root` (a `SyntaxKind::DOCUMENT` node) into the ordered list of
 /// top-level Nodes: the XML declaration, DOCTYPE, leading/trailing comments
@@ -21,6 +22,15 @@ fn next(next_id: &mut u32) -> NodeId {
     id
 }
 
+/// Converts a rowan token/node range into a byte range in the source text.
+/// Every byte of the source lands in exactly one token (§syntax module doc
+/// comment), so this is exact, not an approximation.
+fn span(range: TextRange) -> Range<usize> {
+    let start: usize = range.start().into();
+    let end: usize = range.end().into();
+    start..end
+}
+
 fn top_level(next_id: &mut u32, node: &SyntaxNode) -> Option<Node> {
     match node.kind() {
         ELEMENT => Some(element(next_id, node)),
@@ -35,16 +45,28 @@ fn element(next_id: &mut u32, node: &SyntaxNode) -> Node {
     let tag_node = node
         .children()
         .find(|c| matches!(c.kind(), START_TAG | EMPTY_TAG));
-    let (tag, attributes) = tag_node
+    let open_tag_span = tag_node
+        .as_ref()
+        .map(|t| span(t.text_range()))
+        .unwrap_or(0..0);
+    let (tag, attributes, open_tag_name_span) = tag_node
         .as_ref()
         .map(tag_and_attributes)
-        .unwrap_or_default();
+        .unwrap_or_else(|| (String::new(), Vec::new(), 0..0));
+    let close_tag_name_span = node
+        .children()
+        .find(|c| c.kind() == END_TAG)
+        .and_then(|end| {
+            end.children_with_tokens()
+                .find_map(|c| c.into_token().filter(|t| t.kind() == NAME))
+                .map(|t| span(t.text_range()))
+        });
 
     let mut children = Vec::new();
     for child in node.children_with_tokens() {
         match child {
             NodeOrToken::Token(t) if t.kind() == TEXT => {
-                children.push(text(next_id, t.text().to_string()));
+                children.push(text(next_id, t.text().to_string(), span(t.text_range())));
             }
             NodeOrToken::Node(n) => match n.kind() {
                 ELEMENT => children.push(element(next_id, &n)),
@@ -59,17 +81,26 @@ fn element(next_id: &mut u32, node: &SyntaxNode) -> Node {
     }
     Node {
         id,
-        kind: NodeKind::Element { tag, attributes },
+        kind: NodeKind::Element {
+            tag,
+            attributes,
+            open_tag_name_span,
+            close_tag_name_span,
+            open_tag_span,
+        },
         children,
     }
 }
 
 fn comment(next_id: &mut u32, node: &SyntaxNode) -> Node {
     let id = next(next_id);
-    let content = token_text(node, COMMENT_TEXT);
+    let (content, content_span) = token_text_and_span(node, COMMENT_TEXT);
     Node {
         id,
-        kind: NodeKind::Leaf(LeafKind::Comment { content }),
+        kind: NodeKind::Leaf(LeafKind::Comment {
+            content,
+            span: content_span,
+        }),
         children: Vec::new(),
     }
 }
@@ -77,11 +108,13 @@ fn comment(next_id: &mut u32, node: &SyntaxNode) -> Node {
 fn declaration(next_id: &mut u32, node: &SyntaxNode) -> Node {
     let id = next(next_id);
     let content = node.text().to_string();
+    let content_span = span(node.text_range());
     Node {
         id,
         kind: NodeKind::Leaf(LeafKind::Declaration {
             kind: DeclarationKind::Generic,
             content,
+            span: content_span,
         }),
         children: Vec::new(),
     }
@@ -89,36 +122,40 @@ fn declaration(next_id: &mut u32, node: &SyntaxNode) -> Node {
 
 fn cdata(next_id: &mut u32, node: &SyntaxNode) -> Node {
     let id = next(next_id);
-    let content = token_text(node, CDATA_TEXT);
+    let (content, content_span) = token_text_and_span(node, CDATA_TEXT);
     Node {
         id,
         kind: NodeKind::Leaf(LeafKind::Text {
             content,
             cdata: true,
+            span: content_span,
         }),
         children: Vec::new(),
     }
 }
 
-fn text(next_id: &mut u32, content: String) -> Node {
+fn text(next_id: &mut u32, content: String, content_span: Range<usize>) -> Node {
     let id = next(next_id);
     Node {
         id,
         kind: NodeKind::Leaf(LeafKind::Text {
             content,
             cdata: false,
+            span: content_span,
         }),
         children: Vec::new(),
     }
 }
 
-fn tag_and_attributes(tag_node: &SyntaxNode) -> (String, Vec<(String, String)>) {
+fn tag_and_attributes(tag_node: &SyntaxNode) -> (String, Vec<(String, String)>, Range<usize>) {
     let mut tag = String::new();
+    let mut name_span = 0..0;
     let mut attributes = Vec::new();
     for child in tag_node.children_with_tokens() {
         match child {
             NodeOrToken::Token(t) if t.kind() == NAME && tag.is_empty() => {
                 tag = t.text().to_string();
+                name_span = span(t.text_range());
             }
             NodeOrToken::Node(n) if n.kind() == ATTRIBUTE => {
                 attributes.push(attribute(&n));
@@ -126,7 +163,7 @@ fn tag_and_attributes(tag_node: &SyntaxNode) -> (String, Vec<(String, String)>) 
             _ => {}
         }
     }
-    (tag, attributes)
+    (tag, attributes, name_span)
 }
 
 fn attribute(attr_node: &SyntaxNode) -> (String, String) {
@@ -151,11 +188,14 @@ fn attribute(attr_node: &SyntaxNode) -> (String, String) {
     (name, value)
 }
 
-fn token_text(node: &SyntaxNode, kind: crate::syntax::SyntaxKind) -> String {
+fn token_text_and_span(
+    node: &SyntaxNode,
+    kind: crate::syntax::SyntaxKind,
+) -> (String, Range<usize>) {
     node.children_with_tokens()
         .find_map(|c| c.into_token().filter(|t| t.kind() == kind))
-        .map(|t| t.text().to_string())
-        .unwrap_or_default()
+        .map(|t| (t.text().to_string(), span(t.text_range())))
+        .unwrap_or_else(|| (String::new(), 0..0))
 }
 
 #[cfg(test)]
@@ -211,9 +251,77 @@ mod tests {
             .find(|n| matches!(&n.kind, NodeKind::Leaf(LeafKind::Text { cdata: true, .. })))
             .expect("a CDATA text child");
         match &cdata_child.kind {
-            NodeKind::Leaf(LeafKind::Text { content, cdata }) => {
+            NodeKind::Leaf(LeafKind::Text { content, cdata, .. }) => {
                 assert!(*cdata);
                 assert!(content.contains("<ok/>"), "content: {content:?}");
+            }
+            _ => unreachable!(),
+        }
+    }
+
+    /// Task 1 acceptance: a Leaf's span slices the original source text to
+    /// exactly that Node's own text.
+    #[test]
+    fn text_span_slices_source_to_its_own_content() {
+        let src = include_str!("../../tests/fixtures/basic.xml");
+        let nodes = project_str(src);
+        let catalog = nodes
+            .iter()
+            .find(|n| matches!(&n.kind, NodeKind::Element { tag, .. } if tag == "catalog"))
+            .expect("catalog element");
+        let book = catalog
+            .children
+            .iter()
+            .find(|n| matches!(&n.kind, NodeKind::Element { tag, .. } if tag == "book"))
+            .expect("book element");
+        let title = book
+            .children
+            .iter()
+            .find(|n| matches!(&n.kind, NodeKind::Element { tag, .. } if tag == "title"))
+            .expect("title element");
+        let text_node = title
+            .children
+            .iter()
+            .find(|n| matches!(&n.kind, NodeKind::Leaf(LeafKind::Text { .. })))
+            .expect("a Text child");
+        match &text_node.kind {
+            NodeKind::Leaf(LeafKind::Text { content, span, .. }) => {
+                assert_eq!(&src[span.clone()], content);
+            }
+            _ => unreachable!(),
+        }
+    }
+
+    /// Task 1 acceptance: an Element's open-tag spans point at the tag's own
+    /// bytes, not its children's.
+    #[test]
+    fn element_open_tag_spans_point_at_the_tag() {
+        let src = include_str!("../../tests/fixtures/basic.xml");
+        let nodes = project_str(src);
+        let catalog = nodes
+            .iter()
+            .find(|n| matches!(&n.kind, NodeKind::Element { tag, .. } if tag == "catalog"))
+            .expect("catalog element");
+        let book = catalog
+            .children
+            .iter()
+            .find(|n| matches!(&n.kind, NodeKind::Element { tag, .. } if tag == "book"))
+            .expect("book element");
+        match &book.kind {
+            NodeKind::Element {
+                open_tag_name_span,
+                close_tag_name_span,
+                open_tag_span,
+                ..
+            } => {
+                assert_eq!(&src[open_tag_name_span.clone()], "book");
+                let close = close_tag_name_span
+                    .clone()
+                    .expect("book has a close tag, not self-closing");
+                assert_eq!(&src[close], "book");
+                assert!(src[open_tag_span.clone()].starts_with("<book"));
+                assert!(src[open_tag_span.clone()].ends_with('>'));
+                assert!(!src[open_tag_span.clone()].contains("</book>"));
             }
             _ => unreachable!(),
         }

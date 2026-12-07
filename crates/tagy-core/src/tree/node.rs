@@ -1,5 +1,7 @@
 //! Document tree node identity and shape (W8, §Document tree).
 
+use std::ops::Range;
+
 /// Identifies a **Node** within one loaded document. Opaque: callers must not
 /// assume anything about the value beyond equality — only that `load`
 /// assigns IDs in a stable, deterministic order (source order, depth-first).
@@ -14,6 +16,11 @@ impl NodeId {
 
 /// A **Node**'s shape. Only an **Element** has children; every other Node is
 /// a **Leaf node**: no tag, no Attributes, no children (§Document tree).
+///
+/// Every span below is a byte range into the Session's source text, captured
+/// once at `project` time (§Edit pipeline reparses the whole document and
+/// projects it again after every edit, so a span is never stale for longer
+/// than one Intent).
 #[derive(Debug, Clone)]
 pub enum NodeKind {
     Element {
@@ -21,6 +28,16 @@ pub enum NodeKind {
         /// Ordered, as written; unescaped (quotes stripped, entity refs kept
         /// raw — decoding is later work, M1 only displays them).
         attributes: Vec<(String, String)>,
+        /// Span of the open tag's Name, e.g. `name` in `<name attr="v">`
+        /// (`RenameTag`).
+        open_tag_name_span: Range<usize>,
+        /// Span of the close tag's Name; `None` for a self-closing Element
+        /// (`RenameTag`).
+        close_tag_name_span: Option<Range<usize>>,
+        /// Span of the whole open tag, e.g. `<name attr="v">` or
+        /// `<name attr="v"/>` (`SetAttribute`/`RemoveAttribute`, which
+        /// rewrite it in full — see the M2 plan's "Open questions").
+        open_tag_span: Range<usize>,
     },
     Leaf(LeafKind),
 }
@@ -29,14 +46,28 @@ pub enum NodeKind {
 pub enum LeafKind {
     /// Character data. `cdata` is set for a CDATA section (§CDATA): same
     /// Node shape as any other Text node, written back inside its original
-    /// `<![CDATA[ ]]>` shell (not M1's problem — M1 never writes).
-    Text { content: String, cdata: bool },
-    /// The text inside `<!-- -->`.
-    Comment { content: String },
-    /// A kind label plus raw text (§Document tree).
+    /// `<![CDATA[ ]]>` shell. `span` is the content only, inside the
+    /// `<![CDATA[`/`]]>` shell for a CDATA section or bare for plain text
+    /// (`EditText`).
+    Text {
+        content: String,
+        cdata: bool,
+        span: Range<usize>,
+    },
+    /// The text inside `<!-- -->`. `span` is the content only, inside the
+    /// `<!--`/`-->` delimiters. No edit Intent targets a Comment in M2 (see
+    /// the M2 plan's "Not in M2") — the span is captured for consistency and
+    /// future use.
+    #[allow(dead_code, reason = "no M2 Intent edits a Comment yet")]
+    Comment { content: String, span: Range<usize> },
+    /// A kind label plus raw text (§Document tree). `span` is the whole
+    /// Node, same range `content` was read from — a Declaration has no
+    /// single inner content span yet (its own edit Intent is later work).
     Declaration {
         kind: DeclarationKind,
         content: String,
+        #[allow(dead_code, reason = "no M2 Intent edits a Declaration yet")]
+        span: Range<usize>,
     },
 }
 
