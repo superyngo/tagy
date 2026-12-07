@@ -133,7 +133,7 @@ mod tests {
             "unexpected parse error: {:?}",
             result.error.map(|e| e.message)
         );
-        let nodes = project(&xml::syntax_node(result.green));
+        let (nodes, _next_id) = project(&xml::syntax_node(result.green));
         rows(&nodes, &CollapseState::default())
     }
 

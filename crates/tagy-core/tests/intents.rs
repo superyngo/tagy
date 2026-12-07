@@ -3,7 +3,7 @@
 //! are private to the crate anyway. Mirrors `tests/roundtrip.rs`'s shape.
 
 use std::ops::Range;
-use tagy_core::{Intent, Session, ViewRowKind};
+use tagy_core::{InsertPosition, Intent, Session, ViewRowKind};
 
 fn fixture(name: &str) -> String {
     let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
@@ -486,4 +486,227 @@ fn rename_attribute_refuses_a_name_already_present() {
         .unwrap_err();
     assert!(!err.message.is_empty());
     assert_eq!(session.serialize(), text);
+}
+
+// --- InsertNode / DeleteNode (M4) -----------------------------------------
+
+fn row_id(session: &Session, text: &str) -> tagy_core::NodeId {
+    session
+        .snapshot(0..usize::MAX)
+        .rows
+        .iter()
+        .find(|r| r.text == text)
+        .unwrap_or_else(|| panic!("no row with text {text:?}"))
+        .id
+}
+
+fn all_ids(session: &Session) -> Vec<tagy_core::NodeId> {
+    session
+        .snapshot(0..usize::MAX)
+        .rows
+        .iter()
+        .map(|r| r.id)
+        .collect()
+}
+
+#[test]
+fn insert_node_before_adds_a_sibling_keeping_every_other_id() {
+    let text = fixture("basic.xml");
+    let mut session = Session::load(&text, "basic.xml").unwrap();
+
+    let catalog_id = row_id(&session, "catalog");
+    let book_id = row_id(&session, "book id=\"b1\" lang=\"en\"");
+    let title_id = row_id(&session, "title");
+    let before_ids = all_ids(&session);
+
+    session
+        .dispatch(Intent::InsertNode(
+            book_id,
+            InsertPosition::Before,
+            "<book id=\"b2\"/>".to_string(),
+        ))
+        .unwrap();
+    let new_text = session.serialize();
+
+    assert!(new_text.contains("<book id=\"b2\"/><book id=\"b1\" lang=\"en\">"));
+    assert_eq!(row_id(&session, "catalog"), catalog_id);
+    assert_eq!(row_id(&session, "book id=\"b1\" lang=\"en\""), book_id);
+    assert_eq!(row_id(&session, "title"), title_id);
+    let new_id = row_id(&session, "book id=\"b2\"");
+    assert!(
+        !before_ids.contains(&new_id),
+        "the inserted Node must get an id never seen before"
+    );
+}
+
+#[test]
+fn insert_node_after_adds_a_sibling() {
+    let text = fixture("basic.xml");
+    let mut session = Session::load(&text, "basic.xml").unwrap();
+    let book_id = row_id(&session, "book id=\"b1\" lang=\"en\"");
+
+    session
+        .dispatch(Intent::InsertNode(
+            book_id,
+            InsertPosition::After,
+            "<book id=\"b2\"/>".to_string(),
+        ))
+        .unwrap();
+    let new_text = session.serialize();
+
+    assert!(new_text.contains("</book><book id=\"b2\"/>"));
+    assert_eq!(row_id(&session, "book id=\"b1\" lang=\"en\""), book_id);
+}
+
+#[test]
+fn insert_node_inside_appends_as_the_last_child() {
+    let text = fixture("basic.xml");
+    let mut session = Session::load(&text, "basic.xml").unwrap();
+    let book_id = row_id(&session, "book id=\"b1\" lang=\"en\"");
+    let price_id = row_id(&session, "price currency=\"USD\"");
+
+    session
+        .dispatch(Intent::InsertNode(
+            book_id,
+            InsertPosition::Inside,
+            "<edition>2</edition>".to_string(),
+        ))
+        .unwrap();
+    let new_text = session.serialize();
+
+    assert!(new_text.contains("<edition>2</edition></book>"));
+    assert_eq!(row_id(&session, "price currency=\"USD\""), price_id);
+}
+
+#[test]
+fn insert_node_refuses_inside_a_self_closing_element() {
+    let (text, mut session, a_row) = load_quoting();
+    let err = session
+        .dispatch(Intent::InsertNode(
+            a_row,
+            InsertPosition::Inside,
+            "<c/>".to_string(),
+        ))
+        .unwrap_err();
+    assert!(!err.message.is_empty());
+    assert_eq!(session.serialize(), text);
+}
+
+#[test]
+fn insert_node_refuses_markup_that_fails_to_reparse() {
+    let text = fixture("basic.xml");
+    let mut session = Session::load(&text, "basic.xml").unwrap();
+    let book_id = row_id(&session, "book id=\"b1\" lang=\"en\"");
+
+    let err = session
+        .dispatch(Intent::InsertNode(
+            book_id,
+            InsertPosition::Before,
+            "<unclosed".to_string(),
+        ))
+        .unwrap_err();
+    assert!(!err.message.is_empty());
+    assert_eq!(session.serialize(), text);
+}
+
+#[test]
+fn insert_node_refuses_text_that_merges_with_an_adjacent_text_node() {
+    let text = fixture("basic.xml");
+    let mut session = Session::load(&text, "basic.xml").unwrap();
+
+    let title_row = row_id(&session, "title");
+    session.dispatch(Intent::ToggleCollapse(title_row)).unwrap();
+    let text_row = row_id(&session, "Example");
+
+    let err = session
+        .dispatch(Intent::InsertNode(
+            text_row,
+            InsertPosition::After,
+            "!!".to_string(),
+        ))
+        .unwrap_err();
+    assert!(!err.message.is_empty());
+    assert_eq!(session.serialize(), text);
+}
+
+#[test]
+fn delete_node_removes_exactly_its_span_keeping_other_ids() {
+    let text = fixture("basic.xml");
+    let mut session = Session::load(&text, "basic.xml").unwrap();
+    let book_id = row_id(&session, "book id=\"b1\" lang=\"en\"");
+
+    session.dispatch(Intent::DeleteNode(book_id)).unwrap();
+    let new_text = session.serialize();
+
+    let book_start = text.find("<book").unwrap();
+    let book_end = text.find("</book>").unwrap() + "</book>".len();
+    let expected = format!("{}{}", &text[..book_start], &text[book_end..]);
+    assert_eq!(
+        new_text, expected,
+        "deleting book must remove exactly its span"
+    );
+}
+
+#[test]
+fn delete_node_keeps_untouched_siblings_ids() {
+    let text = fixture("basic.xml");
+    let mut session = Session::load(&text, "basic.xml").unwrap();
+    let catalog_id = row_id(&session, "catalog");
+    let book_id = row_id(&session, "book id=\"b1\" lang=\"en\"");
+    session
+        .dispatch(Intent::InsertNode(
+            book_id,
+            InsertPosition::After,
+            "<extra/>".to_string(),
+        ))
+        .unwrap();
+    let extra_id = row_id(&session, "extra");
+    let book_id = row_id(&session, "book id=\"b1\" lang=\"en\"");
+
+    session.dispatch(Intent::DeleteNode(book_id)).unwrap();
+
+    assert_eq!(row_id(&session, "catalog"), catalog_id);
+    assert_eq!(row_id(&session, "extra"), extra_id);
+}
+
+#[test]
+fn delete_node_merges_boundary_whitespace_from_a_middle_sibling() {
+    let text = "<root>\n  <a/>\n  <b/>\n  <c/>\n</root>".to_string();
+    let mut session = Session::load(&text, "x.xml").unwrap();
+    let root_id = row_id(&session, "root");
+    let a_id = row_id(&session, "a");
+    let b_id = row_id(&session, "b");
+    let c_id = row_id(&session, "c");
+
+    session.dispatch(Intent::DeleteNode(b_id)).unwrap();
+    let new_text = session.serialize();
+
+    assert_eq!(new_text, "<root>\n  <a/>\n  \n  <c/>\n</root>");
+    assert_eq!(row_id(&session, "root"), root_id);
+    assert_eq!(row_id(&session, "a"), a_id);
+    assert_eq!(row_id(&session, "c"), c_id);
+}
+
+#[test]
+fn delete_node_refuses_the_documents_only_root_element() {
+    let text = fixture("basic.xml");
+    let mut session = Session::load(&text, "basic.xml").unwrap();
+    let catalog_id = row_id(&session, "catalog");
+
+    let err = session
+        .dispatch(Intent::DeleteNode(catalog_id))
+        .unwrap_err();
+    assert!(!err.message.is_empty());
+    assert_eq!(session.serialize(), text);
+}
+
+#[test]
+fn delete_node_refuses_an_id_that_no_longer_exists() {
+    let text = fixture("basic.xml");
+    let mut session = Session::load(&text, "basic.xml").unwrap();
+    let book_id = row_id(&session, "book id=\"b1\" lang=\"en\"");
+
+    session.dispatch(Intent::DeleteNode(book_id)).unwrap();
+    let err = session.dispatch(Intent::DeleteNode(book_id)).unwrap_err();
+    assert!(!err.message.is_empty());
 }

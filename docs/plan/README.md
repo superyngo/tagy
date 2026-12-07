@@ -9,7 +9,6 @@ The living backlog is [BACKLOG.md](BACKLOG.md) — undated, never frozen while w
 
 | Date | Document | Status |
 |---|---|---|
-| 2026-12-07 | [tagy-core M4: InsertNode and DeleteNode Intents](2026-12-07-tagy-core-m4-plan.md) | Draft |
 
 ## Landed
 
@@ -19,3 +18,4 @@ The living backlog is [BACKLOG.md](BACKLOG.md) — undated, never frozen while w
 | 2026-12-07 | [tagy-core M1: workspace, Document tree, read-only Session](2026-12-07-tagy-core-m1-plan.md) | Done |
 | 2026-12-07 | [tagy-core M2: the Edit pipeline and three mutating Intents](2026-12-07-tagy-core-m2-plan.md) | Done |
 | 2026-12-07 | [tagy-core M3: Comment/Declaration content edits, RenameAttribute](2026-12-07-tagy-core-m3-plan.md) | Done |
+| 2026-12-07 | [tagy-core M4: InsertNode and DeleteNode Intents](2026-12-07-tagy-core-m4-plan.md) | Done |

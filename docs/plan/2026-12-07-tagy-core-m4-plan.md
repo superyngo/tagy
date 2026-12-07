@@ -1,6 +1,6 @@
 # tagy-core M4: InsertNode and DeleteNode Intents (XML)
 
-Status: Draft — awaiting owner approval
+Status: Done
 
 **Goal:** add the first two **Intents** that change **Node** count — `InsertNode` (before, after,
 or inside a target **Node**, from user-typed markup text) and `DeleteNode` (removes exactly the
@@ -92,11 +92,11 @@ crates/tagy-core/tests/
 
 **Files:** `crates/tagy-core/src/tree/{node.rs,project.rs}`
 
-- [ ] Add `span: Range<usize>` to `Node` (on the outer struct, not `NodeKind` — every variant
+- [x] Add `span: Range<usize>` to `Node` (on the outer struct, not `NodeKind` — every variant
       needs one, so it does not belong duplicated per kind).
-- [ ] `project` captures it from the `rowan` node's/token's own range while walking; no change to
+- [x] `project` captures it from the `rowan` node's/token's own range while walking; no change to
       any span M1-M3's tests already pin.
-- [ ] `project()` returns `(Vec<Node>, u32)` — the Nodes plus the next never-yet-used id — so
+- [x] `project()` returns `(Vec<Node>, u32)` — the Nodes plus the next never-yet-used id — so
       `Session::load` can seed its own counter (Task 3) without walking the tree again.
 
 **Acceptance:** every M1-M3 test still passes unchanged (additive field, and the `project()`
@@ -109,7 +109,7 @@ node's `<![CDATA[`/`]]>` shell.
 
 **Files:** `crates/tagy-core/src/edit.rs`
 
-- [ ] A function that, given the old Nodes, the id of the parent whose children list changed
+- [x] A function that, given the old Nodes, the id of the parent whose children list changed
       (`None` for the top-level list), the half-open index range of that parent's *old* children
       the edit replaced, the freshly reparsed Nodes, and a mutable `next_id` counter:
       1. Locates the same parent in the freshly reparsed Nodes (its ancestors, found by
@@ -122,8 +122,12 @@ node's `<![CDATA[`/`]]>` shell.
          more for an insert) gets freshly allocated ids, recursively, for every Node in those new
          subtrees — never reusing an id, in or out of session.
       4. A new range of the wrong shape (e.g. the parser merged text across the edit point —
-         see "Open questions") is a `Refusal`, same as a parse failure.
-- [ ] `InsertNode`/`DeleteNode` (Tasks 3-4) build their replacement text and call this plus
+         see "Open questions") is a `Refusal`, same as a parse failure. One such shape is allowed
+         rather than refused: a delete whose two immediate neighbors are both plain Text Nodes
+         merges them into one on reparse (removing whatever separated two text runs joins them, a
+         lossless consequence of the deletion) — found during implementation, extended with owner
+         approval (option 2 of three offered) rather than refusing it or pulling Extent in early.
+- [x] `InsertNode`/`DeleteNode` (Tasks 3-4) build their replacement text and call this plus
       `edit::apply`'s existing splice-and-reparse step; neither duplicates the comparison.
 
 **Acceptance:** no Intent shape of its own to test in isolation (§Testing Decisions: "a good test
@@ -134,16 +138,17 @@ Task 2.
 
 **Files:** `crates/tagy-core/src/session.rs`, `crates/tagy-core/src/lib.rs`
 
-- [ ] `pub enum InsertPosition { Before, After, Inside }`.
-- [ ] `Intent::InsertNode(NodeId, InsertPosition, String)`: splices the given text at a byte
+- [x] `pub enum InsertPosition { Before, After, Inside }`.
+- [x] `Intent::InsertNode(NodeId, InsertPosition, String)`: splices the given text at a byte
       offset derived from the target's new whole-span field — `Before`/`After` the target's own
       span (any **Node** kind); `Inside` right before the target's close tag, appended as the
       last child (target must be an **Element** — refused otherwise, since only an Element has
       children). Runs through Task 2's mechanism: the target's parent's children range at the
       insertion point is replaced by whatever the spliced text parses into.
-- [ ] Refused when the target **Node** does not exist, `Inside` targets a non-Element, or the
-      result does not reparse into a clean insert at that one point (including the adjacent-Text-
-      node-merge case — see "Open questions").
+- [x] Refused when the target **Node** does not exist, `Inside` targets a non-Element or a
+      self-closing one (no close tag to insert before), or the result does not reparse into a
+      clean insert at that one point (including the adjacent-Text-node-merge case — see "Open
+      questions").
 
 **Acceptance:** a Session-level test inserts a new sibling Element before/after/inside a target
 and confirms `serialize()` gained exactly the new text at the right point, every pre-existing
@@ -154,10 +159,10 @@ or `Inside` a non-Element, is refused with `serialize()` unchanged.
 
 **Files:** `crates/tagy-core/src/session.rs`
 
-- [ ] `Intent::DeleteNode(NodeId)`: removes exactly the target's whole span (no **Extent** — see
+- [x] `Intent::DeleteNode(NodeId)`: removes exactly the target's whole span (no **Extent** — see
       "Not in M4"). Runs through Task 2's mechanism: the target's parent's children range at the
       target's index shrinks by one.
-- [ ] Refused when the target does not exist, or is a document's sole remaining root Element (an
+- [x] Refused when the target does not exist, or is a document's sole remaining root Element (an
       XML document must keep exactly one — see "Open questions").
 
 **Acceptance:** a Session-level test deletes a Node and confirms `serialize()` lost exactly its
@@ -168,8 +173,8 @@ root Element, is refused with `serialize()` unchanged.
 
 **Files:** `crates/tagy-core/tests/intents.rs`
 
-- [ ] Collect Tasks 3-4's acceptance tests into the existing file, same shape as M2/M3's.
-- [ ] A shared "every untouched Node kept its id" helper, alongside the existing "changed only
+- [x] Collect Tasks 3-4's acceptance tests into the existing file, same shape as M2/M3's.
+- [x] A shared "every untouched Node kept its id" helper, alongside the existing "changed only
       the targeted span" one — the new check M2/M3 never needed.
 
 **Acceptance:** `cargo test -p tagy-core` green; `cargo check -p tagy-core --target
@@ -180,11 +185,11 @@ wasm32-unknown-unknown` and `tests/no_fs_gate.rs` still pass unchanged.
 **Files:** `CHANGELOG.md`, `docs/plan/BACKLOG.md` (O9 → Done), `docs/reference/ARCHITECTURE.md`,
 `docs/plan/README.md`
 
-- [ ] `docs/reference/ARCHITECTURE.md`: add the whole-span field, the structural-replace
+- [x] `docs/reference/ARCHITECTURE.md`: add the whole-span field, the structural-replace
       mechanism, and the two new Intents to the current-state module description.
-- [ ] Close O9 in BACKLOG; move this plan from "In progress" to "Landed" in
+- [x] Close O9 in BACKLOG; move this plan from "In progress" to "Landed" in
       `docs/plan/README.md`.
-- [ ] CHANGELOG entry.
+- [x] CHANGELOG entry.
 
 **Acceptance:** same doc-closing mechanics as M1-M3's closing tasks.
 

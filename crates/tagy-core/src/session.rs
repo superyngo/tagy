@@ -5,10 +5,13 @@
 //! read-only Intents. M2 adds the Edit pipeline and three mutating Intents
 //! that never change Node count or order (§Edit pipeline). M3 adds three
 //! more of the same shape — `EditComment`, `EditDeclaration`,
-//! `RenameAttribute` — see `docs/plan/2026-12-07-tagy-core-m3-plan.md`. A
-//! file that does not parse, or whose extension isn't recognized, is still
-//! a hard load error — Repair and real Dialect detection are later work
-//! (see `docs/plan/2026-12-07-tagy-core-m1-plan.md`, "Not in M1").
+//! `RenameAttribute` — see `docs/plan/2026-12-07-tagy-core-m3-plan.md`. M4
+//! adds the first two Intents that *do* change Node count — `InsertNode`,
+//! `DeleteNode` (Node-only, no Extent yet) — see
+//! `docs/plan/2026-12-07-tagy-core-m4-plan.md`. A file that does not parse,
+//! or whose extension isn't recognized, is still a hard load error — Repair
+//! and real Dialect detection are later work (see
+//! `docs/plan/2026-12-07-tagy-core-m1-plan.md`, "Not in M1").
 
 use crate::edit::{self, Refusal};
 use crate::snapshot::Snapshot;
@@ -27,15 +30,16 @@ pub enum LoadError {
     NotWellFormed { pos: usize, message: String },
 }
 
-/// M1's read-only Intents (select, toggle collapse) plus M2/M3's mutating
-/// Intents (§The Session seam), each a content-only edit that never adds,
-/// removes, or reorders a Node (§Edit pipeline): `EditText` targets a Text
-/// node's content (CDATA included); `RenameTag` an Element's tag;
+/// M1's read-only Intents (select, toggle collapse) plus M2/M3's content-
+/// only mutating Intents (§The Session seam), none of which add, remove, or
+/// reorder a Node (§Edit pipeline): `EditText` targets a Text node's
+/// content (CDATA included); `RenameTag` an Element's tag;
 /// `SetAttribute`/`RemoveAttribute`/`RenameAttribute` an Element's
 /// Attributes; `EditComment` a Comment's text; `EditDeclaration` a
-/// Declaration's body. Insert/delete Node, Wrap/Unwrap, Remark, move/copy/
-/// paste, search/filter, undo/redo are later work (see the M3 plan, "Not in
-/// M3").
+/// Declaration's body. M4 adds `InsertNode`/`DeleteNode`, the first two
+/// that change Node count (§Node identity: every other Node keeps its id).
+/// Wrap/Unwrap, Remark, move/copy/paste, search/filter, undo/redo are later
+/// work (see the M4 plan, "Not in M4").
 #[derive(Debug, Clone)]
 pub enum Intent {
     SelectNode(NodeId),
@@ -47,10 +51,28 @@ pub enum Intent {
     RenameAttribute(NodeId, String, String),
     EditComment(NodeId, String),
     EditDeclaration(NodeId, String),
+    /// Inserts `String` (parsed as markup) before, after, or inside the
+    /// target Node. `Inside` always appends as the last child and targets
+    /// an Element with a close tag (not self-closing) — see the M4 plan,
+    /// "Not in M4".
+    InsertNode(NodeId, InsertPosition, String),
+    /// Removes exactly the target Node's own span — not yet its Extent
+    /// (leading comments, Trailing comment, Trailing blank lines; see the
+    /// M4 plan, "Not in M4"). Refused for a document's only root Element.
+    DeleteNode(NodeId),
+}
+
+/// Where `InsertNode` places its new text relative to the target Node.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum InsertPosition {
+    Before,
+    After,
+    /// Appends as the target Element's last child.
+    Inside,
 }
 
 /// One open document (§Session). M1: XML, read-only. M2/M3: the six
-/// content-only mutating Intents above.
+/// content-only mutating Intents. M4: `InsertNode`/`DeleteNode`.
 #[derive(Debug)]
 pub struct Session {
     /// Live source text: the original text with every committed edit
@@ -59,6 +81,11 @@ pub struct Session {
     nodes: Vec<Node>,
     collapse: CollapseState,
     selected: Option<NodeId>,
+    /// Next never-yet-used Node id (§Node identity): seeded from
+    /// `project`'s Node count at `load`, only ever incremented — by
+    /// `InsertNode`/`DeleteNode`'s structural-replace mechanism — never
+    /// reused, even across a Node's own deletion.
+    next_id: u32,
 }
 
 impl Session {
@@ -74,12 +101,13 @@ impl Session {
             });
         }
         let root = xml::syntax_node(result.green);
-        let nodes = project::project(&root);
+        let (nodes, next_id) = project::project(&root);
         Ok(Self {
             text: text.to_string(),
             nodes,
             collapse: CollapseState::default(),
             selected: None,
+            next_id,
         })
     }
 
@@ -105,6 +133,8 @@ impl Session {
             }
             Intent::EditComment(id, new_content) => self.edit_comment(id, new_content),
             Intent::EditDeclaration(id, new_content) => self.edit_declaration(id, new_content),
+            Intent::InsertNode(id, position, text) => self.insert_node(id, position, text),
+            Intent::DeleteNode(id) => self.delete_node(id),
         }
     }
 
@@ -365,6 +395,114 @@ impl Session {
                 ),
             })
         })?;
+        self.text = new_text;
+        self.nodes = new_nodes;
+        Ok(())
+    }
+
+    /// `InsertNode`: splices `text` (parsed as markup) in at the target's
+    /// own whole span (`Before`/`After`) or just inside its close tag
+    /// (`Inside`, always as the last child — see the M4 plan, "Not in M4").
+    /// Runs through the structural-replace mechanism (§Node identity):
+    /// every other Node keeps its id, the inserted subtree gets fresh ones.
+    /// Refused when the target doesn't exist, `Inside` targets a
+    /// non-Element or a self-closing one, or the spliced text doesn't
+    /// reparse into a clean insert at that one point (including two Text
+    /// nodes merging across the edit point — see the M4 plan, "Open
+    /// questions").
+    fn insert_node(
+        &mut self,
+        target: NodeId,
+        position: InsertPosition,
+        text: String,
+    ) -> Result<(), Refusal> {
+        let node = find(&self.nodes, target).ok_or_else(|| refusal("no such Node"))?;
+        let path = edit::locate(&self.nodes, target).expect("target just found by find");
+
+        let (offset, parent_path, old_range): (usize, Vec<usize>, Range<usize>) = match position {
+            InsertPosition::Before => {
+                let mut parent_path = path;
+                let index = parent_path.pop().expect("path to a Node is never empty");
+                (node.span.start, parent_path, index..index)
+            }
+            InsertPosition::After => {
+                let mut parent_path = path;
+                let index = parent_path.pop().expect("path to a Node is never empty");
+                (node.span.end, parent_path, (index + 1)..(index + 1))
+            }
+            InsertPosition::Inside => {
+                let close_name_span = match &node.kind {
+                    NodeKind::Element {
+                        close_tag_name_span: Some(span),
+                        ..
+                    } => span.clone(),
+                    NodeKind::Element {
+                        close_tag_name_span: None,
+                        ..
+                    } => {
+                        return Err(refusal(
+                            "InsertNode Inside requires an Element with a close tag, not self-closing",
+                        ));
+                    }
+                    _ => return Err(refusal("InsertNode Inside targets an Element")),
+                };
+                // The close tag's Name is always immediately preceded by
+                // `</` (XML's ETag grammar allows no whitespace there), so
+                // its start is exactly two bytes before the Name span.
+                let close_tag_start = close_name_span.start - 2;
+                let len = node.children.len();
+                (close_tag_start, path, len..len)
+            }
+        };
+
+        let old_nodes = self.nodes.clone();
+        let (new_text, new_nodes) = edit::apply_structural(
+            &self.text,
+            offset..offset,
+            text,
+            &old_nodes,
+            &parent_path,
+            old_range,
+            &mut self.next_id,
+        )?;
+        self.text = new_text;
+        self.nodes = new_nodes;
+        Ok(())
+    }
+
+    /// `DeleteNode`: removes exactly the target's whole span — not yet its
+    /// Extent (see the M4 plan, "Not in M4"). Refused when the target
+    /// doesn't exist, or is a document's only root Element (an XML document
+    /// always needs exactly one).
+    fn delete_node(&mut self, target: NodeId) -> Result<(), Refusal> {
+        let node = find(&self.nodes, target).ok_or_else(|| refusal("no such Node"))?;
+        let span = node.span.clone();
+        let is_element = matches!(node.kind, NodeKind::Element { .. });
+
+        let mut parent_path = edit::locate(&self.nodes, target).expect("target just found by find");
+        let index = parent_path.pop().expect("path to a Node is never empty");
+
+        if parent_path.is_empty() && is_element {
+            let root_elements = self
+                .nodes
+                .iter()
+                .filter(|n| matches!(n.kind, NodeKind::Element { .. }))
+                .count();
+            if root_elements <= 1 {
+                return Err(refusal("cannot delete the document's only root Element"));
+            }
+        }
+
+        let old_nodes = self.nodes.clone();
+        let (new_text, new_nodes) = edit::apply_structural(
+            &self.text,
+            span,
+            String::new(),
+            &old_nodes,
+            &parent_path,
+            index..index + 1,
+            &mut self.next_id,
+        )?;
         self.text = new_text;
         self.nodes = new_nodes;
         Ok(())

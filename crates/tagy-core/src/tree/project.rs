@@ -8,12 +8,16 @@ use std::ops::Range;
 /// Projects `root` (a `SyntaxKind::DOCUMENT` node) into the ordered list of
 /// top-level Nodes: the XML declaration, DOCTYPE, leading/trailing comments
 /// and processing instructions, and the root Element — there is no
-/// synthetic wrapper Node for the document itself.
-pub fn project(root: &SyntaxNode) -> Vec<Node> {
+/// synthetic wrapper Node for the document itself. Also returns the next
+/// never-yet-used id (the total Node count), so `Session::load` can seed
+/// its own id allocator (§Node identity) without walking the tree again.
+pub fn project(root: &SyntaxNode) -> (Vec<Node>, u32) {
     let mut next_id = 0u32;
-    root.children()
+    let nodes = root
+        .children()
         .filter_map(|child| top_level(&mut next_id, &child))
-        .collect()
+        .collect();
+    (nodes, next_id)
 }
 
 fn next(next_id: &mut u32) -> NodeId {
@@ -42,6 +46,7 @@ fn top_level(next_id: &mut u32, node: &SyntaxNode) -> Option<Node> {
 
 fn element(next_id: &mut u32, node: &SyntaxNode) -> Node {
     let id = next(next_id);
+    let whole = span(node.text_range());
     let tag_node = node
         .children()
         .find(|c| matches!(c.kind(), START_TAG | EMPTY_TAG));
@@ -89,11 +94,13 @@ fn element(next_id: &mut u32, node: &SyntaxNode) -> Node {
             open_tag_span,
         },
         children,
+        span: whole,
     }
 }
 
 fn comment(next_id: &mut u32, node: &SyntaxNode) -> Node {
     let id = next(next_id);
+    let whole = span(node.text_range());
     let (content, content_span) = token_text_and_span(node, COMMENT_TEXT);
     Node {
         id,
@@ -102,6 +109,7 @@ fn comment(next_id: &mut u32, node: &SyntaxNode) -> Node {
             span: content_span,
         }),
         children: Vec::new(),
+        span: whole,
     }
 }
 
@@ -136,11 +144,13 @@ fn declaration(next_id: &mut u32, node: &SyntaxNode) -> Node {
             span: body_start..body_end,
         }),
         children: Vec::new(),
+        span: whole,
     }
 }
 
 fn cdata(next_id: &mut u32, node: &SyntaxNode) -> Node {
     let id = next(next_id);
+    let whole = span(node.text_range());
     let (content, content_span) = token_text_and_span(node, CDATA_TEXT);
     Node {
         id,
@@ -150,6 +160,7 @@ fn cdata(next_id: &mut u32, node: &SyntaxNode) -> Node {
             span: content_span,
         }),
         children: Vec::new(),
+        span: whole,
     }
 }
 
@@ -160,9 +171,10 @@ fn text(next_id: &mut u32, content: String, content_span: Range<usize>) -> Node 
         kind: NodeKind::Leaf(LeafKind::Text {
             content,
             cdata: false,
-            span: content_span,
+            span: content_span.clone(),
         }),
         children: Vec::new(),
+        span: content_span,
     }
 }
 
@@ -229,7 +241,7 @@ mod tests {
             "unexpected parse error: {:?}",
             result.error.map(|e| e.message)
         );
-        project(&xml::syntax_node(result.green))
+        project(&xml::syntax_node(result.green)).0
     }
 
     fn ids(nodes: &[Node]) -> Vec<NodeId> {
@@ -344,5 +356,59 @@ mod tests {
             }
             _ => unreachable!(),
         }
+    }
+
+    /// M4 Task 1 acceptance: a Node's whole `span` slices the source to
+    /// exactly that Node's own serialized form, delimiters included —
+    /// distinct from a Leaf's content-only span above.
+    #[test]
+    fn whole_span_includes_delimiters() {
+        let src = include_str!("../../tests/fixtures/basic.xml");
+        let nodes = project_str(src);
+        let comment = nodes
+            .iter()
+            .find(|n| matches!(&n.kind, NodeKind::Leaf(LeafKind::Comment { .. })))
+            .expect("a top-level Comment");
+        assert_eq!(&src[comment.span.clone()], "<!-- a basic document -->");
+
+        let declaration = nodes
+            .iter()
+            .find(|n| matches!(&n.kind, NodeKind::Leaf(LeafKind::Declaration { .. })))
+            .expect("the XML declaration");
+        assert_eq!(
+            &src[declaration.span.clone()],
+            "<?xml version=\"1.0\" encoding=\"UTF-8\"?>"
+        );
+
+        let catalog = nodes
+            .iter()
+            .find(|n| matches!(&n.kind, NodeKind::Element { tag, .. } if tag == "catalog"))
+            .expect("catalog element");
+        let book = catalog
+            .children
+            .iter()
+            .find(|n| matches!(&n.kind, NodeKind::Element { tag, .. } if tag == "book"))
+            .expect("book element");
+        assert!(src[book.span.clone()].starts_with("<book"));
+        assert!(src[book.span.clone()].ends_with("</book>"));
+
+        let cdata_src = include_str!("../../tests/fixtures/cdata.xml");
+        let cdata_nodes = project_str(cdata_src);
+        let root = cdata_nodes
+            .iter()
+            .find(|n| matches!(&n.kind, NodeKind::Element { tag, .. } if tag == "root"))
+            .expect("root element");
+        let script = root
+            .children
+            .iter()
+            .find(|n| matches!(&n.kind, NodeKind::Element { tag, .. } if tag == "script"))
+            .expect("script element");
+        let cdata_child = script
+            .children
+            .iter()
+            .find(|n| matches!(&n.kind, NodeKind::Leaf(LeafKind::Text { cdata: true, .. })))
+            .expect("a CDATA text child");
+        assert!(cdata_src[cdata_child.span.clone()].starts_with("<![CDATA["));
+        assert!(cdata_src[cdata_child.span.clone()].ends_with("]]>"));
     }
 }

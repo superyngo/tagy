@@ -84,4 +84,12 @@ pub struct Node {
     pub id: NodeId,
     pub kind: NodeKind,
     pub children: Vec<Node>,
+    /// The whole Node's own span, delimiters included (an Element's open
+    /// tag through its close tag; a Comment's `<!--`/`-->`; a Declaration's
+    /// `<?`/`?>` or `<!DOCTYPE`/`>`; a CDATA Text node's `<![CDATA[`/`]]>`
+    /// shell; a plain Text node's own content, which has no delimiter).
+    /// Distinct from each Leaf's own content-only `span` above, which never
+    /// includes a delimiter — `InsertNode`/`DeleteNode` splice at this span
+    /// instead (§Edit pipeline, §Node identity).
+    pub span: Range<usize>,
 }
