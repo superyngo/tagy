@@ -105,16 +105,35 @@ fn comment(next_id: &mut u32, node: &SyntaxNode) -> Node {
     }
 }
 
+/// Computes a Declaration's body span: everything between its opening
+/// delimiter token and its closing delimiter token, both emitted as direct
+/// tokens of `node` by the parser (§syntax module). A document that reached
+/// `project` parsed successfully, so both delimiters are always present.
 fn declaration(next_id: &mut u32, node: &SyntaxNode) -> Node {
     let id = next(next_id);
     let content = node.text().to_string();
-    let content_span = span(node.text_range());
+    let (open, close) = if node.kind() == DOCTYPE_DECL {
+        (L_ANGLE_BANG_DOCTYPE, R_ANGLE)
+    } else {
+        (L_ANGLE_QUESTION, QUESTION_R_ANGLE)
+    };
+    let whole = span(node.text_range());
+    let body_start = node
+        .children_with_tokens()
+        .find_map(|c| c.into_token().filter(|t| t.kind() == open))
+        .map(|t| span(t.text_range()).end)
+        .unwrap_or(whole.start);
+    let body_end = node
+        .children_with_tokens()
+        .find_map(|c| c.into_token().filter(|t| t.kind() == close))
+        .map(|t| span(t.text_range()).start)
+        .unwrap_or(whole.end);
     Node {
         id,
         kind: NodeKind::Leaf(LeafKind::Declaration {
             kind: DeclarationKind::Generic,
             content,
-            span: content_span,
+            span: body_start..body_end,
         }),
         children: Vec::new(),
     }

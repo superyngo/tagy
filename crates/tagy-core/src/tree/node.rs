@@ -55,18 +55,17 @@ pub enum LeafKind {
         span: Range<usize>,
     },
     /// The text inside `<!-- -->`. `span` is the content only, inside the
-    /// `<!--`/`-->` delimiters. No edit Intent targets a Comment in M2 (see
-    /// the M2 plan's "Not in M2") — the span is captured for consistency and
-    /// future use.
-    #[allow(dead_code, reason = "no M2 Intent edits a Comment yet")]
+    /// `<!--`/`-->` delimiters (`EditComment`).
     Comment { content: String, span: Range<usize> },
-    /// A kind label plus raw text (§Document tree). `span` is the whole
-    /// Node, same range `content` was read from — a Declaration has no
-    /// single inner content span yet (its own edit Intent is later work).
+    /// A kind label plus raw text (§Document tree). `content` is the whole
+    /// Node's raw text, delimiters included — used for display only.
+    /// `span` is the body only, excluding the opening/closing delimiter
+    /// (`<?`/`?>` for an XML declaration or PI, `<!DOCTYPE`/`>` for a
+    /// DOCTYPE) — `EditDeclaration` replaces only this span, so the
+    /// delimiters always survive by construction.
     Declaration {
         kind: DeclarationKind,
         content: String,
-        #[allow(dead_code, reason = "no M2 Intent edits a Declaration yet")]
         span: Range<usize>,
     },
 }

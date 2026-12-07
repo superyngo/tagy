@@ -3,6 +3,7 @@
 ## [Unreleased]
 
 ### 2026-12-07
+- feat: tagy-core M3 — `EditComment` (Comment text, refusing `--`), `EditDeclaration` (Declaration body only, delimiters kept intact by construction), `RenameAttribute` (Attribute rename, refusing a name collision); all three content-only, reusing M2's Edit pipeline unchanged; close O8
 - docs: open O8 in BACKLOG, draft the tagy-core M3 plan (EditComment/EditDeclaration/RenameAttribute, completing the content-only editing surface) — awaiting approval before code starts
 - feat: tagy-core M2 — the Edit pipeline (`edit.rs`: whole-document reparse + shape check, `Refusal`), plus `EditText`, `RenameTag`, `SetAttribute`/`RemoveAttribute` Intents, each content-only, never changing Node count/order; `dispatch` returns `Result<(), Refusal>`; `serialize()` returns the live text; close O7
 - docs: open O7 in BACKLOG, draft the tagy-core M2 plan (Edit pipeline, EditText/RenameTag/SetAttribute/RemoveAttribute Intents) — awaiting approval before code starts

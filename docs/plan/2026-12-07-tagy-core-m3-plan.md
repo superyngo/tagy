@@ -1,6 +1,6 @@
 # tagy-core M3: Comment/Declaration content edits, RenameAttribute (XML)
 
-Status: Draft — awaiting owner approval
+Status: Done
 
 **Goal:** finish the content-only editing surface **tagy-core** started in M2, still without
 touching **Node** count or order: `EditComment` (a **Comment**'s text), `EditDeclaration` (a
@@ -72,14 +72,14 @@ crates/tagy-core/tests/
 
 **Files:** `crates/tagy-core/src/{tree/node.rs,session.rs}`
 
-- [ ] Drop the `#[allow(dead_code, ...)]` on `LeafKind::Comment`'s `span` — M2 captured it but no
+- [x] Drop the `#[allow(dead_code, ...)]` on `LeafKind::Comment`'s `span` — M2 captured it but no
       Intent read it yet; this one does.
-- [ ] `Intent::EditComment(NodeId, String)`: targets a **Comment**, replaces its text span with
+- [x] `Intent::EditComment(NodeId, String)`: targets a **Comment**, replaces its text span with
       the given text. New text containing `--` is refused outright, before attempting a reparse
       (§Comments and Remark: a double-hyphen is never valid inside an XML comment, and letting it
       through could terminate the comment early mid-splice — the same "always wrong, checked
       before reparse" shape M2's CDATA `]]>` check used, not a new kind of mechanism).
-- [ ] Targeting a non-Comment **Node** is a `Refusal`, not a panic.
+- [x] Targeting a non-Comment **Node** is a `Refusal`, not a panic.
 
 **Acceptance:** a Session-level test edits a Comment's text and confirms `serialize()` changed
 only that span; new text containing `--` is refused, `serialize()` unchanged; targeting an Element
@@ -89,21 +89,21 @@ is refused.
 
 **Files:** `crates/tagy-core/src/tree/{node.rs,project.rs}`, `crates/tagy-core/src/session.rs`
 
-- [ ] In `project.rs`'s `declaration()`, compute the body span by locating the node's own opening
+- [x] In `project.rs`'s `declaration()`, compute the body span by locating the node's own opening
       delimiter token (`<?` for `XML_DECL`/`PI`, `<!DOCTYPE` for `DOCTYPE_DECL`) and closing
       delimiter token (`?>` or `>`) among its `children_with_tokens()`, the same way
       `open_tag_span` was derived in M2. Redefine `LeafKind::Declaration`'s `span` field to mean
       this body span (was the whole Node's span in M1/M2 — nothing outside this crate reads it
       yet, so redefining in place is safe; see the M2 plan's own note that `Node` is internal
       only).
-- [ ] `Intent::EditDeclaration(NodeId, String)`: targets a **Declaration**, replaces its body span
+- [x] `Intent::EditDeclaration(NodeId, String)`: targets a **Declaration**, replaces its body span
       with the given text. The opening/closing delimiters are never part of the replaced span, so
       they always survive by construction (§Declarations: "must keep its delimiters intact") —
       no separate check duplicated outside that construction. Anything the new body breaks (e.g.
       an unescaped `?>` inside a PI body, ending it early) is caught the same way M2's
       `RenameTag`/`SetAttribute` catch an invalid name: the reparse fails or reparses into a
       different shape, so `edit::apply` refuses it.
-- [ ] Targeting a non-Declaration **Node** is a `Refusal`, not a panic.
+- [x] Targeting a non-Declaration **Node** is a `Refusal`, not a panic.
 
 **Acceptance:** a Session-level test edits an XML declaration's body (e.g. the `version`/
 `encoding` pseudo-attributes between `<?xml` and `?>`), a PI's body, and a doctype's body, each
@@ -114,12 +114,12 @@ body edit that breaks the declaration's syntax is refused, `serialize()` unchang
 
 **Files:** `crates/tagy-core/src/session.rs`
 
-- [ ] `Intent::RenameAttribute(NodeId, String, String)` (old name, new name): targets an
+- [x] `Intent::RenameAttribute(NodeId, String, String)` (old name, new name): targets an
       **Element**, keeps the Attribute's existing value, changes only its name. Reuses
       `element_open_tag_parts`/`rewrite_open_tag` exactly as `SetAttribute`/`RemoveAttribute`
       already do — rewrites the Element's whole open tag, same coarse approach M2 accepted (see
       "Not in M3").
-- [ ] Refused when the Node isn't an Element, the old name is not present, the new name is
+- [x] Refused when the Node isn't an Element, the old name is not present, the new name is
       already present on the Element (name collision — see "Open questions"), or the new name is
       not a valid XML Name (caught by reparse, no separate validator — same precedent as
       `RenameTag`/`SetAttribute`).
@@ -132,7 +132,7 @@ the Element is refused; renaming an absent name is refused; an invalid new name 
 
 **Files:** `crates/tagy-core/tests/intents.rs`
 
-- [ ] Add Tasks 1-3's acceptance tests to the existing file, same shape as M2's own Intent tests
+- [x] Add Tasks 1-3's acceptance tests to the existing file, same shape as M2's own Intent tests
       (success + refusal pairs, the existing `changed_span` byte-diff helper reused as-is).
 
 **Acceptance:** `cargo test -p tagy-core` green, including every M1/M2 test unchanged; `cargo
@@ -143,11 +143,11 @@ check -p tagy-core --target wasm32-unknown-unknown` and `tests/no_fs_gate.rs` st
 **Files:** `CHANGELOG.md`, `docs/plan/BACKLOG.md` (O8 → Done), `docs/reference/ARCHITECTURE.md`,
 `docs/plan/README.md`
 
-- [ ] `docs/reference/ARCHITECTURE.md`: add the three new Intents to the current-state module
+- [x] `docs/reference/ARCHITECTURE.md`: add the three new Intents to the current-state module
       description; note Declaration's `span` now means its body.
-- [ ] Close O8 in BACKLOG; move this plan from "In progress" to "Landed" in
+- [x] Close O8 in BACKLOG; move this plan from "In progress" to "Landed" in
       `docs/plan/README.md`.
-- [ ] CHANGELOG entry.
+- [x] CHANGELOG entry.
 
 **Acceptance:** same doc-closing mechanics as M1/M2's own last task.
 

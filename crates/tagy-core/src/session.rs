@@ -3,11 +3,12 @@
 //!
 //! M1 supports exactly one Source format (XML, strict parse only) and two
 //! read-only Intents. M2 adds the Edit pipeline and three mutating Intents
-//! that never change Node count or order (§Edit pipeline) — see
-//! `docs/plan/2026-12-07-tagy-core-m2-plan.md`. A file that does not parse,
-//! or whose extension isn't recognized, is still a hard load error — Repair
-//! and real Dialect detection are later work (see
-//! `docs/plan/2026-12-07-tagy-core-m1-plan.md`, "Not in M1").
+//! that never change Node count or order (§Edit pipeline). M3 adds three
+//! more of the same shape — `EditComment`, `EditDeclaration`,
+//! `RenameAttribute` — see `docs/plan/2026-12-07-tagy-core-m3-plan.md`. A
+//! file that does not parse, or whose extension isn't recognized, is still
+//! a hard load error — Repair and real Dialect detection are later work
+//! (see `docs/plan/2026-12-07-tagy-core-m1-plan.md`, "Not in M1").
 
 use crate::edit::{self, Refusal};
 use crate::snapshot::Snapshot;
@@ -26,13 +27,15 @@ pub enum LoadError {
     NotWellFormed { pos: usize, message: String },
 }
 
-/// M1's read-only Intents (select, toggle collapse) plus M2's first mutating
+/// M1's read-only Intents (select, toggle collapse) plus M2/M3's mutating
 /// Intents (§The Session seam), each a content-only edit that never adds,
 /// removes, or reorders a Node (§Edit pipeline): `EditText` targets a Text
 /// node's content (CDATA included); `RenameTag` an Element's tag;
-/// `SetAttribute`/`RemoveAttribute` an Element's Attributes. Insert/delete
-/// Node, Wrap/Unwrap, Remark, move/copy/paste, search/filter, undo/redo are
-/// later work (see the M2 plan, "Not in M2").
+/// `SetAttribute`/`RemoveAttribute`/`RenameAttribute` an Element's
+/// Attributes; `EditComment` a Comment's text; `EditDeclaration` a
+/// Declaration's body. Insert/delete Node, Wrap/Unwrap, Remark, move/copy/
+/// paste, search/filter, undo/redo are later work (see the M3 plan, "Not in
+/// M3").
 #[derive(Debug, Clone)]
 pub enum Intent {
     SelectNode(NodeId),
@@ -41,9 +44,12 @@ pub enum Intent {
     RenameTag(NodeId, String),
     SetAttribute(NodeId, String, String),
     RemoveAttribute(NodeId, String),
+    RenameAttribute(NodeId, String, String),
+    EditComment(NodeId, String),
+    EditDeclaration(NodeId, String),
 }
 
-/// One open document (§Session). M1: XML, read-only. M2: the three
+/// One open document (§Session). M1: XML, read-only. M2/M3: the six
 /// content-only mutating Intents above.
 #[derive(Debug)]
 pub struct Session {
@@ -94,6 +100,11 @@ impl Session {
             Intent::RenameTag(id, new_tag) => self.rename_tag(id, new_tag),
             Intent::SetAttribute(id, name, value) => self.set_attribute(id, name, value),
             Intent::RemoveAttribute(id, name) => self.remove_attribute(id, name),
+            Intent::RenameAttribute(id, old_name, new_name) => {
+                self.rename_attribute(id, old_name, new_name)
+            }
+            Intent::EditComment(id, new_content) => self.edit_comment(id, new_content),
+            Intent::EditDeclaration(id, new_content) => self.edit_declaration(id, new_content),
         }
     }
 
@@ -202,7 +213,7 @@ impl Session {
 
     /// `RemoveAttribute`: drops the Attribute if present (a no-op, not a
     /// Refusal, if it is already absent). Same whole-open-tag rewrite as
-    /// `SetAttribute`.
+    /// `SetAttribute`/`RenameAttribute`.
     fn remove_attribute(&mut self, id: NodeId, name: String) -> Result<(), Refusal> {
         let (tag, mut attributes, open_span, self_closing) =
             element_open_tag_parts(&self.nodes, id, "RemoveAttribute")?;
@@ -217,9 +228,9 @@ impl Session {
         )
     }
 
-    /// Shared by `set_attribute`/`remove_attribute`: splices the fully
-    /// re-serialized open tag in and confirms the target Element kept its
-    /// tag and ended up with exactly `attributes`.
+    /// Shared by `set_attribute`/`remove_attribute`/`rename_attribute`:
+    /// splices the fully re-serialized open tag in and confirms the target
+    /// Element kept its tag and ended up with exactly `attributes`.
     fn rewrite_open_tag(
         &mut self,
         id: NodeId,
@@ -249,6 +260,111 @@ impl Session {
                     )),
                 })
             })?;
+        self.text = new_text;
+        self.nodes = new_nodes;
+        Ok(())
+    }
+
+    /// `RenameAttribute`: keeps the Attribute's value, changes only its
+    /// name. Refused when the Node isn't an Element, the old name is
+    /// absent, or the new name is already present on the Element (a
+    /// collision would silently drop the colliding value — refused instead,
+    /// see the M3 plan's "Open questions"). Renaming a name to itself is a
+    /// no-op, not a collision. Same whole-open-tag rewrite as
+    /// `SetAttribute`/`RemoveAttribute`.
+    fn rename_attribute(
+        &mut self,
+        id: NodeId,
+        old_name: String,
+        new_name: String,
+    ) -> Result<(), Refusal> {
+        let (tag, mut attributes, open_span, self_closing) =
+            element_open_tag_parts(&self.nodes, id, "RenameAttribute")?;
+        if !attributes.iter().any(|(n, _)| *n == old_name) {
+            return Err(refusal(format!("no such Attribute '{old_name}'")));
+        }
+        if old_name != new_name && attributes.iter().any(|(n, _)| *n == new_name) {
+            return Err(refusal(format!(
+                "Attribute '{new_name}' already exists on this Element"
+            )));
+        }
+        for (n, _) in attributes.iter_mut() {
+            if *n == old_name {
+                *n = new_name.clone();
+            }
+        }
+        self.rewrite_open_tag(
+            id,
+            &tag,
+            attributes,
+            self_closing,
+            open_span,
+            "RenameAttribute",
+        )
+    }
+
+    /// `EditComment`: replaces a Comment's text span. Refused when the Node
+    /// isn't a Comment, or when the new text would contain `--` (§Comments
+    /// and Remark — checked up front, since that's always wrong inside an
+    /// XML comment, the same shape `edit_text` uses for CDATA's `]]>`).
+    fn edit_comment(&mut self, id: NodeId, new_content: String) -> Result<(), Refusal> {
+        let span = match find(&self.nodes, id) {
+            Some(Node {
+                kind: NodeKind::Leaf(LeafKind::Comment { span, .. }),
+                ..
+            }) => span.clone(),
+            Some(_) => return Err(refusal("EditComment targets a Comment")),
+            None => return Err(refusal("no such Node")),
+        };
+        if new_content.contains("--") {
+            return Err(refusal("a Comment's content cannot contain '--'"));
+        }
+        let old_nodes = self.nodes.clone();
+        let (new_text, new_nodes) = edit::apply(&self.text, vec![(span, new_content)], |nodes| {
+            edit::assert_same_shape_except(&old_nodes, nodes, id, &|old_kind, new_kind| match (
+                old_kind, new_kind,
+            ) {
+                (
+                    NodeKind::Leaf(LeafKind::Comment { .. }),
+                    NodeKind::Leaf(LeafKind::Comment { .. }),
+                ) => Ok(()),
+                _ => Err("EditComment must keep the Node a Comment".to_string()),
+            })
+        })?;
+        self.text = new_text;
+        self.nodes = new_nodes;
+        Ok(())
+    }
+
+    /// `EditDeclaration`: replaces a Declaration's body span, the
+    /// opening/closing delimiter never touched (§Declarations — kept intact
+    /// by construction, not a separate check). Refused when the Node isn't
+    /// a Declaration, or the new body doesn't reparse into the same shape —
+    /// no separate validity check duplicated outside that one mechanism
+    /// (same precedent as `rename_tag`/`set_attribute`).
+    fn edit_declaration(&mut self, id: NodeId, new_content: String) -> Result<(), Refusal> {
+        let span = match find(&self.nodes, id) {
+            Some(Node {
+                kind: NodeKind::Leaf(LeafKind::Declaration { span, .. }),
+                ..
+            }) => span.clone(),
+            Some(_) => return Err(refusal("EditDeclaration targets a Declaration")),
+            None => return Err(refusal("no such Node")),
+        };
+        let old_nodes = self.nodes.clone();
+        let (new_text, new_nodes) = edit::apply(&self.text, vec![(span, new_content)], |nodes| {
+            edit::assert_same_shape_except(&old_nodes, nodes, id, &|old_kind, new_kind| match (
+                old_kind, new_kind,
+            ) {
+                (
+                    NodeKind::Leaf(LeafKind::Declaration { kind: ok, .. }),
+                    NodeKind::Leaf(LeafKind::Declaration { kind: nk, .. }),
+                ) if ok == nk => Ok(()),
+                _ => Err(
+                    "EditDeclaration must keep the Node a Declaration of the same kind".to_string(),
+                ),
+            })
+        })?;
         self.text = new_text;
         self.nodes = new_nodes;
         Ok(())

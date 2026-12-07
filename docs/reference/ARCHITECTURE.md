@@ -19,9 +19,10 @@ a host.
   hand-written strict-mode XML lexer/parser, ported from `spike/parse/src/xml.rs`'s strict
   profile — well-formedness only, no DTD validation, no lenient/Repair healing yet.
 - `src/tree/`: the Document tree. `node.rs` defines `Node`/`NodeId`/`NodeKind` (W8, §Document
-  tree), plus a source span per editable span (a Leaf's content span, an Element's open/close
-  tag-name spans and whole open-tag span). `project.rs` walks a parsed rowan tree into the ordered
-  top-level Nodes, assigning `NodeId`s depth-first in source order and capturing those spans.
+  tree), plus a source span per editable span (a Leaf's content span — a Declaration's is its body
+  only, delimiters excluded — an Element's open/close tag-name spans and whole open-tag span).
+  `project.rs` walks a parsed rowan tree into the ordered top-level Nodes, assigning `NodeId`s
+  depth-first in source order and capturing those spans.
   `view.rs` flattens that tree into View rows, applying the default collapse rule (W5, W9) and a
   session-only collapse-state override.
 - `src/edit.rs`: the Edit pipeline mechanism (§Edit pipeline). Splices one or more byte-range text
@@ -33,9 +34,10 @@ a host.
 - `src/session.rs` / `src/snapshot.rs`: the Session seam — the only public surface (`Session::
   load`, `dispatch`, `snapshot`, `serialize`) and the Snapshot/View row shapes hosts read. Current
   scope: one Source format (XML, strict parse). Intents: `SelectNode`/`ToggleCollapse` (read-only,
-  M1) and `EditText`/`RenameTag`/`SetAttribute`/`RemoveAttribute` (M2) — all three mutating Intents
-  only ever change a Node's content, never the tree's shape; `dispatch` returns
-  `Result<(), Refusal>`; `serialize` returns the live text reflecting every committed edit.
+  M1); `EditText`/`RenameTag`/`SetAttribute`/`RemoveAttribute` (M2); `RenameAttribute`/
+  `EditComment`/`EditDeclaration` (M3) — every mutating Intent only ever changes a Node's content,
+  never the tree's shape; `dispatch` returns `Result<(), Refusal>`; `serialize` returns the live
+  text reflecting every committed edit.
 - `examples/smoke.rs`: a manual smoke-test binary, not a host — loads a file from argv and prints
   its rows plus a round-trip check.
 
@@ -44,9 +46,9 @@ a host.
 - `tests/roundtrip.rs`: Session-seam integration tests (load, dispatch, snapshot, serialize) —
   the pattern every later test should follow (per the O1 spec's Testing Decisions: "a good test
   drives the Session only").
-- `tests/intents.rs`: Session-seam integration tests for M2's four mutating Intents — one success
-  and one refusal path per Intent, plus a hand-rolled "changed only the targeted span" byte-diff
-  check per success case.
+- `tests/intents.rs`: Session-seam integration tests for M2/M3's seven mutating Intents — one
+  success and one refusal path per Intent, plus a hand-rolled "changed only the targeted span"
+  byte-diff check per success case.
 - `tests/no_fs_gate.rs`: fails if `tagy-core`'s runtime code uses `std::fs`, `std::process`, or
   `std::env`.
 - Unit tests under `src/syntax/xml.rs`, `src/tree/project.rs`, and `src/tree/view.rs` cover parser

@@ -268,3 +268,222 @@ fn set_attribute_refuses_an_invalid_attribute_name() {
     assert!(!err.message.is_empty());
     assert_eq!(session.serialize(), text);
 }
+
+// --- EditComment ------------------------------------------------------------
+
+#[test]
+fn edit_comment_changes_only_the_targeted_span() {
+    let text = fixture("basic.xml");
+    let mut session = Session::load(&text, "basic.xml").unwrap();
+
+    let comment_row = session
+        .snapshot(0..usize::MAX)
+        .rows
+        .iter()
+        .find(|r| matches!(r.kind, ViewRowKind::Comment))
+        .expect("comment row")
+        .id;
+    session
+        .dispatch(Intent::EditComment(comment_row, " updated ".to_string()))
+        .unwrap();
+    let new_text = session.serialize();
+
+    let comment_start = text.find("<!--").unwrap();
+    let comment_end = text.find("-->").unwrap() + "-->".len();
+    let span = changed_span(&text, &new_text);
+    assert!(span.start >= comment_start && span.end <= comment_end);
+    assert!(new_text.contains("<!-- updated -->"));
+}
+
+#[test]
+fn edit_comment_refuses_text_containing_a_double_hyphen() {
+    let text = fixture("basic.xml");
+    let mut session = Session::load(&text, "basic.xml").unwrap();
+
+    let comment_row = session
+        .snapshot(0..usize::MAX)
+        .rows
+        .iter()
+        .find(|r| matches!(r.kind, ViewRowKind::Comment))
+        .expect("comment row")
+        .id;
+    let err = session
+        .dispatch(Intent::EditComment(comment_row, "bad--text".to_string()))
+        .unwrap_err();
+    assert!(!err.message.is_empty());
+    assert_eq!(session.serialize(), text);
+}
+
+#[test]
+fn edit_comment_refuses_a_non_comment_target() {
+    let text = fixture("basic.xml");
+    let mut session = Session::load(&text, "basic.xml").unwrap();
+
+    let catalog_row = session
+        .snapshot(0..usize::MAX)
+        .rows
+        .iter()
+        .find(|r| r.text == "catalog")
+        .expect("catalog row")
+        .id;
+    let err = session
+        .dispatch(Intent::EditComment(catalog_row, "x".to_string()))
+        .unwrap_err();
+    assert!(!err.message.is_empty());
+    assert_eq!(session.serialize(), text);
+}
+
+// --- EditDeclaration ---------------------------------------------------------
+
+#[test]
+fn edit_declaration_changes_an_xml_declarations_body() {
+    let text = fixture("declarations.xml");
+    let mut session = Session::load(&text, "declarations.xml").unwrap();
+
+    let decl_row = session
+        .snapshot(0..usize::MAX)
+        .rows
+        .iter()
+        .find(|r| r.text == "<?xml version=\"1.0\"?>")
+        .expect("xml declaration row")
+        .id;
+    session
+        .dispatch(Intent::EditDeclaration(
+            decl_row,
+            "xml version=\"1.1\"".to_string(),
+        ))
+        .unwrap();
+
+    assert!(session.serialize().starts_with("<?xml version=\"1.1\"?>"));
+}
+
+#[test]
+fn edit_declaration_changes_a_processing_instructions_body() {
+    let text = fixture("declarations.xml");
+    let mut session = Session::load(&text, "declarations.xml").unwrap();
+
+    let pi_row = session
+        .snapshot(0..usize::MAX)
+        .rows
+        .iter()
+        .find(|r| r.text == "<?custom-pi some data ?>")
+        .expect("custom-pi row")
+        .id;
+    session
+        .dispatch(Intent::EditDeclaration(
+            pi_row,
+            "custom-pi new data".to_string(),
+        ))
+        .unwrap();
+
+    assert!(session.serialize().contains("<?custom-pi new data?>"));
+}
+
+#[test]
+fn edit_declaration_changes_a_doctypes_body() {
+    let text = fixture("declarations.xml");
+    let mut session = Session::load(&text, "declarations.xml").unwrap();
+
+    let doctype_row = session
+        .snapshot(0..usize::MAX)
+        .rows
+        .iter()
+        .find(|r| r.text.starts_with("<!DOCTYPE"))
+        .expect("doctype row")
+        .id;
+    session
+        .dispatch(Intent::EditDeclaration(doctype_row, " other".to_string()))
+        .unwrap();
+
+    assert!(session.serialize().contains("<!DOCTYPE other>"));
+}
+
+#[test]
+fn edit_declaration_refuses_a_body_that_fails_to_reparse() {
+    let text = fixture("declarations.xml");
+    let mut session = Session::load(&text, "declarations.xml").unwrap();
+
+    let decl_row = session
+        .snapshot(0..usize::MAX)
+        .rows
+        .iter()
+        .find(|r| r.text == "<?xml version=\"1.0\"?>")
+        .expect("xml declaration row")
+        .id;
+    let err = session
+        .dispatch(Intent::EditDeclaration(
+            decl_row,
+            "xml bad=unquoted".to_string(),
+        ))
+        .unwrap_err();
+    assert!(!err.message.is_empty());
+    assert_eq!(session.serialize(), text);
+}
+
+#[test]
+fn edit_declaration_refuses_a_non_declaration_target() {
+    let text = fixture("declarations.xml");
+    let mut session = Session::load(&text, "declarations.xml").unwrap();
+
+    let leaf_row = session
+        .snapshot(0..usize::MAX)
+        .rows
+        .iter()
+        .find(|r| r.text == "leaf")
+        .expect("leaf row")
+        .id;
+    let err = session
+        .dispatch(Intent::EditDeclaration(leaf_row, "x".to_string()))
+        .unwrap_err();
+    assert!(!err.message.is_empty());
+    assert_eq!(session.serialize(), text);
+}
+
+// --- RenameAttribute ----------------------------------------------------------
+
+#[test]
+fn rename_attribute_renames_keeping_the_value() {
+    let (text, mut session, a_row) = load_quoting();
+    session
+        .dispatch(Intent::RenameAttribute(
+            a_row,
+            "single".to_string(),
+            "solo".to_string(),
+        ))
+        .unwrap();
+    let new_text = session.serialize();
+
+    let tag_start = text.find(QUOTING_A_TAG).unwrap();
+    let tag_end = tag_start + QUOTING_A_TAG.len();
+    let span = changed_span(&text, &new_text);
+    assert!(span.start >= tag_start && span.end <= tag_end);
+    assert!(new_text.contains("<a solo=\"value\" double=\"value\"/>"));
+}
+
+#[test]
+fn rename_attribute_refuses_a_missing_old_name() {
+    let (text, mut session, a_row) = load_quoting();
+    let err = session
+        .dispatch(Intent::RenameAttribute(
+            a_row,
+            "missing".to_string(),
+            "solo".to_string(),
+        ))
+        .unwrap_err();
+    assert!(!err.message.is_empty());
+    assert_eq!(session.serialize(), text);
+}
+
+#[test]
+fn rename_attribute_refuses_a_name_already_present() {
+    let (text, mut session, a_row) = load_quoting();
+    let err = session
+        .dispatch(Intent::RenameAttribute(
+            a_row,
+            "single".to_string(),
+            "double".to_string(),
+        ))
+        .unwrap_err();
+    assert!(!err.message.is_empty());
+    assert_eq!(session.serialize(), text);
+}
