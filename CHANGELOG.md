@@ -3,6 +3,7 @@
 ## [Unreleased]
 
 ### 2026-12-07
+- docs: open O10 in BACKLOG, draft the tagy-core M5 plan (Wrap/Unwrap Intents, a `splice` extension that carries a Node's id through a shape change inside the touched range) — awaiting approval before code starts
 - feat: tagy-core M4 — `InsertNode` (before/after/inside, from typed markup text) and `DeleteNode` (Node-only), the first Intents that change Node count; `edit.rs` gains a structural-replace mechanism (`apply_structural`/`locate`/`structural_replace`/`splice`) that carries every untouched Node's id across the edit and assigns fresh ids to new ones, via a new `Node.span`/`Session.next_id`; also tolerates a delete merging two adjacent whitespace Text Nodes into one, a lossless reparse consequence rather than a Refusal; close O9
 - docs: open O9 in BACKLOG, draft the tagy-core M4 plan (InsertNode/DeleteNode Intents, the structural-replace mechanism for Node-count-changing edits) — awaiting approval before code starts
 - feat: tagy-core M3 — `EditComment` (Comment text, refusing `--`), `EditDeclaration` (Declaration body only, delimiters kept intact by construction), `RenameAttribute` (Attribute rename, refusing a name collision); all three content-only, reusing M2's Edit pipeline unchanged; close O8

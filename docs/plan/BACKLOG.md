@@ -9,6 +9,7 @@ last checked against the tree — not when it was opened.
 
 | ID | Opened | Verified | Pri | Finding | Evidence | Effort | Acceptance |
 |---|---|---|---|---|---|---|---|
+| O10 | 2026-12-07 | 2026-12-07 | P2 | **tagy-core** M5: `Wrap`/`Unwrap` Intents (single target Node), plus a `splice` extension that carries a Node's id through a shape change inside the touched range | `docs/plan/2026-12-07-tagy-core-m5-plan.md` | M | `cargo test -p tagy-core` green incl. new Wrap/Unwrap tests; wasm32 + no-fs gates pass |
 
 ## Pending verification
 
