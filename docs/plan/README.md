@@ -9,9 +9,10 @@ The living backlog is [BACKLOG.md](BACKLOG.md) — undated, never frozen while w
 
 | Date | Document | Status |
 |---|---|---|
-| 2026-11-30 | [O4 spike: parsers and XSD validation](2026-11-30-o4-spike.md) | In progress |
+| 2026-12-07 | [tagy-core M1: workspace, Document tree, read-only Session](2026-12-07-tagy-core-m1-plan.md) | Draft |
 
 ## Landed
 
 | Date | Document | Status |
 |---|---|---|
+| 2026-11-30 | [O4 spike: parsers and XSD validation](2026-11-30-o4-spike.md) | Done |

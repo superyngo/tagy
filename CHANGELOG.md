@@ -3,6 +3,7 @@
 ## [Unreleased]
 
 ### 2026-12-07
+- docs: open O6 in BACKLOG, draft the tagy-core M1 plan (workspace scaffold, Document tree, read-only Session) — awaiting approval before code starts; mark O4 spike Landed in docs/plan/README.md
 - docs: close O5 in BACKLOG — Raw pane, Move/copy/paste, Declaration and Trailing comment in the Detail panel, large-file warning
 - docs: O5 component sketches — Detail panel Attribute table/Text panel, Wrap/Remark/Insert affordances
 

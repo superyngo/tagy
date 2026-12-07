@@ -9,6 +9,7 @@ last checked against the tree — not when it was opened.
 
 | ID | Opened | Verified | Pri | Finding | Evidence | Effort | Acceptance |
 |---|---|---|---|---|---|---|---|
+| O6 | 2026-12-07 | 2026-12-07 | P1 | First code in the repo. **tagy-core** M1: workspace scaffold, **Document tree** projection for XML (strict parse only), the **Session** seam (Load, Snapshot windowed to **View rows** + count, Serialize), two read-only **Intents** (select, toggle collapse). Plan drafted 2026-12-07, awaiting owner approval before any task starts | `docs/plan/2026-12-07-tagy-core-m1-plan.md` | M | Every task's acceptance in the plan passes; `cargo check -p tagy-core --target wasm32-unknown-unknown` and the no-file-system gate both pass; W11 promoted to ADR 0001 + `docs/reference/ARCHITECTURE.md` |
 
 ## Pending verification
 
