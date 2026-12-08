@@ -9,6 +9,7 @@ last checked against the tree — not when it was opened.
 
 | ID | Opened | Verified | Pri | Finding | Evidence | Effort | Acceptance |
 |---|---|---|---|---|---|---|---|
+| O12 | 2026-12-08 | 2026-12-08 | P2 | **tagy-core** M7 plan drafted: `Move` (up/down, same-parent swap) Intent — awaiting owner approval before code starts | `docs/plan/2026-12-08-tagy-core-m7-plan.md` | M | Plan approved, then implemented per its tasks; see the plan's own acceptance per task |
 
 ## Pending verification
 
