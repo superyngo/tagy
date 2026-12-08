@@ -233,9 +233,9 @@ fn structural_replace(
 /// (ids carried over); whatever lies between them in `new` — zero Nodes for
 /// a delete, one or more for an insert — gets fresh ids, recursively.
 ///
-/// Two shapes are special-cased ahead of that default, both a Node
-/// surviving under a different parent rather than lining up position-for-
-/// position with its old self:
+/// Three shapes are special-cased ahead of that default, each a Node
+/// surviving in a different position (or under a different parent) rather
+/// than lining up position-for-position with its old self:
 /// - A delete (`old_range` non-empty) whose immediate left and right
 ///   neighbors are both plain Text Nodes merges them into one Text Node on
 ///   reparse — a direct, lossless consequence of the deletion, the same as
@@ -246,6 +246,11 @@ fn structural_replace(
 ///   matching child) or an Unwrap (`old_range` is one Element, replaced by
 ///   its own children) carries the surviving Node(s)' ids across the shape
 ///   change. [`wrap_unwrap_boundary`] detects and carries it (M5).
+/// - A Move (`old_range` is two or more Nodes — the moved Node, its swap
+///   partner, and anything skipped between them) whose two endpoints swap
+///   content while everything between them stays the same, same order —
+///   [`move_shape`] carries every one of their ids onto its new position
+///   (M7).
 fn splice(
     old: &[Node],
     new: &[Node],
@@ -256,6 +261,14 @@ fn splice(
         return Ok(result);
     }
     if let Some(result) = wrap_unwrap_boundary(old, new, &old_range, next_id)? {
+        return Ok(result);
+    }
+    if let Some(result) = move_shape(
+        &old[..old_range.start],
+        &old[old_range.clone()],
+        &old[old_range.end..],
+        new,
+    )? {
         return Ok(result);
     }
 
@@ -280,6 +293,70 @@ fn splice(
         result.push(carry_ids(o, n)?);
     }
     Ok(result)
+}
+
+/// Move shape: `old_middle` (`old_range`'s two or more Nodes) is the moved
+/// Node, its swap partner, and anything skipped between them (§Move, M7) —
+/// matches when `new`'s replacement at that position has the same count,
+/// its first Node matches `old_middle`'s last one by content (`carry_ids`)
+/// and its last Node matches `old_middle`'s first one, with everything
+/// strictly between matching `old_middle`'s own middle, same order —
+/// carrying every one of those ids onto its new position instead of
+/// `splice`'s default "assign everything in `old_range` a fresh id".
+/// Returns `Ok(None)` when `old_middle` has fewer than two Nodes, the
+/// count doesn't line up, or the content doesn't match this shape
+/// (deferring to `splice`'s normal path).
+fn move_shape(
+    old_before: &[Node],
+    old_middle: &[Node],
+    old_after: &[Node],
+    new: &[Node],
+) -> Result<Option<Vec<Node>>, String> {
+    if old_middle.len() < 2 {
+        return Ok(None);
+    }
+    let after_len = old_after.len();
+    if new.len() != old_before.len() + old_middle.len() + after_len {
+        return Ok(None);
+    }
+    let new_before = &new[..old_before.len()];
+    let new_middle = &new[old_before.len()..new.len() - after_len];
+    let new_after = &new[new.len() - after_len..];
+
+    let Ok(first) = carry_ids(
+        old_middle.last().expect("len >= 2 checked above"),
+        &new_middle[0],
+    ) else {
+        return Ok(None);
+    };
+    let Ok(last) = carry_ids(
+        &old_middle[0],
+        new_middle.last().expect("len >= 2 checked above"),
+    ) else {
+        return Ok(None);
+    };
+    let mut middle = Vec::with_capacity(new_middle.len());
+    middle.push(first);
+    for (o, n) in old_middle[1..old_middle.len() - 1]
+        .iter()
+        .zip(new_middle[1..new_middle.len() - 1].iter())
+    {
+        let Ok(carried) = carry_ids(o, n) else {
+            return Ok(None);
+        };
+        middle.push(carried);
+    }
+    middle.push(last);
+
+    let mut result = Vec::with_capacity(new.len());
+    for (o, n) in old_before.iter().zip(new_before.iter()) {
+        result.push(carry_ids(o, n)?);
+    }
+    result.extend(middle);
+    for (o, n) in old_after.iter().zip(new_after.iter()) {
+        result.push(carry_ids(o, n)?);
+    }
+    Ok(Some(result))
 }
 
 /// `old_range`'s one Node (`target`), if `new`'s replacement in its place
@@ -513,6 +590,20 @@ fn plain_text_content(kind: &NodeKind) -> Option<&str> {
             ..
         }) => Some(content.as_str()),
         _ => None,
+    }
+}
+
+/// A Text Node that produces no View row (W7): plain (non-CDATA), content
+/// whitespace-only, and containing a line break. `Move` skips over these
+/// when finding a target's "neighbouring sibling" (§Move, M7) — ahead of
+/// `view.rs`'s own row-hiding, which isn't wired up yet (M1-M7).
+pub(crate) fn is_hidden_whitespace(node: &Node) -> bool {
+    match plain_text_content(&node.kind) {
+        Some(content) => {
+            content.chars().any(|c| c == '\n' || c == '\r')
+                && content.chars().all(char::is_whitespace)
+        }
+        None => false,
     }
 }
 

@@ -3,7 +3,7 @@
 //! are private to the crate anyway. Mirrors `tests/roundtrip.rs`'s shape.
 
 use std::ops::Range;
-use tagy_core::{InsertPosition, Intent, Session, ViewRowKind};
+use tagy_core::{InsertPosition, Intent, MoveDirection, Session, ViewRowKind};
 
 fn fixture(name: &str) -> String {
     let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
@@ -1097,5 +1097,103 @@ fn unremark_refuses_an_id_that_no_longer_exists() {
     session.dispatch(Intent::DeleteNode(price_id)).unwrap();
 
     let err = session.dispatch(Intent::Unremark(price_id)).unwrap_err();
+    assert!(!err.message.is_empty());
+}
+
+// --- Move (M7) --------------------------------------------------------------
+
+#[test]
+fn move_down_swaps_with_the_next_visible_sibling_skipping_whitespace() {
+    let text = fixture("basic.xml");
+    let mut session = Session::load(&text, "basic.xml").unwrap();
+    let title_id = row_id(&session, "title");
+    let price_id = row_id(&session, "price currency=\"USD\"");
+
+    session
+        .dispatch(Intent::Move(title_id, MoveDirection::Down))
+        .unwrap();
+    let new_text = session.serialize();
+
+    let old_middle = "<title>Example</title>\n    <price currency=\"USD\">9.99</price>";
+    let new_middle = "<price currency=\"USD\">9.99</price>\n    <title>Example</title>";
+    assert_eq!(new_text, text.replacen(old_middle, new_middle, 1));
+    assert_eq!(row_id(&session, "title"), title_id);
+    assert_eq!(row_id(&session, "price currency=\"USD\""), price_id);
+}
+
+#[test]
+fn move_up_swaps_with_the_previous_visible_sibling_skipping_whitespace() {
+    let text = fixture("basic.xml");
+    let mut session = Session::load(&text, "basic.xml").unwrap();
+    let title_id = row_id(&session, "title");
+    let price_id = row_id(&session, "price currency=\"USD\"");
+
+    session
+        .dispatch(Intent::Move(price_id, MoveDirection::Up))
+        .unwrap();
+    let new_text = session.serialize();
+
+    let old_middle = "<title>Example</title>\n    <price currency=\"USD\">9.99</price>";
+    let new_middle = "<price currency=\"USD\">9.99</price>\n    <title>Example</title>";
+    assert_eq!(new_text, text.replacen(old_middle, new_middle, 1));
+    assert_eq!(row_id(&session, "title"), title_id);
+    assert_eq!(row_id(&session, "price currency=\"USD\""), price_id);
+}
+
+#[test]
+fn move_swaps_directly_adjacent_nodes_with_nothing_between_them() {
+    let text = "<root><a/><b/></root>".to_string();
+    let mut session = Session::load(&text, "x.xml").unwrap();
+    let root_id = row_id(&session, "root");
+    let a_id = row_id(&session, "a");
+    let b_id = row_id(&session, "b");
+
+    session
+        .dispatch(Intent::Move(a_id, MoveDirection::Down))
+        .unwrap();
+    let new_text = session.serialize();
+
+    assert_eq!(new_text, "<root><b/><a/></root>");
+    assert_eq!(row_id(&session, "root"), root_id);
+    assert_eq!(row_id(&session, "a"), a_id);
+    assert_eq!(row_id(&session, "b"), b_id);
+}
+
+#[test]
+fn move_refuses_up_when_already_the_first_visible_sibling() {
+    let text = fixture("basic.xml");
+    let mut session = Session::load(&text, "basic.xml").unwrap();
+    let title_id = row_id(&session, "title");
+
+    let err = session
+        .dispatch(Intent::Move(title_id, MoveDirection::Up))
+        .unwrap_err();
+    assert!(!err.message.is_empty());
+    assert_eq!(session.serialize(), text);
+}
+
+#[test]
+fn move_refuses_down_when_already_the_last_visible_sibling() {
+    let text = fixture("basic.xml");
+    let mut session = Session::load(&text, "basic.xml").unwrap();
+    let price_id = row_id(&session, "price currency=\"USD\"");
+
+    let err = session
+        .dispatch(Intent::Move(price_id, MoveDirection::Down))
+        .unwrap_err();
+    assert!(!err.message.is_empty());
+    assert_eq!(session.serialize(), text);
+}
+
+#[test]
+fn move_refuses_an_id_that_no_longer_exists() {
+    let text = fixture("basic.xml");
+    let mut session = Session::load(&text, "basic.xml").unwrap();
+    let price_id = row_id(&session, "price currency=\"USD\"");
+    session.dispatch(Intent::DeleteNode(price_id)).unwrap();
+
+    let err = session
+        .dispatch(Intent::Move(price_id, MoveDirection::Up))
+        .unwrap_err();
     assert!(!err.message.is_empty());
 }

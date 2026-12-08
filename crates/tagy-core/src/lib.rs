@@ -5,5 +5,5 @@ mod syntax;
 mod tree;
 
 pub use edit::Refusal;
-pub use session::{InsertPosition, Intent, LoadError, Session};
+pub use session::{InsertPosition, Intent, LoadError, MoveDirection, Session};
 pub use snapshot::{DeclarationKind, NodeId, Snapshot, ViewRow, ViewRowKind};

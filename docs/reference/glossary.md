@@ -228,3 +228,9 @@ _Avoid_: Trailing blanks (ambiguous with **Trailing blank lines**), trailing spa
 **Trailing blank lines**:
 The run of blank lines right after a **Node**; part of its **Extent** (after confy's Block).
 _Avoid_: Trailing blanks (ambiguous with **Trailing whitespace**).
+
+**Move**:
+Repositioning a **Node**: up or down, swapping it with its neighbouring sibling and skipping
+hidden whitespace; or into another parent, before, after, or inside a target **Node**. Keeps the
+**Node**'s ID and its subtree's IDs.
+_Avoid_: Reorder, drag, reposition.

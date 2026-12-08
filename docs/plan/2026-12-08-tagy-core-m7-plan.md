@@ -1,6 +1,6 @@
 # tagy-core M7: Move (up/down) Intent (XML)
 
-Status: Draft
+Status: Done
 
 **Goal:** add `Move` (swaps a target Node with its neighbouring sibling, up or down, skipping
 hidden whitespace) — the first **reordering** Intent, needing a new `edit.rs` shape function
@@ -78,10 +78,10 @@ crates/tagy-core/tests/
 
 **Files:** `crates/tagy-core/src/edit.rs`
 
-- [ ] Add a helper `is_hidden_whitespace(node) -> bool`: `true` for a plain (non-CDATA) Text Node
+- [x] Add a helper `is_hidden_whitespace(node) -> bool`: `true` for a plain (non-CDATA) Text Node
       whose content is whitespace-only and contains a line break (W7's exact "produces no View
       row" rule) — reused by `session.rs`'s neighbor search below.
-- [ ] `move_shape`: `old_range` covers the moved Node, its swap partner, and everything between
+- [x] `move_shape`: `old_range` covers the moved Node, its swap partner, and everything between
       them (the "skipped" Nodes, typically one whitespace separator). Matches when `new` at that
       position has the same count, its first Node matches one endpoint by content (`carry_ids`),
       its last Node matches the other endpoint, and every Node strictly between matches the old
@@ -96,12 +96,12 @@ plain-delete and Wrap/Unwrap shapes don't already match).
 
 **Files:** `crates/tagy-core/src/session.rs`
 
-- [ ] `Intent::Move(NodeId, MoveDirection)`, `MoveDirection { Up, Down }`. Finds the target's
+- [x] `Intent::Move(NodeId, MoveDirection)`, `MoveDirection { Up, Down }`. Finds the target's
       index and parent; scans outward in the given direction, skipping consecutive
       `is_hidden_whitespace` Nodes, for the nearest sibling that is not one — refused as "no
       Node to swap with" if the scan reaches the start/end of the children list first, or if the
       target itself doesn't exist.
-- [ ] On success: splices `old_range` (the two endpoints plus whatever was skipped between them)
+- [x] On success: splices `old_range` (the two endpoints plus whatever was skipped between them)
       with the same Nodes' own original source text, endpoints swapped, through
       `apply_structural` — an invalid result (e.g. the Source format's content-order rules) is
       caught by the reparse and refused generically, same convention as M5/M6.
@@ -115,7 +115,7 @@ first child up, the last child down, or a nonexistent id, is refused with `seria
 
 **Files:** `crates/tagy-core/tests/intents.rs`
 
-- [ ] Collect Task 2's acceptance tests into the existing file, same shape as M2-M6's.
+- [x] Collect Task 2's acceptance tests into the existing file, same shape as M2-M6's.
 
 **Acceptance:** `cargo test -p tagy-core` green; `cargo check -p tagy-core --target
 wasm32-unknown-unknown` and `tests/no_fs_gate.rs` still pass unchanged.
@@ -125,12 +125,12 @@ wasm32-unknown-unknown` and `tests/no_fs_gate.rs` still pass unchanged.
 **Files:** `CHANGELOG.md`, `docs/plan/BACKLOG.md` (open and close this plan's row),
 `docs/reference/ARCHITECTURE.md`, `docs/plan/README.md`, `docs/reference/glossary.md`
 
-- [ ] `docs/reference/glossary.md`: add the **Move** entry (draft above, confirmed below).
-- [ ] `docs/reference/ARCHITECTURE.md`: add `Move`/`MoveDirection` and `move_shape` to the
+- [x] `docs/reference/glossary.md`: add the **Move** entry (draft above, confirmed below).
+- [x] `docs/reference/ARCHITECTURE.md`: add `Move`/`MoveDirection` and `move_shape` to the
       current-state module description.
-- [ ] Close this plan's BACKLOG row; move this plan from "In progress" to "Landed" in
+- [x] Close this plan's BACKLOG row; move this plan from "In progress" to "Landed" in
       `docs/plan/README.md`.
-- [ ] CHANGELOG entry.
+- [x] CHANGELOG entry.
 
 **Acceptance:** same doc-closing mechanics as M1-M6's closing tasks.
 

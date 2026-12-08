@@ -10,7 +10,10 @@
 //! `DeleteNode` (Node-only, no Extent yet) — see
 //! `docs/plan/2026-12-07-tagy-core-m4-plan.md`. M5 adds `Wrap`/`Unwrap`
 //! (single target only), reusing the same structural-replace mechanism —
-//! see `docs/plan/2026-12-07-tagy-core-m5-plan.md`. A file that does not
+//! see `docs/plan/2026-12-07-tagy-core-m5-plan.md`. M6 adds `Remark`/
+//! `Unremark` — see `docs/plan/2026-12-08-tagy-core-m6-plan.md`. M7 adds
+//! `Move` (up/down, same-parent swap only) — see
+//! `docs/plan/2026-12-08-tagy-core-m7-plan.md`. A file that does not
 //! parse, or whose extension isn't recognized, is still a hard load error —
 //! Repair and real Dialect detection are later work (see
 //! `docs/plan/2026-12-07-tagy-core-m1-plan.md`, "Not in M1").
@@ -44,8 +47,10 @@ pub enum LoadError {
 /// nesting while carrying the surviving Node(s)' ids across the shape
 /// change. M6 adds `Remark`/`Unremark`, which change Node count but assign
 /// fresh ids on both sides (§Node identity: "Remark gives the new Comment
-/// a new ID; un-Remark gives the restored Nodes new IDs"). Move/copy/paste,
-/// search/filter, undo/redo are later work (see the M6 plan, "Not in M6").
+/// a new ID; un-Remark gives the restored Nodes new IDs"). M7 adds `Move`
+/// (same-parent swap only), which keeps both swapped Nodes' ids (and their
+/// subtrees'). Move into another parent, copy/cut/paste, search/filter,
+/// undo/redo are later work (see the M7 plan, "Not in M7").
 #[derive(Debug, Clone)]
 pub enum Intent {
     SelectNode(NodeId),
@@ -89,6 +94,12 @@ pub enum Intent {
     /// fresh id). Refused when the target does not exist, is not a
     /// Comment, or the body does not reparse cleanly at that one point.
     Unremark(NodeId),
+    /// Swaps the target Node with its nearest sibling in `direction` that
+    /// is not hidden whitespace (W7) — same parent only, not yet into
+    /// another parent (the M7 plan's "Not in M7"). Keeps both Nodes' ids
+    /// (and their subtrees'); refused when the target does not exist, or
+    /// has no such neighbor (already the first/last visible sibling).
+    Move(NodeId, MoveDirection),
 }
 
 /// Where `InsertNode` places its new text relative to the target Node.
@@ -100,9 +111,16 @@ pub enum InsertPosition {
     Inside,
 }
 
+/// Which neighbouring sibling `Move` swaps the target with.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum MoveDirection {
+    Up,
+    Down,
+}
+
 /// One open document (§Session). M1: XML, read-only. M2/M3: the six
 /// content-only mutating Intents. M4: `InsertNode`/`DeleteNode`. M5:
-/// `Wrap`/`Unwrap`.
+/// `Wrap`/`Unwrap`. M6: `Remark`/`Unremark`. M7: `Move`.
 #[derive(Debug)]
 pub struct Session {
     /// Live source text: the original text with every committed edit
@@ -169,6 +187,7 @@ impl Session {
             Intent::Unwrap(id) => self.unwrap(id),
             Intent::Remark(ids) => self.remark(ids),
             Intent::Unremark(id) => self.unremark(id),
+            Intent::Move(id, direction) => self.mv(id, direction),
         }
     }
 
@@ -725,6 +744,59 @@ impl Session {
         Ok(())
     }
 
+    /// `Move`: swaps the target Node with its nearest sibling in
+    /// `direction` that is not hidden whitespace (W7), splicing both
+    /// Nodes' own original source text swapped while leaving anything
+    /// skipped between them untouched. Runs through the structural-replace
+    /// mechanism: both Nodes (and their subtrees') keep their ids
+    /// (§Node identity, M7). Refused when the target doesn't exist, or has
+    /// no such neighbor in that direction (already the first/last visible
+    /// sibling).
+    fn mv(&mut self, target: NodeId, direction: MoveDirection) -> Result<(), Refusal> {
+        let mut parent_path =
+            edit::locate(&self.nodes, target).ok_or_else(|| refusal("no such Node"))?;
+        let index = parent_path.pop().expect("path to a Node is never empty");
+        let siblings = children_at(&self.nodes, &parent_path);
+
+        let partner_index = match direction {
+            MoveDirection::Up => (0..index)
+                .rev()
+                .find(|&i| !edit::is_hidden_whitespace(&siblings[i])),
+            MoveDirection::Down => {
+                (index + 1..siblings.len()).find(|&i| !edit::is_hidden_whitespace(&siblings[i]))
+            }
+        }
+        .ok_or_else(|| {
+            refusal(match direction {
+                MoveDirection::Up => "no Node to swap with: already the first visible sibling",
+                MoveDirection::Down => "no Node to swap with: already the last visible sibling",
+            })
+        })?;
+
+        let lo = index.min(partner_index);
+        let hi = index.max(partner_index);
+        let start = siblings[lo].span.start;
+        let end = siblings[hi].span.end;
+        let a_text = self.text[siblings[lo].span.clone()].to_string();
+        let middle_text = self.text[siblings[lo].span.end..siblings[hi].span.start].to_string();
+        let b_text = self.text[siblings[hi].span.clone()].to_string();
+        let replacement = format!("{b_text}{middle_text}{a_text}");
+
+        let old_nodes = self.nodes.clone();
+        let (new_text, new_nodes) = edit::apply_structural(
+            &self.text,
+            start..end,
+            replacement,
+            &old_nodes,
+            &parent_path,
+            lo..hi + 1,
+            &mut self.next_id,
+        )?;
+        self.text = new_text;
+        self.nodes = new_nodes;
+        Ok(())
+    }
+
     pub fn selected(&self) -> Option<NodeId> {
         self.selected
     }
@@ -816,4 +888,13 @@ fn find(nodes: &[Node], id: NodeId) -> Option<&Node> {
         }
     }
     None
+}
+
+/// Descends `path` from `nodes`, returning the children slice it names —
+/// `nodes` itself for an empty `path` (a top-level target's own siblings).
+fn children_at<'a>(nodes: &'a [Node], path: &[usize]) -> &'a [Node] {
+    match path {
+        [] => nodes,
+        [first, rest @ ..] => children_at(&nodes[*first].children, rest),
+    }
 }

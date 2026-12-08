@@ -22,7 +22,7 @@ a host.
   tree), plus a source span per editable span (a Leaf's content span — a Declaration's is its body
   only, delimiters excluded — an Element's open/close tag-name spans and whole open-tag span), and
   a whole-Node span (delimiters included) used to splice `InsertNode`/`DeleteNode`/`Wrap`/
-  `Unwrap`/`Remark`/`Unremark`.
+  `Unwrap`/`Remark`/`Unremark`/`Move`.
   `project.rs` walks a parsed rowan tree into the ordered top-level Nodes, assigning `NodeId`s
   depth-first in source order, capturing those spans, and returning the next never-yet-used id
   alongside the Nodes so `Session::load` can seed its own id allocator.
@@ -37,29 +37,38 @@ a host.
   and projects the same way, then `structural_replace` carries every untouched Node's old id
   across the edit (locating it by `locate`'s index path, since the fresh reparse's ids are
   meaningless) and `splice` assigns fresh ids, recursively, to the one parent/range the edit
-  actually touched. `splice` also tolerates two special shapes, ahead of that default: a delete
+  actually touched. `splice` also tolerates three special shapes, ahead of that default: a delete
   whose two immediate neighbors are both plain Text Nodes merges them into one on reparse (two
   text runs joining once whatever separated them is gone) — `merge_boundary_text` carries it
-  rather than refusing it; and a `Wrap`/`Unwrap` of a single Node — `wrap_shape`/`unwrap_shape`
+  rather than refusing it; a `Wrap`/`Unwrap` of a single Node — `wrap_shape`/`unwrap_shape`
   (M5) carry the surviving Node(s)' ids across the shape change, `unwrap_shape` additionally
   tolerating the same kind of boundary text merge at either (or both) edges of the hoisted
   children, since hoisting them can newly put a plain Text child next to a plain Text Node that
   used to sit outside the unwrapped Element. `unwrap_shape`'s single-Node-group branch falls back
   to the default path (`Ok(None)`) instead of a hard error when a Node there doesn't actually
   match by content (M6) — the same guard `wrap_shape` already had — which is what lets `Remark`'s
-  common one-child-Element shape fall through correctly instead of a spurious `Refusal`.
+  common one-child-Element shape fall through correctly instead of a spurious `Refusal`; and a
+  `Move` (`old_range` is two or more Nodes — the moved Node, its swap partner, and anything
+  skipped between them) whose two endpoints swap content while everything between them stays the
+  same — `move_shape` (M7) carries every one of their ids onto its new position instead of
+  reassigning fresh ones. `is_hidden_whitespace` (also M7) is the "produces no View row" rule
+  (W7: a plain Text Node, whitespace-only, containing a line break) that `Move` uses to find a
+  target's "neighbouring sibling", ahead of `view.rs` actually hiding those rows (not wired up
+  yet, M1-M7).
 - `src/session.rs` / `src/snapshot.rs`: the Session seam — the only public surface (`Session::
   load`, `dispatch`, `snapshot`, `serialize`) and the Snapshot/View row shapes hosts read. Current
   scope: one Source format (XML, strict parse). Intents: `SelectNode`/`ToggleCollapse` (read-only,
   M1); `EditText`/`RenameTag`/`SetAttribute`/`RemoveAttribute` (M2); `RenameAttribute`/
   `EditComment`/`EditDeclaration` (M3) — none of which change the tree's shape; `InsertNode`/
-  `DeleteNode` (M4), `Wrap`/`Unwrap` (M5), `Remark`/`Unremark` (M6) — the Intents that change
-  Node count, Node-only (no Extent yet). `Wrap`/`Unwrap` carry the surviving Node(s)' ids across
-  their shape change; `Remark`/`Unremark` do not — a `Remark`'d Node (or run of adjacent
-  siblings) becomes a Comment with a fresh id, and `Unremark` gives every restored Node a fresh
-  id too (§Node identity). `Remark` targets `Vec<NodeId>`, the first multi-target Intent: refused
-  unless every id exists, shares one parent, and the set's indices (sorted) are a contiguous,
-  gap-free, repeat-free run. `Session`
+  `DeleteNode` (M4), `Wrap`/`Unwrap` (M5), `Remark`/`Unremark` (M6), `Move` (M7) — the Intents
+  that change Node count or order, Node-only (no Extent yet). `Wrap`/`Unwrap`/`Move` carry the
+  affected Node(s)' ids across the edit; `Remark`/`Unremark` do not — a `Remark`'d Node (or run
+  of adjacent siblings) becomes a Comment with a fresh id, and `Unremark` gives every restored
+  Node a fresh id too (§Node identity). `Remark` targets `Vec<NodeId>`, the first multi-target
+  Intent: refused unless every id exists, shares one parent, and the set's indices (sorted) are a
+  contiguous, gap-free, repeat-free run. `Move` takes a `MoveDirection` (`Up`/`Down`) and swaps
+  the target with its nearest sibling in that direction that isn't `is_hidden_whitespace` — same
+  parent only, not yet into another parent. `Session`
   keeps a `next_id` counter, seeded at `load`, that only ever grows. `dispatch` returns
   `Result<(), Refusal>`; `serialize` returns the live text reflecting every committed edit.
 - `examples/smoke.rs`: a manual smoke-test binary, not a host — loads a file from argv and prints
@@ -70,12 +79,14 @@ a host.
 - `tests/roundtrip.rs`: Session-seam integration tests (load, dispatch, snapshot, serialize) —
   the pattern every later test should follow (per the O1 spec's Testing Decisions: "a good test
   drives the Session only").
-- `tests/intents.rs`: Session-seam integration tests for M2-M6's thirteen mutating Intents — one
+- `tests/intents.rs`: Session-seam integration tests for M2-M7's fourteen mutating Intents — one
   success and one refusal path per Intent, a hand-rolled "changed only the targeted span"
   byte-diff check per content-only success case, and for `InsertNode`/`DeleteNode`/`Wrap`/
-  `Unwrap`/`Remark`/`Unremark` an "every untouched Node kept its id, every new/restored Node got
-  a fresh one" check instead, since those change Node count. `Remark`'s contiguity validation
-  gets its own refusal tests (different parents, a gap between targets).
+  `Unwrap`/`Remark`/`Unremark`/`Move` an "every untouched Node kept its id, every new/restored/
+  moved Node got a fresh id or kept its own, as the Intent requires" check instead, since those
+  change Node count or order. `Remark`'s contiguity validation and `Move`'s neighbor search each
+  get their own refusal tests (different parents/a gap between targets; no visible neighbor in
+  that direction).
 - `tests/no_fs_gate.rs`: fails if `tagy-core`'s runtime code uses `std::fs`, `std::process`, or
   `std::env`.
 - Unit tests under `src/syntax/xml.rs`, `src/tree/project.rs`, and `src/tree/view.rs` cover parser
