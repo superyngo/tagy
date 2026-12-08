@@ -3,6 +3,7 @@
 ## [Unreleased]
 
 ### 2026-12-08
+- docs: open O13 in BACKLOG, draft the tagy-core M8 plan (`Copy`/`Cut` as plain `Session` methods, not Intents; `Paste` documented as already being `InsertNode`, no new code) — awaiting approval before code starts
 - feat: tagy-core M7 — `Move` (`MoveDirection::Up`/`Down`), the first reordering Intent: swaps a target Node with its nearest sibling in that direction that is not hidden whitespace (W7), same parent only; `edit.rs`'s structural-replace gains `move_shape`, carrying both swapped endpoints' ids onto their new position and every skipped Node's id onto its own unmoved position; new **Move** glossary entry; close O12
 - docs: open O12 in BACKLOG, draft the tagy-core M7 plan (`Move` up/down Intent, a new `move_shape` splice extension; same-parent swap only, cross-parent move deferred) — awaiting approval before code starts
 - feat: tagy-core M6 — `Remark` (turns a target Node, or a run of adjacent siblings, into one Comment holding their own source text — the first multi-target Intent, `Vec<NodeId>`, refused unless every id exists, shares one parent, and the indices form a contiguous, gap-free, repeat-free run) and `Unremark` (parses a Comment's body back into Node(s) in its place); unlike `Wrap`/`Unwrap`, neither direction carries an id, matching their own fresh-id rule; found while scoping the plan and fixed first: `unwrap_shape`'s (M5) single-Node-group branch now falls back to the default path instead of a hard `Err` on a content mismatch, mirroring `wrap_shape`'s existing guard; close O11

@@ -9,6 +9,7 @@ last checked against the tree — not when it was opened.
 
 | ID | Opened | Verified | Pri | Finding | Evidence | Effort | Acceptance |
 |---|---|---|---|---|---|---|---|
+| O13 | 2026-12-08 | 2026-12-08 | P2 | **tagy-core** M8 plan drafted: `Copy`/`Cut` as plain `Session` methods (not Intents), `Paste` documented as already being `InsertNode` — awaiting owner approval before code starts | `docs/plan/2026-12-08-tagy-core-m8-plan.md` | S | Plan approved, then implemented per its tasks; see the plan's own acceptance per task |
 
 ## Pending verification
 
