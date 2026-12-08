@@ -2,6 +2,9 @@
 
 ## [Unreleased]
 
+### 2026-12-08
+- docs: open O11 in BACKLOG, draft the tagy-core M6 plan (Remark/Unremark Intents, a small `unwrap_shape` fix found while scoping it) — awaiting approval before code starts
+
 ### 2026-12-07
 - feat: tagy-core M5 — `Wrap` (puts a new Element around a target Node) and `Unwrap` (removes an Element, keeping its children in place), both single-target; `edit.rs`'s structural-replace gains `wrap_shape`/`unwrap_shape`, carrying ids through the shape change, with `unwrap_shape` also tolerating a hoisted child merging with the Element's own former neighbor into one Text Node (a lossless reparse consequence, found during implementation and extended with owner approval); close O10
 - docs: open O10 in BACKLOG, draft the tagy-core M5 plan (Wrap/Unwrap Intents, a `splice` extension that carries a Node's id through a shape change inside the touched range) — awaiting approval before code starts
