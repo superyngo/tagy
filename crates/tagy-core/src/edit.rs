@@ -373,7 +373,11 @@ fn wrap_shape(
 ///
 /// Each merged Node carries its left-most contributor's id, same
 /// convention as `merge_boundary_text`; a Node that doesn't merge carries
-/// its own id via `carry_ids`. Returns `Ok(None)` when `target` isn't an
+/// its own id via `carry_ids`, falling back to `Ok(None)` the same way
+/// `wrap_shape` does when it doesn't actually match `target`'s content —
+/// this is what lets a same-count, different-shape replacement (e.g. a
+/// single-target `Remark`, M6) fall through to `splice`'s normal path
+/// instead of a spurious `Err`. Returns `Ok(None)` when `target` isn't an
 /// Element or the content doesn't line up this way (deferring to
 /// `splice`'s normal path).
 fn unwrap_shape(
@@ -416,7 +420,10 @@ fn unwrap_shape(
     let mut result = Vec::with_capacity(new.len());
     for (group, n) in groups.iter().zip(new.iter()) {
         if let [single] = group.as_slice() {
-            result.push(carry_ids(single, n)?);
+            let Ok(carried) = carry_ids(single, n) else {
+                return Ok(None);
+            };
+            result.push(carried);
             continue;
         }
         let Some(merged_content) = plain_text_content(&n.kind) else {

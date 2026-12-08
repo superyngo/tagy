@@ -855,3 +855,247 @@ fn unwrap_refuses_an_id_that_no_longer_exists() {
     let err = session.dispatch(Intent::Unwrap(price_id)).unwrap_err();
     assert!(!err.message.is_empty());
 }
+
+// --- Remark / Unremark (M6) ------------------------------------------------
+
+#[test]
+fn remark_an_element_with_one_child_gets_a_new_comment_id() {
+    // Element with exactly one child: the shape Task 1's `unwrap_shape` fix
+    // guards against being misread as an Unwrap.
+    let text = fixture("basic.xml");
+    let mut session = Session::load(&text, "basic.xml").unwrap();
+    let price_id = row_id(&session, "price currency=\"USD\"");
+    let before_ids = all_ids(&session);
+
+    session.dispatch(Intent::Remark(vec![price_id])).unwrap();
+    let new_text = session.serialize();
+
+    assert!(new_text.contains("<!--<price currency=\"USD\">9.99</price>-->"));
+    let comment_id = session
+        .snapshot(0..usize::MAX)
+        .rows
+        .iter()
+        .find(|r| matches!(r.kind, ViewRowKind::Comment) && !before_ids.contains(&r.id))
+        .expect("new comment row")
+        .id;
+    assert!(
+        !before_ids.contains(&comment_id),
+        "the new Comment must get an id never seen before"
+    );
+    assert!(
+        !all_ids(&session).contains(&price_id),
+        "the remarked Node's id is not reused"
+    );
+}
+
+#[test]
+fn remark_a_text_node() {
+    let text = fixture("basic.xml");
+    let mut session = Session::load(&text, "basic.xml").unwrap();
+    let title_id = row_id(&session, "title");
+    session.dispatch(Intent::ToggleCollapse(title_id)).unwrap();
+    let text_id = row_id(&session, "Example");
+
+    session.dispatch(Intent::Remark(vec![text_id])).unwrap();
+    let new_text = session.serialize();
+
+    assert!(new_text.contains("<title><!--Example--></title>"));
+    assert!(!all_ids(&session).contains(&text_id));
+}
+
+#[test]
+fn remark_adjacent_siblings_into_one_comment() {
+    let text = fixture("basic.xml");
+    let mut session = Session::load(&text, "basic.xml").unwrap();
+    let title_id = row_id(&session, "title");
+    let price_id = row_id(&session, "price currency=\"USD\"");
+    let rows = session.snapshot(0..usize::MAX).rows;
+    let title_pos = rows.iter().position(|r| r.id == title_id).unwrap();
+    let price_pos = rows.iter().position(|r| r.id == price_id).unwrap();
+    // Includes the whitespace Text Node sitting between "title" and
+    // "price" — a real sibling, so it must be named too (see the "gap"
+    // refusal below for what happens when it is left out).
+    let targets: Vec<_> = rows[title_pos..=price_pos].iter().map(|r| r.id).collect();
+    let before_ids = all_ids(&session);
+
+    let title_start = text.find("<title>").unwrap();
+    let price_end = text.find("</price>").unwrap() + "</price>".len();
+    let expected_inner = &text[title_start..price_end];
+
+    session.dispatch(Intent::Remark(targets.clone())).unwrap();
+    let new_text = session.serialize();
+
+    assert!(new_text.contains(&format!("<!--{expected_inner}-->")));
+    let after_ids = all_ids(&session);
+    for id in &targets {
+        assert!(
+            !after_ids.contains(id),
+            "every remarked Node's id is not reused"
+        );
+    }
+    assert!(
+        before_ids.len() == after_ids.len() + targets.len() - 1,
+        "three Nodes replaced by one new Comment"
+    );
+}
+
+#[test]
+fn remark_refuses_an_empty_target_list() {
+    let text = fixture("basic.xml");
+    let mut session = Session::load(&text, "basic.xml").unwrap();
+
+    let err = session.dispatch(Intent::Remark(vec![])).unwrap_err();
+    assert!(!err.message.is_empty());
+    assert_eq!(session.serialize(), text);
+}
+
+#[test]
+fn remark_refuses_targets_with_a_gap_between_them() {
+    let text = fixture("basic.xml");
+    let mut session = Session::load(&text, "basic.xml").unwrap();
+    let title_id = row_id(&session, "title");
+    let price_id = row_id(&session, "price currency=\"USD\"");
+
+    let err = session
+        .dispatch(Intent::Remark(vec![title_id, price_id]))
+        .unwrap_err();
+    assert!(!err.message.is_empty());
+    assert_eq!(session.serialize(), text);
+}
+
+#[test]
+fn remark_refuses_targets_from_different_parents() {
+    let text = fixture("basic.xml");
+    let mut session = Session::load(&text, "basic.xml").unwrap();
+    let book_id = row_id(&session, "book id=\"b1\" lang=\"en\"");
+    let title_id = row_id(&session, "title");
+
+    let err = session
+        .dispatch(Intent::Remark(vec![book_id, title_id]))
+        .unwrap_err();
+    assert!(!err.message.is_empty());
+    assert_eq!(session.serialize(), text);
+}
+
+#[test]
+fn remark_refuses_the_documents_only_root_element() {
+    let text = fixture("basic.xml");
+    let mut session = Session::load(&text, "basic.xml").unwrap();
+    let catalog_id = row_id(&session, "catalog");
+
+    let err = session
+        .dispatch(Intent::Remark(vec![catalog_id]))
+        .unwrap_err();
+    assert!(!err.message.is_empty());
+    assert_eq!(session.serialize(), text);
+}
+
+#[test]
+fn remark_refuses_an_id_that_no_longer_exists() {
+    let text = fixture("basic.xml");
+    let mut session = Session::load(&text, "basic.xml").unwrap();
+    let price_id = row_id(&session, "price currency=\"USD\"");
+    session.dispatch(Intent::DeleteNode(price_id)).unwrap();
+
+    let err = session
+        .dispatch(Intent::Remark(vec![price_id]))
+        .unwrap_err();
+    assert!(!err.message.is_empty());
+}
+
+#[test]
+fn unremark_restores_the_original_node_with_a_fresh_id() {
+    let text = fixture("basic.xml");
+    let mut session = Session::load(&text, "basic.xml").unwrap();
+    let price_id = row_id(&session, "price currency=\"USD\"");
+    let before_ids = all_ids(&session);
+
+    session.dispatch(Intent::Remark(vec![price_id])).unwrap();
+    let comment_id = session
+        .snapshot(0..usize::MAX)
+        .rows
+        .iter()
+        .find(|r| matches!(r.kind, ViewRowKind::Comment) && !before_ids.contains(&r.id))
+        .expect("new comment row")
+        .id;
+
+    session.dispatch(Intent::Unremark(comment_id)).unwrap();
+    let new_text = session.serialize();
+
+    assert_eq!(new_text, text, "round trip restores the original text");
+    let restored_id = row_id(&session, "price currency=\"USD\"");
+    assert!(
+        !before_ids.contains(&restored_id) && restored_id != comment_id,
+        "un-Remark gives the restored Node a new id, not the original or the Comment's"
+    );
+}
+
+#[test]
+fn unremark_restores_every_node_from_a_multi_sibling_remark() {
+    let text = fixture("basic.xml");
+    let mut session = Session::load(&text, "basic.xml").unwrap();
+    let title_id = row_id(&session, "title");
+    let price_id = row_id(&session, "price currency=\"USD\"");
+    let rows = session.snapshot(0..usize::MAX).rows;
+    let title_pos = rows.iter().position(|r| r.id == title_id).unwrap();
+    let price_pos = rows.iter().position(|r| r.id == price_id).unwrap();
+    let targets: Vec<_> = rows[title_pos..=price_pos].iter().map(|r| r.id).collect();
+    let before_ids = all_ids(&session);
+
+    session.dispatch(Intent::Remark(targets)).unwrap();
+    let comment_id = session
+        .snapshot(0..usize::MAX)
+        .rows
+        .iter()
+        .find(|r| matches!(r.kind, ViewRowKind::Comment) && !before_ids.contains(&r.id))
+        .expect("new comment row")
+        .id;
+
+    session.dispatch(Intent::Unremark(comment_id)).unwrap();
+    let new_text = session.serialize();
+
+    assert_eq!(new_text, text, "round trip restores the original text");
+    let restored_title_id = row_id(&session, "title");
+    let restored_price_id = row_id(&session, "price currency=\"USD\"");
+    assert!(!before_ids.contains(&restored_title_id));
+    assert!(!before_ids.contains(&restored_price_id));
+}
+
+#[test]
+fn unremark_refuses_a_non_comment_target() {
+    let text = fixture("basic.xml");
+    let mut session = Session::load(&text, "basic.xml").unwrap();
+    let catalog_id = row_id(&session, "catalog");
+
+    let err = session.dispatch(Intent::Unremark(catalog_id)).unwrap_err();
+    assert!(!err.message.is_empty());
+    assert_eq!(session.serialize(), text);
+}
+
+#[test]
+fn unremark_refuses_a_comment_whose_body_does_not_parse() {
+    let text = fixture("basic.xml");
+    let mut session = Session::load(&text, "basic.xml").unwrap();
+    let comment_id = session
+        .snapshot(0..usize::MAX)
+        .rows
+        .iter()
+        .find(|r| matches!(r.kind, ViewRowKind::Comment))
+        .expect("comment row")
+        .id;
+
+    let err = session.dispatch(Intent::Unremark(comment_id)).unwrap_err();
+    assert!(!err.message.is_empty());
+    assert_eq!(session.serialize(), text);
+}
+
+#[test]
+fn unremark_refuses_an_id_that_no_longer_exists() {
+    let text = fixture("basic.xml");
+    let mut session = Session::load(&text, "basic.xml").unwrap();
+    let price_id = row_id(&session, "price currency=\"USD\"");
+    session.dispatch(Intent::DeleteNode(price_id)).unwrap();
+
+    let err = session.dispatch(Intent::Unremark(price_id)).unwrap_err();
+    assert!(!err.message.is_empty());
+}

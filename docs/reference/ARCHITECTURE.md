@@ -22,7 +22,7 @@ a host.
   tree), plus a source span per editable span (a Leaf's content span — a Declaration's is its body
   only, delimiters excluded — an Element's open/close tag-name spans and whole open-tag span), and
   a whole-Node span (delimiters included) used to splice `InsertNode`/`DeleteNode`/`Wrap`/
-  `Unwrap`.
+  `Unwrap`/`Remark`/`Unremark`.
   `project.rs` walks a parsed rowan tree into the ordered top-level Nodes, assigning `NodeId`s
   depth-first in source order, capturing those spans, and returning the next never-yet-used id
   alongside the Nodes so `Session::load` can seed its own id allocator.
@@ -44,14 +44,22 @@ a host.
   (M5) carry the surviving Node(s)' ids across the shape change, `unwrap_shape` additionally
   tolerating the same kind of boundary text merge at either (or both) edges of the hoisted
   children, since hoisting them can newly put a plain Text child next to a plain Text Node that
-  used to sit outside the unwrapped Element.
+  used to sit outside the unwrapped Element. `unwrap_shape`'s single-Node-group branch falls back
+  to the default path (`Ok(None)`) instead of a hard error when a Node there doesn't actually
+  match by content (M6) — the same guard `wrap_shape` already had — which is what lets `Remark`'s
+  common one-child-Element shape fall through correctly instead of a spurious `Refusal`.
 - `src/session.rs` / `src/snapshot.rs`: the Session seam — the only public surface (`Session::
   load`, `dispatch`, `snapshot`, `serialize`) and the Snapshot/View row shapes hosts read. Current
   scope: one Source format (XML, strict parse). Intents: `SelectNode`/`ToggleCollapse` (read-only,
   M1); `EditText`/`RenameTag`/`SetAttribute`/`RemoveAttribute` (M2); `RenameAttribute`/
   `EditComment`/`EditDeclaration` (M3) — none of which change the tree's shape; `InsertNode`/
-  `DeleteNode` (M4), `Wrap`/`Unwrap` (M5) — the Intents that change Node count, Node-only (no
-  Extent yet). `Session`
+  `DeleteNode` (M4), `Wrap`/`Unwrap` (M5), `Remark`/`Unremark` (M6) — the Intents that change
+  Node count, Node-only (no Extent yet). `Wrap`/`Unwrap` carry the surviving Node(s)' ids across
+  their shape change; `Remark`/`Unremark` do not — a `Remark`'d Node (or run of adjacent
+  siblings) becomes a Comment with a fresh id, and `Unremark` gives every restored Node a fresh
+  id too (§Node identity). `Remark` targets `Vec<NodeId>`, the first multi-target Intent: refused
+  unless every id exists, shares one parent, and the set's indices (sorted) are a contiguous,
+  gap-free, repeat-free run. `Session`
   keeps a `next_id` counter, seeded at `load`, that only ever grows. `dispatch` returns
   `Result<(), Refusal>`; `serialize` returns the live text reflecting every committed edit.
 - `examples/smoke.rs`: a manual smoke-test binary, not a host — loads a file from argv and prints
@@ -62,10 +70,12 @@ a host.
 - `tests/roundtrip.rs`: Session-seam integration tests (load, dispatch, snapshot, serialize) —
   the pattern every later test should follow (per the O1 spec's Testing Decisions: "a good test
   drives the Session only").
-- `tests/intents.rs`: Session-seam integration tests for M2-M5's eleven mutating Intents — one
+- `tests/intents.rs`: Session-seam integration tests for M2-M6's thirteen mutating Intents — one
   success and one refusal path per Intent, a hand-rolled "changed only the targeted span"
-  byte-diff check per content-only success case, and for `InsertNode`/`DeleteNode`/`Wrap`/`Unwrap`
-  an "every untouched Node kept its id" check instead, since those change Node count.
+  byte-diff check per content-only success case, and for `InsertNode`/`DeleteNode`/`Wrap`/
+  `Unwrap`/`Remark`/`Unremark` an "every untouched Node kept its id, every new/restored Node got
+  a fresh one" check instead, since those change Node count. `Remark`'s contiguity validation
+  gets its own refusal tests (different parents, a gap between targets).
 - `tests/no_fs_gate.rs`: fails if `tagy-core`'s runtime code uses `std::fs`, `std::process`, or
   `std::env`.
 - Unit tests under `src/syntax/xml.rs`, `src/tree/project.rs`, and `src/tree/view.rs` cover parser

@@ -42,8 +42,10 @@ pub enum LoadError {
 /// that change Node count (§Node identity: every other Node keeps its id).
 /// M5 adds `Wrap`/`Unwrap` (single target only), which change Node count or
 /// nesting while carrying the surviving Node(s)' ids across the shape
-/// change. Remark, move/copy/paste, search/filter, undo/redo are later work
-/// (see the M5 plan, "Not in M5").
+/// change. M6 adds `Remark`/`Unremark`, which change Node count but assign
+/// fresh ids on both sides (§Node identity: "Remark gives the new Comment
+/// a new ID; un-Remark gives the restored Nodes new IDs"). Move/copy/paste,
+/// search/filter, undo/redo are later work (see the M6 plan, "Not in M6").
 #[derive(Debug, Clone)]
 pub enum Intent {
     SelectNode(NodeId),
@@ -74,6 +76,19 @@ pub enum Intent {
     /// (nothing to unwrap) or a top-level target (the M5 plan's "Open
     /// questions").
     Unwrap(NodeId),
+    /// Turns one Node, or a run of adjacent siblings, into one Comment
+    /// holding their own source text (§Node identity: the new Comment gets
+    /// a fresh id; the replaced Node(s)' ids are not reused). Refused when
+    /// the list is empty, any id does not exist, the targets do not share
+    /// one parent, their indices are not a contiguous run, or the range is
+    /// a top-level document's only root Element.
+    Remark(Vec<NodeId>),
+    /// The inverse of `Remark`: parses a target Comment's own body text as
+    /// a fragment in its parent's context, replacing it with however many
+    /// Nodes that parses into (§Node identity: each restored Node gets a
+    /// fresh id). Refused when the target does not exist, is not a
+    /// Comment, or the body does not reparse cleanly at that one point.
+    Unremark(NodeId),
 }
 
 /// Where `InsertNode` places its new text relative to the target Node.
@@ -152,6 +167,8 @@ impl Session {
             Intent::DeleteNode(id) => self.delete_node(id),
             Intent::Wrap(id, tag) => self.wrap(id, tag),
             Intent::Unwrap(id) => self.unwrap(id),
+            Intent::Remark(ids) => self.remark(ids),
+            Intent::Unremark(id) => self.unremark(id),
         }
     }
 
@@ -584,6 +601,114 @@ impl Session {
                 "cannot unwrap a top-level Node, the document needs exactly one root Element",
             ));
         }
+
+        let old_nodes = self.nodes.clone();
+        let (new_text, new_nodes) = edit::apply_structural(
+            &self.text,
+            span,
+            inner,
+            &old_nodes,
+            &parent_path,
+            index..index + 1,
+            &mut self.next_id,
+        )?;
+        self.text = new_text;
+        self.nodes = new_nodes;
+        Ok(())
+    }
+
+    /// `Remark`: replaces the span from the first (lowest-index) target to
+    /// the last (highest-index) target with `<!--` + that slice's own
+    /// source text + `-->`. Runs through the structural-replace mechanism:
+    /// the new Comment gets a fresh id; the replaced Node(s)' own ids are
+    /// not reused (§Node identity, M6). Refused when `targets` is empty,
+    /// any id does not exist, the targets do not all share one parent,
+    /// their indices (sorted) are not a contiguous, gap-free, repeat-free
+    /// run, or the range is a top-level document's only root Element.
+    fn remark(&mut self, targets: Vec<NodeId>) -> Result<(), Refusal> {
+        if targets.is_empty() {
+            return Err(refusal("Remark needs at least one target"));
+        }
+
+        let mut parent_path: Option<Vec<usize>> = None;
+        let mut entries: Vec<(usize, Range<usize>, bool)> = Vec::with_capacity(targets.len());
+        for id in targets {
+            let node = find(&self.nodes, id).ok_or_else(|| refusal("no such Node"))?;
+            let is_element = matches!(node.kind, NodeKind::Element { .. });
+            let span = node.span.clone();
+            let mut path = edit::locate(&self.nodes, id).expect("target just found by find");
+            let index = path.pop().expect("path to a Node is never empty");
+            match &parent_path {
+                None => parent_path = Some(path),
+                Some(p) if *p == path => {}
+                _ => return Err(refusal("Remark targets must be adjacent siblings")),
+            }
+            entries.push((index, span, is_element));
+        }
+        let parent_path = parent_path.expect("targets is non-empty, so the loop ran at least once");
+
+        entries.sort_by_key(|(index, _, _)| *index);
+        let min_index = entries[0].0;
+        let max_index = entries.last().expect("entries is non-empty").0;
+        if max_index - min_index + 1 != entries.len() {
+            return Err(refusal("Remark targets must be adjacent siblings"));
+        }
+
+        if parent_path.is_empty() && entries.iter().any(|(_, _, is_element)| *is_element) {
+            let root_elements = self
+                .nodes
+                .iter()
+                .filter(|n| matches!(n.kind, NodeKind::Element { .. }))
+                .count();
+            if root_elements <= 1 {
+                return Err(refusal("cannot remark the document's only root Element"));
+            }
+        }
+
+        let start = entries[0].1.start;
+        let end = entries.last().expect("entries is non-empty").1.end;
+        let inner = self.text[start..end].to_string();
+
+        let old_nodes = self.nodes.clone();
+        let (new_text, new_nodes) = edit::apply_structural(
+            &self.text,
+            start..end,
+            format!("<!--{inner}-->"),
+            &old_nodes,
+            &parent_path,
+            min_index..max_index + 1,
+            &mut self.next_id,
+        )?;
+        self.text = new_text;
+        self.nodes = new_nodes;
+        Ok(())
+    }
+
+    /// `Unremark`: replaces the target Comment's whole span with its own
+    /// body text, unchanged — the same "splice existing text back in and
+    /// reparse" trick `Unwrap` uses. Runs through the structural-replace
+    /// mechanism: the target's own index is replaced by however many Nodes
+    /// the body parses into, each getting a fresh id (§Node identity, M6);
+    /// the removed Comment's own id is never reused. Refused when the
+    /// target doesn't exist, isn't a Comment, or the body doesn't reparse
+    /// cleanly at that one point.
+    fn unremark(&mut self, target: NodeId) -> Result<(), Refusal> {
+        let (span, content_span) = match find(&self.nodes, target) {
+            Some(Node {
+                kind:
+                    NodeKind::Leaf(LeafKind::Comment {
+                        span: content_span, ..
+                    }),
+                span,
+                ..
+            }) => (span.clone(), content_span.clone()),
+            Some(_) => return Err(refusal("Unremark targets a Comment")),
+            None => return Err(refusal("no such Node")),
+        };
+        let inner = self.text[content_span].to_string();
+
+        let mut parent_path = edit::locate(&self.nodes, target).expect("target just found by find");
+        let index = parent_path.pop().expect("path to a Node is never empty");
 
         let old_nodes = self.nodes.clone();
         let (new_text, new_nodes) = edit::apply_structural(

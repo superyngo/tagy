@@ -1,6 +1,6 @@
 # tagy-core M6: Remark and Unremark Intents (XML)
 
-Status: Draft
+Status: Done
 
 **Goal:** add `Remark` (turns a target Node, or a run of adjacent sibling Nodes, into one Comment
 holding their own source text) and `Unremark` (the inverse: parses a target Comment's text back
@@ -83,10 +83,10 @@ crates/tagy-core/tests/
 
 **Files:** `crates/tagy-core/src/edit.rs`
 
-- [ ] Change the single-Node-group branch's `carry_ids(single, n)?` to return `Ok(None)` (not
+- [x] Change the single-Node-group branch's `carry_ids(single, n)?` to return `Ok(None)` (not
       propagate `Err`) when `carry_ids` fails, mirroring `wrap_shape`'s existing
       `let Ok(...) = carry_ids(...) else { return Ok(None) }` guard.
-- [ ] Add a unit- or `tests/intents.rs`-level regression case: an Element with exactly one child
+- [x] Add a unit- or `tests/intents.rs`-level regression case: an Element with exactly one child
       and no boundary-merge neighbors, replaced by something that is not that child (what a
       single-target `Remark` produces) — falls through to the default path instead of a spurious
       `Refusal`.
@@ -98,17 +98,17 @@ that previously hit the `Err` branch, which nothing currently exercises).
 
 **Files:** `crates/tagy-core/src/session.rs`
 
-- [ ] `Intent::Remark(Vec<NodeId>)`: one or more target ids. Refused when the list is empty, any
+- [x] `Intent::Remark(Vec<NodeId>)`: one or more target ids. Refused when the list is empty, any
       id does not exist, the ids do not all share one parent, or their indices in that parent's
       children (sorted) are not one contiguous run with no gaps or repeats (covers duplicates:
       a repeat shrinks the unique count below the list length, which the same single check
       catches) — message "targets are not adjacent siblings" either way, no need to distinguish
       the two causes.
-- [ ] On success: replaces the span from the first (lowest-index) target's own span start to the
+- [x] On success: replaces the span from the first (lowest-index) target's own span start to the
       last (highest-index) target's own span end with `<!--` + that slice's original source text
       + `-->`. Runs through `apply_structural`, `old_range` the full index span covering every
       target (`min_index..max_index + 1`).
-- [ ] Refused when the range sits at the top level *and* includes the document's only root
+- [x] Refused when the range sits at the top level *and* includes the document's only root
       Element (the same blanket check `DeleteNode`/`Unwrap` already apply, generalized to "any of
       the targets", pre-checked on the existing tree, no parse needed to know it). No other
       upfront content validation (see "Open questions") — an invalid result (`--` in the source
@@ -130,13 +130,13 @@ that previously hit the `Err` branch, which nothing currently exercises).
 
 **Files:** `crates/tagy-core/src/session.rs`
 
-- [ ] `Intent::Unremark(NodeId)`: replaces the target Comment's whole span with its own body text
+- [x] `Intent::Unremark(NodeId)`: replaces the target Comment's whole span with its own body text
       (sliced from the Comment's content span), unchanged — the same "splice existing text back
       in and reparse" trick `Unwrap` uses, needing no new fragment-parsing-in-isolation step.
       Runs through `apply_structural`: the target's own index is replaced by however many Nodes
       the body parses into (zero for an empty comment, one or more otherwise — this is also how a
       multi-sibling `Remark` undoes: one `Unremark` call restores every Node it held).
-- [ ] Refused when the target does not exist or is not a Comment (a parallel to `Unwrap`'s "not an
+- [x] Refused when the target does not exist or is not a Comment (a parallel to `Unwrap`'s "not an
       Element" refusal). No upfront root-Element-count check at the top level, unlike `Remark`:
       knowing whether the restored content leaves the document with exactly one root Element
       needs parsing the body anyway, which the reparse already does — relying on its generic
@@ -153,8 +153,8 @@ unchanged.
 
 **Files:** `crates/tagy-core/tests/intents.rs`
 
-- [ ] Collect Tasks 2-3's acceptance tests into the existing file, same shape as M2-M5's.
-- [ ] Task 1's regression case (Element-with-one-child Remark) lives here too, alongside the
+- [x] Collect Tasks 2-3's acceptance tests into the existing file, same shape as M2-M5's.
+- [x] Task 1's regression case (Element-with-one-child Remark) lives here too, alongside the
       ordinary success/refusal pairs — no separate test file or shared helper, matching M5's
       "inline `row_id`/`all_ids` checks" style.
 
@@ -166,11 +166,11 @@ wasm32-unknown-unknown` and `tests/no_fs_gate.rs` still pass unchanged.
 **Files:** `CHANGELOG.md`, `docs/plan/BACKLOG.md` (open and close this plan's row),
 `docs/reference/ARCHITECTURE.md`, `docs/plan/README.md`
 
-- [ ] `docs/reference/ARCHITECTURE.md`: add the two new Intents, and `unwrap_shape`'s fix, to the
+- [x] `docs/reference/ARCHITECTURE.md`: add the two new Intents, and `unwrap_shape`'s fix, to the
       current-state module description.
-- [ ] Close this plan's BACKLOG row; move this plan from "In progress" to "Landed" in
+- [x] Close this plan's BACKLOG row; move this plan from "In progress" to "Landed" in
       `docs/plan/README.md`.
-- [ ] CHANGELOG entry.
+- [x] CHANGELOG entry.
 
 **Acceptance:** same doc-closing mechanics as M1-M5's closing tasks.
 
