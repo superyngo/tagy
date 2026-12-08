@@ -233,13 +233,19 @@ fn structural_replace(
 /// (ids carried over); whatever lies between them in `new` — zero Nodes for
 /// a delete, one or more for an insert — gets fresh ids, recursively.
 ///
-/// A delete (`old_range` non-empty) whose immediate left and right
-/// neighbors are both plain Text Nodes is a special case: removing
-/// whatever separated two text runs joins them into one Text Node on
-/// reparse — a direct, lossless consequence of the deletion, the same as
-/// deleting a character between two words, not a shape mismatch (§Lossless
-/// round trip). [`merge_boundary_text`] detects and carries it; nothing
-/// else here needs to know about it.
+/// Two shapes are special-cased ahead of that default, both a Node
+/// surviving under a different parent rather than lining up position-for-
+/// position with its old self:
+/// - A delete (`old_range` non-empty) whose immediate left and right
+///   neighbors are both plain Text Nodes merges them into one Text Node on
+///   reparse — a direct, lossless consequence of the deletion, the same as
+///   deleting a character between two words, not a shape mismatch
+///   (§Lossless round trip). [`merge_boundary_text`] detects and carries
+///   it.
+/// - A Wrap (`old_range` is one Node, replaced by one Element wrapping a
+///   matching child) or an Unwrap (`old_range` is one Element, replaced by
+///   its own children) carries the surviving Node(s)' ids across the shape
+///   change. [`wrap_unwrap_boundary`] detects and carries it (M5).
 fn splice(
     old: &[Node],
     new: &[Node],
@@ -247,6 +253,9 @@ fn splice(
     next_id: &mut u32,
 ) -> Result<Vec<Node>, String> {
     if let Some(result) = merge_boundary_text(old, new, &old_range)? {
+        return Ok(result);
+    }
+    if let Some(result) = wrap_unwrap_boundary(old, new, &old_range, next_id)? {
         return Ok(result);
     }
 
@@ -271,6 +280,163 @@ fn splice(
         result.push(carry_ids(o, n)?);
     }
     Ok(result)
+}
+
+/// `old_range`'s one Node (`target`), if `new`'s replacement in its place
+/// is a Wrap or an Unwrap of it — the shapes [`splice`] carries ids through
+/// rather than reassigning fresh ones (M5). Returns `Ok(None)` when neither
+/// shape applies (wrong range length, or the content doesn't match),
+/// deferring to `splice`'s normal path.
+fn wrap_unwrap_boundary(
+    old: &[Node],
+    new: &[Node],
+    old_range: &Range<usize>,
+    next_id: &mut u32,
+) -> Result<Option<Vec<Node>>, String> {
+    if old_range.len() != 1 {
+        return Ok(None);
+    }
+    let old_before = &old[..old_range.start];
+    let old_after = &old[old_range.end..];
+    let target = &old[old_range.start];
+
+    if let Some(result) = wrap_shape(old_before, target, old_after, new, next_id)? {
+        return Ok(Some(result));
+    }
+    unwrap_shape(old_before, target, old_after, new)
+}
+
+/// Wrap shape: `new`'s replacement for `target` is exactly one Element
+/// with exactly one child matching `target` by content (`carry_ids`) —
+/// the child carries `target`'s id, the wrapper Element gets a fresh one
+/// from `next_id`. A Wrap never changes what is adjacent to `target`, so
+/// `old_before`/`old_after` line up with `new` position-for-position, same
+/// as `splice`'s default path.
+fn wrap_shape(
+    old_before: &[Node],
+    target: &Node,
+    old_after: &[Node],
+    new: &[Node],
+    next_id: &mut u32,
+) -> Result<Option<Vec<Node>>, String> {
+    let after_len = old_after.len();
+    if new.len() < old_before.len() + after_len {
+        return Ok(None);
+    }
+    let new_before = &new[..old_before.len()];
+    let new_middle = &new[old_before.len()..new.len() - after_len];
+    let new_after = &new[new.len() - after_len..];
+
+    let [wrapper] = new_middle else {
+        return Ok(None);
+    };
+    if !matches!(wrapper.kind, NodeKind::Element { .. }) {
+        return Ok(None);
+    }
+    let [wrapper_child] = wrapper.children.as_slice() else {
+        return Ok(None);
+    };
+    let Ok(carried_child) = carry_ids(target, wrapper_child) else {
+        return Ok(None);
+    };
+    let id = NodeId::new(*next_id);
+    *next_id += 1;
+    let middle = Node {
+        id,
+        kind: wrapper.kind.clone(),
+        children: vec![carried_child],
+        span: wrapper.span.clone(),
+    };
+
+    let mut result = Vec::with_capacity(new.len());
+    for (o, n) in old_before.iter().zip(new_before.iter()) {
+        result.push(carry_ids(o, n)?);
+    }
+    result.push(middle);
+    for (o, n) in old_after.iter().zip(new_after.iter()) {
+        result.push(carry_ids(o, n)?);
+    }
+    Ok(Some(result))
+}
+
+/// Unwrap shape: `target` is an Element replaced in place by its own
+/// `children`. Hoisting those children can put a new pair of Nodes next to
+/// each other that were never adjacent before: `target`'s first child next
+/// to `old_before`'s last Node, and/or `target`'s last child next to
+/// `old_after`'s first Node. Where that newly-adjacent pair are both plain
+/// Text, they merge into one Text Node on reparse — the same rule
+/// `merge_boundary_text` applies to a plain delete, just at up to two
+/// seams instead of one, and (when `target` has exactly one plain-Text
+/// child merging on both sides at once) all three merging into one. Every
+/// other adjacent pair in `old_before`/`target.children`/`old_after` was
+/// already a valid parse before this edit, so it never merges here.
+///
+/// Each merged Node carries its left-most contributor's id, same
+/// convention as `merge_boundary_text`; a Node that doesn't merge carries
+/// its own id via `carry_ids`. Returns `Ok(None)` when `target` isn't an
+/// Element or the content doesn't line up this way (deferring to
+/// `splice`'s normal path).
+fn unwrap_shape(
+    old_before: &[Node],
+    target: &Node,
+    old_after: &[Node],
+    new: &[Node],
+) -> Result<Option<Vec<Node>>, String> {
+    if !matches!(target.kind, NodeKind::Element { .. }) {
+        return Ok(None);
+    }
+    let logical: Vec<&Node> = old_before
+        .iter()
+        .chain(target.children.iter())
+        .chain(old_after.iter())
+        .collect();
+    let n_before = old_before.len();
+    let n_children = target.children.len();
+    let seam_a = n_before > 0 && n_children > 0;
+    let seam_b = n_children > 0 && !old_after.is_empty();
+    let mergeable = |i: usize| {
+        let at_seam = (seam_a && i + 1 == n_before) || (seam_b && i + 1 == n_before + n_children);
+        at_seam
+            && plain_text_content(&logical[i].kind).is_some()
+            && plain_text_content(&logical[i + 1].kind).is_some()
+    };
+
+    let mut groups: Vec<Vec<&Node>> = Vec::new();
+    for (i, node) in logical.iter().enumerate() {
+        if i > 0 && mergeable(i - 1) {
+            groups.last_mut().expect("pushed below").push(node);
+        } else {
+            groups.push(vec![node]);
+        }
+    }
+    if new.len() != groups.len() {
+        return Ok(None);
+    }
+
+    let mut result = Vec::with_capacity(new.len());
+    for (group, n) in groups.iter().zip(new.iter()) {
+        if let [single] = group.as_slice() {
+            result.push(carry_ids(single, n)?);
+            continue;
+        }
+        let Some(merged_content) = plain_text_content(&n.kind) else {
+            return Ok(None);
+        };
+        let expected: String = group
+            .iter()
+            .map(|g| plain_text_content(&g.kind).unwrap_or_default())
+            .collect();
+        if merged_content != expected {
+            return Ok(None);
+        }
+        result.push(Node {
+            id: group[0].id,
+            kind: n.kind.clone(),
+            children: Vec::new(),
+            span: n.span.clone(),
+        });
+    }
+    Ok(Some(result))
 }
 
 /// `old_range`'s immediate left (`old_before`'s last Node) and right

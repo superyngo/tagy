@@ -8,9 +8,11 @@
 //! `RenameAttribute` — see `docs/plan/2026-12-07-tagy-core-m3-plan.md`. M4
 //! adds the first two Intents that *do* change Node count — `InsertNode`,
 //! `DeleteNode` (Node-only, no Extent yet) — see
-//! `docs/plan/2026-12-07-tagy-core-m4-plan.md`. A file that does not parse,
-//! or whose extension isn't recognized, is still a hard load error — Repair
-//! and real Dialect detection are later work (see
+//! `docs/plan/2026-12-07-tagy-core-m4-plan.md`. M5 adds `Wrap`/`Unwrap`
+//! (single target only), reusing the same structural-replace mechanism —
+//! see `docs/plan/2026-12-07-tagy-core-m5-plan.md`. A file that does not
+//! parse, or whose extension isn't recognized, is still a hard load error —
+//! Repair and real Dialect detection are later work (see
 //! `docs/plan/2026-12-07-tagy-core-m1-plan.md`, "Not in M1").
 
 use crate::edit::{self, Refusal};
@@ -38,8 +40,10 @@ pub enum LoadError {
 /// Attributes; `EditComment` a Comment's text; `EditDeclaration` a
 /// Declaration's body. M4 adds `InsertNode`/`DeleteNode`, the first two
 /// that change Node count (§Node identity: every other Node keeps its id).
-/// Wrap/Unwrap, Remark, move/copy/paste, search/filter, undo/redo are later
-/// work (see the M4 plan, "Not in M4").
+/// M5 adds `Wrap`/`Unwrap` (single target only), which change Node count or
+/// nesting while carrying the surviving Node(s)' ids across the shape
+/// change. Remark, move/copy/paste, search/filter, undo/redo are later work
+/// (see the M5 plan, "Not in M5").
 #[derive(Debug, Clone)]
 pub enum Intent {
     SelectNode(NodeId),
@@ -60,6 +64,16 @@ pub enum Intent {
     /// (leading comments, Trailing comment, Trailing blank lines; see the
     /// M4 plan, "Not in M4"). Refused for a document's only root Element.
     DeleteNode(NodeId),
+    /// Puts a new Element, with the given tag, around the target Node
+    /// (single target only — adjacent-sibling Wrap is the M5 plan's "Not in
+    /// M5"). The wrapped Node keeps its id; the new wrapper Element gets a
+    /// fresh one.
+    Wrap(NodeId, String),
+    /// Removes the target Element, keeping its children in place in order
+    /// (§Node identity: each child keeps its id). Refused for a Leaf node
+    /// (nothing to unwrap) or a top-level target (the M5 plan's "Open
+    /// questions").
+    Unwrap(NodeId),
 }
 
 /// Where `InsertNode` places its new text relative to the target Node.
@@ -72,7 +86,8 @@ pub enum InsertPosition {
 }
 
 /// One open document (§Session). M1: XML, read-only. M2/M3: the six
-/// content-only mutating Intents. M4: `InsertNode`/`DeleteNode`.
+/// content-only mutating Intents. M4: `InsertNode`/`DeleteNode`. M5:
+/// `Wrap`/`Unwrap`.
 #[derive(Debug)]
 pub struct Session {
     /// Live source text: the original text with every committed edit
@@ -82,9 +97,9 @@ pub struct Session {
     collapse: CollapseState,
     selected: Option<NodeId>,
     /// Next never-yet-used Node id (§Node identity): seeded from
-    /// `project`'s Node count at `load`, only ever incremented — by
-    /// `InsertNode`/`DeleteNode`'s structural-replace mechanism — never
-    /// reused, even across a Node's own deletion.
+    /// `project`'s Node count at `load`, only ever incremented — by the
+    /// structural-replace mechanism (`InsertNode`/`DeleteNode`/`Wrap`/
+    /// `Unwrap`) — never reused, even across a Node's own deletion.
     next_id: u32,
 }
 
@@ -135,6 +150,8 @@ impl Session {
             Intent::EditDeclaration(id, new_content) => self.edit_declaration(id, new_content),
             Intent::InsertNode(id, position, text) => self.insert_node(id, position, text),
             Intent::DeleteNode(id) => self.delete_node(id),
+            Intent::Wrap(id, tag) => self.wrap(id, tag),
+            Intent::Unwrap(id) => self.unwrap(id),
         }
     }
 
@@ -498,6 +515,81 @@ impl Session {
             &self.text,
             span,
             String::new(),
+            &old_nodes,
+            &parent_path,
+            index..index + 1,
+            &mut self.next_id,
+        )?;
+        self.text = new_text;
+        self.nodes = new_nodes;
+        Ok(())
+    }
+
+    /// `Wrap`: replaces the target's own whole span with `<tag>` + the
+    /// target's own original source text + `</tag>`. Runs through the
+    /// structural-replace mechanism (§Node identity, M5): the wrapped Node
+    /// keeps its id, the new wrapper Element gets a fresh one. Refused when
+    /// the target doesn't exist, or the result doesn't reparse into a clean
+    /// wrap at that one point (an invalid tag Name is caught by the
+    /// reparse and refused generically, the same convention `RenameTag`
+    /// already uses).
+    fn wrap(&mut self, target: NodeId, tag: String) -> Result<(), Refusal> {
+        let node = find(&self.nodes, target).ok_or_else(|| refusal("no such Node"))?;
+        let span = node.span.clone();
+        let inner = self.text[span.clone()].to_string();
+
+        let mut parent_path = edit::locate(&self.nodes, target).expect("target just found by find");
+        let index = parent_path.pop().expect("path to a Node is never empty");
+
+        let old_nodes = self.nodes.clone();
+        let (new_text, new_nodes) = edit::apply_structural(
+            &self.text,
+            span,
+            format!("<{tag}>{inner}</{tag}>"),
+            &old_nodes,
+            &parent_path,
+            index..index + 1,
+            &mut self.next_id,
+        )?;
+        self.text = new_text;
+        self.nodes = new_nodes;
+        Ok(())
+    }
+
+    /// `Unwrap`: replaces the target Element's whole span with the
+    /// concatenation of its children's own source text, in order (empty
+    /// when it has none — the Element simply disappears). Runs through the
+    /// structural-replace mechanism: each child keeps its id, the removed
+    /// Element's own id is never reused (M5). Refused when the target
+    /// doesn't exist, isn't an Element (a Leaf node has nothing to
+    /// unwrap), or sits at the top level (would leave the document without
+    /// exactly one root Element — the same blanket rule `DeleteNode`
+    /// applies to the sole root Element).
+    fn unwrap(&mut self, target: NodeId) -> Result<(), Refusal> {
+        let node = find(&self.nodes, target).ok_or_else(|| refusal("no such Node"))?;
+        if !matches!(node.kind, NodeKind::Element { .. }) {
+            return Err(refusal("Unwrap targets an Element"));
+        }
+        let span = node.span.clone();
+        let inner: String = node
+            .children
+            .iter()
+            .map(|c| self.text[c.span.clone()].to_string())
+            .collect();
+
+        let mut parent_path = edit::locate(&self.nodes, target).expect("target just found by find");
+        let index = parent_path.pop().expect("path to a Node is never empty");
+        if parent_path.is_empty() {
+            return Err(refusal(
+                "cannot unwrap a top-level Node, the document needs exactly one root Element",
+            ));
+        }
+
+        let old_nodes = self.nodes.clone();
+        let (new_text, new_nodes) = edit::apply_structural(
+            &self.text,
+            span,
+            inner,
             &old_nodes,
             &parent_path,
             index..index + 1,

@@ -3,6 +3,7 @@
 ## [Unreleased]
 
 ### 2026-12-07
+- feat: tagy-core M5 — `Wrap` (puts a new Element around a target Node) and `Unwrap` (removes an Element, keeping its children in place), both single-target; `edit.rs`'s structural-replace gains `wrap_shape`/`unwrap_shape`, carrying ids through the shape change, with `unwrap_shape` also tolerating a hoisted child merging with the Element's own former neighbor into one Text Node (a lossless reparse consequence, found during implementation and extended with owner approval); close O10
 - docs: open O10 in BACKLOG, draft the tagy-core M5 plan (Wrap/Unwrap Intents, a `splice` extension that carries a Node's id through a shape change inside the touched range) — awaiting approval before code starts
 - feat: tagy-core M4 — `InsertNode` (before/after/inside, from typed markup text) and `DeleteNode` (Node-only), the first Intents that change Node count; `edit.rs` gains a structural-replace mechanism (`apply_structural`/`locate`/`structural_replace`/`splice`) that carries every untouched Node's id across the edit and assigns fresh ids to new ones, via a new `Node.span`/`Session.next_id`; also tolerates a delete merging two adjacent whitespace Text Nodes into one, a lossless reparse consequence rather than a Refusal; close O9
 - docs: open O9 in BACKLOG, draft the tagy-core M4 plan (InsertNode/DeleteNode Intents, the structural-replace mechanism for Node-count-changing edits) — awaiting approval before code starts

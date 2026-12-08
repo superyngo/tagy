@@ -710,3 +710,148 @@ fn delete_node_refuses_an_id_that_no_longer_exists() {
     let err = session.dispatch(Intent::DeleteNode(book_id)).unwrap_err();
     assert!(!err.message.is_empty());
 }
+
+// --- Wrap / Unwrap (M5) ---------------------------------------------------
+
+#[test]
+fn wrap_puts_a_new_element_around_the_target_keeping_its_id() {
+    let text = fixture("basic.xml");
+    let mut session = Session::load(&text, "basic.xml").unwrap();
+    let price_id = row_id(&session, "price currency=\"USD\"");
+    let before_ids = all_ids(&session);
+
+    session
+        .dispatch(Intent::Wrap(price_id, "meta".to_string()))
+        .unwrap();
+    let new_text = session.serialize();
+
+    assert!(new_text.contains("<meta><price currency=\"USD\">9.99</price></meta>"));
+    assert_eq!(row_id(&session, "price currency=\"USD\""), price_id);
+    let wrapper_id = row_id(&session, "meta");
+    assert!(
+        !before_ids.contains(&wrapper_id),
+        "the wrapper Element must get an id never seen before"
+    );
+}
+
+#[test]
+fn wrap_a_text_node_keeps_its_id() {
+    let text = fixture("basic.xml");
+    let mut session = Session::load(&text, "basic.xml").unwrap();
+    let title_id = row_id(&session, "title");
+    session.dispatch(Intent::ToggleCollapse(title_id)).unwrap();
+    let text_id = row_id(&session, "Example");
+
+    session
+        .dispatch(Intent::Wrap(text_id, "em".to_string()))
+        .unwrap();
+    let new_text = session.serialize();
+
+    assert!(new_text.contains("<title><em>Example</em></title>"));
+    // The new "em" wrapper defaults to collapsed (a non-whitespace Text
+    // child), same as "title" did — expand it to see "Example" again.
+    let em_id = row_id(&session, "em");
+    session.dispatch(Intent::ToggleCollapse(em_id)).unwrap();
+    assert_eq!(row_id(&session, "Example"), text_id);
+}
+
+#[test]
+fn wrap_refuses_an_id_that_no_longer_exists() {
+    let text = fixture("basic.xml");
+    let mut session = Session::load(&text, "basic.xml").unwrap();
+    let price_id = row_id(&session, "price currency=\"USD\"");
+    session.dispatch(Intent::DeleteNode(price_id)).unwrap();
+
+    let err = session
+        .dispatch(Intent::Wrap(price_id, "meta".to_string()))
+        .unwrap_err();
+    assert!(!err.message.is_empty());
+}
+
+#[test]
+fn wrap_refuses_a_tag_that_fails_to_reparse() {
+    let text = fixture("basic.xml");
+    let mut session = Session::load(&text, "basic.xml").unwrap();
+    let price_id = row_id(&session, "price currency=\"USD\"");
+
+    let err = session
+        .dispatch(Intent::Wrap(price_id, "not valid".to_string()))
+        .unwrap_err();
+    assert!(!err.message.is_empty());
+    assert_eq!(session.serialize(), text);
+}
+
+#[test]
+fn unwrap_removes_exactly_the_open_and_close_tags_keeping_children_in_place() {
+    let text = fixture("basic.xml");
+    let mut session = Session::load(&text, "basic.xml").unwrap();
+    let book_id = row_id(&session, "book id=\"b1\" lang=\"en\"");
+
+    session.dispatch(Intent::Unwrap(book_id)).unwrap();
+    let new_text = session.serialize();
+
+    let open_start = text.find("<book").unwrap();
+    let open_end = text[open_start..].find('>').unwrap() + open_start + 1;
+    let close_start = text.find("</book>").unwrap();
+    let close_end = close_start + "</book>".len();
+    let expected = format!(
+        "{}{}{}",
+        &text[..open_start],
+        &text[open_end..close_start],
+        &text[close_end..]
+    );
+    assert_eq!(
+        new_text, expected,
+        "unwrap must remove exactly the open/close tags"
+    );
+}
+
+#[test]
+fn unwrap_keeps_each_childs_id_and_never_reuses_the_unwrapped_elements_id() {
+    let text = fixture("basic.xml");
+    let mut session = Session::load(&text, "basic.xml").unwrap();
+    let book_id = row_id(&session, "book id=\"b1\" lang=\"en\"");
+    let title_id = row_id(&session, "title");
+    let price_id = row_id(&session, "price currency=\"USD\"");
+
+    session.dispatch(Intent::Unwrap(book_id)).unwrap();
+
+    assert_eq!(row_id(&session, "title"), title_id);
+    assert_eq!(row_id(&session, "price currency=\"USD\""), price_id);
+    assert!(!all_ids(&session).contains(&book_id));
+}
+
+#[test]
+fn unwrap_refuses_a_leaf_node() {
+    let text = fixture("basic.xml");
+    let mut session = Session::load(&text, "basic.xml").unwrap();
+    let title_id = row_id(&session, "title");
+    session.dispatch(Intent::ToggleCollapse(title_id)).unwrap();
+    let text_id = row_id(&session, "Example");
+
+    let err = session.dispatch(Intent::Unwrap(text_id)).unwrap_err();
+    assert!(!err.message.is_empty());
+    assert_eq!(session.serialize(), text);
+}
+
+#[test]
+fn unwrap_refuses_the_top_level_root_element() {
+    let text = fixture("basic.xml");
+    let mut session = Session::load(&text, "basic.xml").unwrap();
+    let catalog_id = row_id(&session, "catalog");
+
+    let err = session.dispatch(Intent::Unwrap(catalog_id)).unwrap_err();
+    assert!(!err.message.is_empty());
+    assert_eq!(session.serialize(), text);
+}
+
+#[test]
+fn unwrap_refuses_an_id_that_no_longer_exists() {
+    let text = fixture("basic.xml");
+    let mut session = Session::load(&text, "basic.xml").unwrap();
+    let price_id = row_id(&session, "price currency=\"USD\"");
+    session.dispatch(Intent::DeleteNode(price_id)).unwrap();
+
+    let err = session.dispatch(Intent::Unwrap(price_id)).unwrap_err();
+    assert!(!err.message.is_empty());
+}

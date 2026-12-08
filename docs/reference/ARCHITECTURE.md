@@ -21,7 +21,8 @@ a host.
 - `src/tree/`: the Document tree. `node.rs` defines `Node`/`NodeId`/`NodeKind` (W8, §Document
   tree), plus a source span per editable span (a Leaf's content span — a Declaration's is its body
   only, delimiters excluded — an Element's open/close tag-name spans and whole open-tag span), and
-  a whole-Node span (delimiters included) used to splice `InsertNode`/`DeleteNode`.
+  a whole-Node span (delimiters included) used to splice `InsertNode`/`DeleteNode`/`Wrap`/
+  `Unwrap`.
   `project.rs` walks a parsed rowan tree into the ordered top-level Nodes, assigning `NodeId`s
   depth-first in source order, capturing those spans, and returning the next never-yet-used id
   alongside the Nodes so `Session::load` can seed its own id allocator.
@@ -36,16 +37,21 @@ a host.
   and projects the same way, then `structural_replace` carries every untouched Node's old id
   across the edit (locating it by `locate`'s index path, since the fresh reparse's ids are
   meaningless) and `splice` assigns fresh ids, recursively, to the one parent/range the edit
-  actually touched. `splice` also tolerates one special shape: a delete whose two immediate
-  neighbors are both plain Text Nodes merges them into one on reparse (two text runs joining once
-  whatever separated them is gone) — not a mismatch, so `merge_boundary_text` carries it rather
-  than refusing it.
+  actually touched. `splice` also tolerates two special shapes, ahead of that default: a delete
+  whose two immediate neighbors are both plain Text Nodes merges them into one on reparse (two
+  text runs joining once whatever separated them is gone) — `merge_boundary_text` carries it
+  rather than refusing it; and a `Wrap`/`Unwrap` of a single Node — `wrap_shape`/`unwrap_shape`
+  (M5) carry the surviving Node(s)' ids across the shape change, `unwrap_shape` additionally
+  tolerating the same kind of boundary text merge at either (or both) edges of the hoisted
+  children, since hoisting them can newly put a plain Text child next to a plain Text Node that
+  used to sit outside the unwrapped Element.
 - `src/session.rs` / `src/snapshot.rs`: the Session seam — the only public surface (`Session::
   load`, `dispatch`, `snapshot`, `serialize`) and the Snapshot/View row shapes hosts read. Current
   scope: one Source format (XML, strict parse). Intents: `SelectNode`/`ToggleCollapse` (read-only,
   M1); `EditText`/`RenameTag`/`SetAttribute`/`RemoveAttribute` (M2); `RenameAttribute`/
   `EditComment`/`EditDeclaration` (M3) — none of which change the tree's shape; `InsertNode`/
-  `DeleteNode` (M4) — the first two that change Node count, Node-only (no Extent yet). `Session`
+  `DeleteNode` (M4), `Wrap`/`Unwrap` (M5) — the Intents that change Node count, Node-only (no
+  Extent yet). `Session`
   keeps a `next_id` counter, seeded at `load`, that only ever grows. `dispatch` returns
   `Result<(), Refusal>`; `serialize` returns the live text reflecting every committed edit.
 - `examples/smoke.rs`: a manual smoke-test binary, not a host — loads a file from argv and prints
@@ -56,10 +62,10 @@ a host.
 - `tests/roundtrip.rs`: Session-seam integration tests (load, dispatch, snapshot, serialize) —
   the pattern every later test should follow (per the O1 spec's Testing Decisions: "a good test
   drives the Session only").
-- `tests/intents.rs`: Session-seam integration tests for M2-M4's nine mutating Intents — one
+- `tests/intents.rs`: Session-seam integration tests for M2-M5's eleven mutating Intents — one
   success and one refusal path per Intent, a hand-rolled "changed only the targeted span"
-  byte-diff check per content-only success case, and for `InsertNode`/`DeleteNode` an "every
-  untouched Node kept its id" check instead, since those change Node count.
+  byte-diff check per content-only success case, and for `InsertNode`/`DeleteNode`/`Wrap`/`Unwrap`
+  an "every untouched Node kept its id" check instead, since those change Node count.
 - `tests/no_fs_gate.rs`: fails if `tagy-core`'s runtime code uses `std::fs`, `std::process`, or
   `std::env`.
 - Unit tests under `src/syntax/xml.rs`, `src/tree/project.rs`, and `src/tree/view.rs` cover parser

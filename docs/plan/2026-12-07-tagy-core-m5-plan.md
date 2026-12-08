@@ -1,6 +1,6 @@
 # tagy-core M5: Wrap and Unwrap Intents (XML)
 
-Status: Draft
+Status: Done
 
 **Goal:** add `Wrap` (puts a new Element, with a caller-given tag, around one target Node) and
 `Unwrap` (removes a target Element, keeping its children in place) — the next two **Intents**
@@ -78,16 +78,20 @@ crates/tagy-core/tests/
 
 **Files:** `crates/tagy-core/src/edit.rs`
 
-- [ ] Add a Wrap-shape and an Unwrap-shape check to `splice`, parallel to and alongside
+- [x] Add a Wrap-shape and an Unwrap-shape check to `splice`, parallel to and alongside
       `merge_boundary_text` — tried before falling back to "assign everything in the touched
       range a fresh id", same order `merge_boundary_text` already uses relative to the normal
       path.
-- [ ] Wrap shape: carry the old target's id onto the new wrapper's single matching child,
+- [x] Wrap shape: carry the old target's id onto the new wrapper's single matching child,
       recursively (reusing `carry_ids`); the wrapper Element itself gets a fresh id from
       `next_id`.
-- [ ] Unwrap shape: carry the old Element's children's ids onto their matching new-tree
-      counterparts, one-for-one, recursively; the old Element's own id is dropped.
-- [ ] Anything that matches neither shape (including a Wrap/Unwrap that also changed the target's
+- [x] Unwrap shape: carry the old Element's children's ids onto their matching new-tree
+      counterparts, one-for-one, recursively; the old Element's own id is dropped. Extended
+      during implementation, with owner approval: hoisting a child next to the Element's own
+      former neighbor can newly put two plain Text Nodes side by side, which the reparse merges
+      into one — `unwrap_shape` carries that merge too, at either (or both) edges, rather than
+      refusing it (same lossless-merge rule as `merge_boundary_text`).
+- [x] Anything that matches neither shape (including a Wrap/Unwrap that also changed the target's
       own content, not just its wrapping) keeps M4's existing fresh-id fallback — conservative by
       default, same as today.
 
@@ -100,11 +104,11 @@ Session-level tests, same as M4's Task 2.
 **Files:** `crates/tagy-core/src/session.rs`, `crates/tagy-core/src/lib.rs` (if a new public type
 is needed — none expected, `Wrap` only adds a `String` tag parameter)
 
-- [ ] `Intent::Wrap(NodeId, String)`: replaces the target's own whole span (`Node.span`, M4) with
+- [x] `Intent::Wrap(NodeId, String)`: replaces the target's own whole span (`Node.span`, M4) with
       `<tag>` + the target's original source text (sliced from that same span) + `</tag>`.
       Runs through `apply_structural` exactly like `DeleteNode`: `parent_path`/`old_range` are the
       target's own index, computed the same way.
-- [ ] Refused when the target does not exist, or the result does not reparse into a clean
+- [x] Refused when the target does not exist, or the result does not reparse into a clean
       replacement at that one point (an invalid tag Name is caught by the reparse and refused
       generically, the same convention `RenameTag` already uses — no upfront Name validation).
 
@@ -117,11 +121,11 @@ id, or with an unparseable tag, is refused with `serialize()` unchanged.
 
 **Files:** `crates/tagy-core/src/session.rs`
 
-- [ ] `Intent::Unwrap(NodeId)`: replaces the target's whole span with the concatenation of its
+- [x] `Intent::Unwrap(NodeId)`: replaces the target's whole span with the concatenation of its
       children's own source text, in order (empty string when it has no children — the Element
       simply disappears). Runs through `apply_structural`: the target's own index in its parent's
       children list is replaced by however many children it had.
-- [ ] Refused when the target does not exist, is not an Element (a Leaf node has nothing to
+- [x] Refused when the target does not exist, is not an Element (a Leaf node has nothing to
       unwrap), or sits at the top level (unwrapping it would leave the document without exactly
       one root Element — the same blanket rule `DeleteNode` already applies to the sole root
       Element, see "Open questions").
@@ -135,9 +139,10 @@ never reused; unwrapping a nonexistent id, a Leaf node, or a top-level Element i
 
 **Files:** `crates/tagy-core/tests/intents.rs`
 
-- [ ] Collect Tasks 2-3's acceptance tests into the existing file, same shape as M2-M4's.
-- [ ] A shared "id survived under its new parent/position" helper, next to M4's "every untouched
-      Node kept its id" one.
+- [x] Collect Tasks 2-3's acceptance tests into the existing file, same shape as M2-M4's.
+- [x] A shared "id survived under its new parent/position" helper, next to M4's "every untouched
+      Node kept its id" one — in practice the same `row_id`/`all_ids` helpers M4 already uses,
+      asserted inline per test (M4 never needed a separate function either).
 
 **Acceptance:** `cargo test -p tagy-core` green; `cargo check -p tagy-core --target
 wasm32-unknown-unknown` and `tests/no_fs_gate.rs` still pass unchanged.
@@ -147,11 +152,11 @@ wasm32-unknown-unknown` and `tests/no_fs_gate.rs` still pass unchanged.
 **Files:** `CHANGELOG.md`, `docs/plan/BACKLOG.md` (open and close this plan's row),
 `docs/reference/ARCHITECTURE.md`, `docs/plan/README.md`
 
-- [ ] `docs/reference/ARCHITECTURE.md`: add the two new Intents and `splice`'s Wrap/Unwrap id-carry
+- [x] `docs/reference/ARCHITECTURE.md`: add the two new Intents and `splice`'s Wrap/Unwrap id-carry
       case to the current-state module description.
-- [ ] Close this plan's BACKLOG row; move this plan from "In progress" to "Landed" in
+- [x] Close this plan's BACKLOG row; move this plan from "In progress" to "Landed" in
       `docs/plan/README.md`.
-- [ ] CHANGELOG entry.
+- [x] CHANGELOG entry.
 
 **Acceptance:** same doc-closing mechanics as M1-M4's closing tasks.
 
