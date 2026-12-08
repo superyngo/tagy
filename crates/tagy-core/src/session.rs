@@ -13,9 +13,11 @@
 //! see `docs/plan/2026-12-07-tagy-core-m5-plan.md`. M6 adds `Remark`/
 //! `Unremark` — see `docs/plan/2026-12-08-tagy-core-m6-plan.md`. M7 adds
 //! `Move` (up/down, same-parent swap only) — see
-//! `docs/plan/2026-12-08-tagy-core-m7-plan.md`. A file that does not
-//! parse, or whose extension isn't recognized, is still a hard load error —
-//! Repair and real Dialect detection are later work (see
+//! `docs/plan/2026-12-08-tagy-core-m7-plan.md`. M8 adds `copy`/`cut`, plain
+//! methods rather than Intents (`Paste` needs no new code — it already is
+//! `InsertNode`) — see `docs/plan/2026-12-08-tagy-core-m8-plan.md`. A file
+//! that does not parse, or whose extension isn't recognized, is still a
+//! hard load error — Repair and real Dialect detection are later work (see
 //! `docs/plan/2026-12-07-tagy-core-m1-plan.md`, "Not in M1").
 
 use crate::edit::{self, Refusal};
@@ -120,7 +122,8 @@ pub enum MoveDirection {
 
 /// One open document (§Session). M1: XML, read-only. M2/M3: the six
 /// content-only mutating Intents. M4: `InsertNode`/`DeleteNode`. M5:
-/// `Wrap`/`Unwrap`. M6: `Remark`/`Unremark`. M7: `Move`.
+/// `Wrap`/`Unwrap`. M6: `Remark`/`Unremark`. M7: `Move`. M8: `copy`/`cut`
+/// (plain methods, not Intents).
 #[derive(Debug)]
 pub struct Session {
     /// Live source text: the original text with every committed edit
@@ -816,6 +819,27 @@ impl Session {
     /// trip: unedited bytes are never touched).
     pub fn serialize(&self) -> String {
         self.text.clone()
+    }
+
+    /// `Copy` (M8): the target Node's own source text — not its Extent (no
+    /// leading comments, Trailing comment, or Trailing blank lines), the
+    /// same Node-only scope `DeleteNode`/`Move` already settled. Read-only:
+    /// never mutates the document; the host is responsible for the
+    /// clipboard itself. Not an Intent — `dispatch`'s `Result<(), Refusal>`
+    /// has nowhere to carry the returned text.
+    pub fn copy(&self, target: NodeId) -> Result<String, Refusal> {
+        let node = find(&self.nodes, target).ok_or_else(|| refusal("no such Node"))?;
+        Ok(self.text[node.span.clone()].to_string())
+    }
+
+    /// `Cut` (M8): `copy`, then `delete_node`. Refused the same way each of
+    /// those already refuses (a nonexistent id, or deleting the document's
+    /// only root Element) — the document is left untouched by a refused
+    /// `delete_node`, since `copy` never mutates it.
+    pub fn cut(&mut self, target: NodeId) -> Result<String, Refusal> {
+        let text = self.copy(target)?;
+        self.delete_node(target)?;
+        Ok(text)
     }
 }
 

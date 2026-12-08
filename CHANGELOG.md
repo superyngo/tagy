@@ -2,6 +2,9 @@
 
 ## [Unreleased]
 
+### 2026-12-09
+- feat: tagy-core M8 — `copy`/`cut`, plain `Session` methods (not Intents, since `dispatch`'s `Result<(), Refusal>` has nowhere to carry returned text): `copy` returns a target Node's own source text (read-only, Node-only, no Extent), `cut` is `copy` then the existing `delete_node`; `Paste` shipped no new code — re-reading the spec confirmed it already is `InsertNode` (M4); close O13
+
 ### 2026-12-08
 - docs: open O13 in BACKLOG, draft the tagy-core M8 plan (`Copy`/`Cut` as plain `Session` methods, not Intents; `Paste` documented as already being `InsertNode`, no new code) — awaiting approval before code starts
 - feat: tagy-core M7 — `Move` (`MoveDirection::Up`/`Down`), the first reordering Intent: swaps a target Node with its nearest sibling in that direction that is not hidden whitespace (W7), same parent only; `edit.rs`'s structural-replace gains `move_shape`, carrying both swapped endpoints' ids onto their new position and every skipped Node's id onto its own unmoved position; new **Move** glossary entry; close O12

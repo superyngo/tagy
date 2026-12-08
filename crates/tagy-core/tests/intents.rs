@@ -1197,3 +1197,71 @@ fn move_refuses_an_id_that_no_longer_exists() {
         .unwrap_err();
     assert!(!err.message.is_empty());
 }
+
+// --- Copy / Cut (M8) -------------------------------------------------------
+
+#[test]
+fn copy_returns_exactly_the_targets_own_source_text() {
+    let text = fixture("basic.xml");
+    let session = Session::load(&text, "basic.xml").unwrap();
+    let book_id = row_id(&session, "book id=\"b1\" lang=\"en\"");
+
+    let copied = session.copy(book_id).unwrap();
+
+    let book_start = text.find("<book").unwrap();
+    let book_end = text.find("</book>").unwrap() + "</book>".len();
+    assert_eq!(copied, text[book_start..book_end]);
+    assert_eq!(session.serialize(), text, "copy must never mutate");
+}
+
+#[test]
+fn copy_refuses_an_id_that_no_longer_exists() {
+    let text = fixture("basic.xml");
+    let mut session = Session::load(&text, "basic.xml").unwrap();
+    let book_id = row_id(&session, "book id=\"b1\" lang=\"en\"");
+    session.dispatch(Intent::DeleteNode(book_id)).unwrap();
+
+    let err = session.copy(book_id).unwrap_err();
+    assert!(!err.message.is_empty());
+}
+
+#[test]
+fn cut_returns_the_copied_text_and_removes_exactly_that_node() {
+    let text = fixture("basic.xml");
+    let mut session = Session::load(&text, "basic.xml").unwrap();
+    let catalog_id = row_id(&session, "catalog");
+    let book_id = row_id(&session, "book id=\"b1\" lang=\"en\"");
+
+    let book_start = text.find("<book").unwrap();
+    let book_end = text.find("</book>").unwrap() + "</book>".len();
+    let expected_cut = text[book_start..book_end].to_string();
+    let expected_text = format!("{}{}", &text[..book_start], &text[book_end..]);
+
+    let cut = session.cut(book_id).unwrap();
+
+    assert_eq!(cut, expected_cut);
+    assert_eq!(session.serialize(), expected_text);
+    assert_eq!(row_id(&session, "catalog"), catalog_id);
+}
+
+#[test]
+fn cut_refuses_the_documents_only_root_element_leaving_it_unchanged() {
+    let text = fixture("basic.xml");
+    let mut session = Session::load(&text, "basic.xml").unwrap();
+    let catalog_id = row_id(&session, "catalog");
+
+    let err = session.cut(catalog_id).unwrap_err();
+    assert!(!err.message.is_empty());
+    assert_eq!(session.serialize(), text);
+}
+
+#[test]
+fn cut_refuses_an_id_that_no_longer_exists() {
+    let text = fixture("basic.xml");
+    let mut session = Session::load(&text, "basic.xml").unwrap();
+    let book_id = row_id(&session, "book id=\"b1\" lang=\"en\"");
+    session.dispatch(Intent::DeleteNode(book_id)).unwrap();
+
+    let err = session.cut(book_id).unwrap_err();
+    assert!(!err.message.is_empty());
+}

@@ -56,21 +56,28 @@ a host.
   target's "neighbouring sibling", ahead of `view.rs` actually hiding those rows (not wired up
   yet, M1-M7).
 - `src/session.rs` / `src/snapshot.rs`: the Session seam — the only public surface (`Session::
-  load`, `dispatch`, `snapshot`, `serialize`) and the Snapshot/View row shapes hosts read. Current
-  scope: one Source format (XML, strict parse). Intents: `SelectNode`/`ToggleCollapse` (read-only,
-  M1); `EditText`/`RenameTag`/`SetAttribute`/`RemoveAttribute` (M2); `RenameAttribute`/
-  `EditComment`/`EditDeclaration` (M3) — none of which change the tree's shape; `InsertNode`/
-  `DeleteNode` (M4), `Wrap`/`Unwrap` (M5), `Remark`/`Unremark` (M6), `Move` (M7) — the Intents
-  that change Node count or order, Node-only (no Extent yet). `Wrap`/`Unwrap`/`Move` carry the
-  affected Node(s)' ids across the edit; `Remark`/`Unremark` do not — a `Remark`'d Node (or run
-  of adjacent siblings) becomes a Comment with a fresh id, and `Unremark` gives every restored
-  Node a fresh id too (§Node identity). `Remark` targets `Vec<NodeId>`, the first multi-target
-  Intent: refused unless every id exists, shares one parent, and the set's indices (sorted) are a
-  contiguous, gap-free, repeat-free run. `Move` takes a `MoveDirection` (`Up`/`Down`) and swaps
-  the target with its nearest sibling in that direction that isn't `is_hidden_whitespace` — same
-  parent only, not yet into another parent. `Session`
-  keeps a `next_id` counter, seeded at `load`, that only ever grows. `dispatch` returns
-  `Result<(), Refusal>`; `serialize` returns the live text reflecting every committed edit.
+  load`, `dispatch`, `snapshot`, `serialize`, `copy`, `cut`) and the Snapshot/View row shapes
+  hosts read. Current scope: one Source format (XML, strict parse). Intents: `SelectNode`/
+  `ToggleCollapse` (read-only, M1); `EditText`/`RenameTag`/`SetAttribute`/`RemoveAttribute` (M2);
+  `RenameAttribute`/`EditComment`/`EditDeclaration` (M3) — none of which change the tree's shape;
+  `InsertNode`/`DeleteNode` (M4), `Wrap`/`Unwrap` (M5), `Remark`/`Unremark` (M6), `Move` (M7) —
+  the Intents that change Node count or order, Node-only (no Extent yet). `Wrap`/`Unwrap`/`Move`
+  carry the affected Node(s)' ids across the edit; `Remark`/`Unremark` do not — a `Remark`'d Node
+  (or run of adjacent siblings) becomes a Comment with a fresh id, and `Unremark` gives every
+  restored Node a fresh id too (§Node identity). `Remark` targets `Vec<NodeId>`, the first
+  multi-target Intent: refused unless every id exists, shares one parent, and the set's indices
+  (sorted) are a contiguous, gap-free, repeat-free run. `Move` takes a `MoveDirection` (`Up`/
+  `Down`) and swaps the target with its nearest sibling in that direction that isn't
+  `is_hidden_whitespace` — same parent only, not yet into another parent. `copy`/`cut` (M8) are
+  plain `Session` methods, not Intents — `dispatch`'s `Result<(), Refusal>` has nowhere to carry
+  returned text — `copy` slices the target's own `Node.span` out of `self.text` (read-only,
+  Node-only, no Extent), `cut` is `copy` then the existing `delete_node`, refusing (document
+  untouched) under the same rules `delete_node` already does. `Paste` needs no new mechanism: it
+  is `InsertNode` (M4) under a different name — splicing caller-given text at a position and
+  reparsing is exactly what un-Remark and Paste both call "parse a fragment in the target
+  context". `Session` keeps a `next_id` counter, seeded at `load`, that only ever grows.
+  `dispatch` returns `Result<(), Refusal>`; `serialize` returns the live text reflecting every
+  committed edit.
 - `examples/smoke.rs`: a manual smoke-test binary, not a host — loads a file from argv and prints
   its rows plus a round-trip check.
 
@@ -79,14 +86,15 @@ a host.
 - `tests/roundtrip.rs`: Session-seam integration tests (load, dispatch, snapshot, serialize) —
   the pattern every later test should follow (per the O1 spec's Testing Decisions: "a good test
   drives the Session only").
-- `tests/intents.rs`: Session-seam integration tests for M2-M7's fourteen mutating Intents — one
-  success and one refusal path per Intent, a hand-rolled "changed only the targeted span"
-  byte-diff check per content-only success case, and for `InsertNode`/`DeleteNode`/`Wrap`/
-  `Unwrap`/`Remark`/`Unremark`/`Move` an "every untouched Node kept its id, every new/restored/
-  moved Node got a fresh id or kept its own, as the Intent requires" check instead, since those
-  change Node count or order. `Remark`'s contiguity validation and `Move`'s neighbor search each
-  get their own refusal tests (different parents/a gap between targets; no visible neighbor in
-  that direction).
+- `tests/intents.rs`: Session-seam integration tests for M2-M7's fourteen mutating Intents plus
+  M8's `copy`/`cut` plain methods — one success and one refusal path per Intent/method, a
+  hand-rolled "changed only the targeted span" byte-diff check per content-only success case, and
+  for `InsertNode`/`DeleteNode`/`Wrap`/`Unwrap`/`Remark`/`Unremark`/`Move` an "every untouched
+  Node kept its id, every new/restored/moved Node got a fresh id or kept its own, as the Intent
+  requires" check instead, since those change Node count or order. `Remark`'s contiguity
+  validation and `Move`'s neighbor search each get their own refusal tests (different parents/a
+  gap between targets; no visible neighbor in that direction); `cut` additionally checks the
+  document is left unchanged by a refused `delete_node` half.
 - `tests/no_fs_gate.rs`: fails if `tagy-core`'s runtime code uses `std::fs`, `std::process`, or
   `std::env`.
 - Unit tests under `src/syntax/xml.rs`, `src/tree/project.rs`, and `src/tree/view.rs` cover parser

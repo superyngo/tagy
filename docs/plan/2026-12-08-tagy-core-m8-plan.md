@@ -1,6 +1,6 @@
 # tagy-core M8: Copy and Cut (XML)
 
-Status: Draft
+Status: Done
 
 **Goal:** add `Copy` (returns a target Node's own source text) and `Cut` (`Copy` then
 `DeleteNode`) — the two pieces of §Move, copy, and paste that are genuinely new work. `Paste`
@@ -61,9 +61,9 @@ crates/tagy-core/tests/
 
 **Files:** `crates/tagy-core/src/session.rs`
 
-- [ ] `pub fn copy(&self, target: NodeId) -> Result<String, Refusal>`: `find` the target, refused
+- [x] `pub fn copy(&self, target: NodeId) -> Result<String, Refusal>`: `find` the target, refused
       as "no such Node" if absent, else `self.text[node.span.clone()].to_string()`.
-- [ ] `pub fn cut(&mut self, target: NodeId) -> Result<String, Refusal>`: calls `self.copy(target)`
+- [x] `pub fn cut(&mut self, target: NodeId) -> Result<String, Refusal>`: calls `self.copy(target)`
       first (propagating its refusal unchanged), then `self.delete_node(target)` (propagating
       *its* refusal unchanged, document untouched since `copy` never mutates), returning the
       copied text only once both succeed.
@@ -79,12 +79,12 @@ Element" rule.
 **Files:** `CHANGELOG.md`, `docs/plan/BACKLOG.md` (open and close this plan's row),
 `docs/reference/ARCHITECTURE.md`, `docs/plan/README.md`
 
-- [ ] `docs/reference/ARCHITECTURE.md`: document `copy`/`cut` as plain `Session` methods (not
+- [x] `docs/reference/ARCHITECTURE.md`: document `copy`/`cut` as plain `Session` methods (not
       Intents) in the Session seam description, and add one line noting `Paste` is `InsertNode`
       under a different name — no new mechanism.
-- [ ] Close this plan's BACKLOG row; move this plan from "In progress" to "Landed" in
+- [x] Close this plan's BACKLOG row; move this plan from "In progress" to "Landed" in
       `docs/plan/README.md`.
-- [ ] CHANGELOG entry.
+- [x] CHANGELOG entry.
 
 **Acceptance:** same doc-closing mechanics as M1-M7's closing tasks.
 
@@ -92,7 +92,7 @@ Element" rule.
 
 **Files:** `crates/tagy-core/tests/intents.rs`
 
-- [ ] Collect Task 1's acceptance tests into the existing file, same shape as M2-M7's.
+- [x] Collect Task 1's acceptance tests into the existing file, same shape as M2-M7's.
 
 **Acceptance:** `cargo test -p tagy-core` green; `cargo check -p tagy-core --target
 wasm32-unknown-unknown` and `tests/no_fs_gate.rs` still pass unchanged.
