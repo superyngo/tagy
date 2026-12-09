@@ -9,6 +9,7 @@ last checked against the tree — not when it was opened.
 
 | ID | Opened | Verified | Pri | Finding | Evidence | Effort | Acceptance |
 |---|---|---|---|---|---|---|---|
+| O14 | 2026-12-09 | 2026-12-09 | P2 | **tagy-core** M9 plan drafted: `DeleteNode`/`Cut` grow **Extent**-awareness for **Trailing blank lines** only (a new `blank_trim_shape` in `edit.rs`); leading comments, **Trailing comment**, and `Move`'s own Extent-awareness deferred — awaiting owner approval before code starts | `docs/plan/2026-12-09-tagy-core-m9-plan.md` | M | Plan approved, then implemented per its tasks; see the plan's own acceptance per task |
 
 ## Pending verification
 

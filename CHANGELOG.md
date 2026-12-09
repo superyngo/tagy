@@ -3,6 +3,7 @@
 ## [Unreleased]
 
 ### 2026-12-09
+- docs: open O14 in BACKLOG, draft the tagy-core M9 plan (`DeleteNode`/`Cut` grow Extent-awareness for Trailing blank lines only; leading comments, Trailing comment, and `Move`'s own Extent-awareness deferred) — awaiting approval before code starts
 - feat: tagy-core M8 — `copy`/`cut`, plain `Session` methods (not Intents, since `dispatch`'s `Result<(), Refusal>` has nowhere to carry returned text): `copy` returns a target Node's own source text (read-only, Node-only, no Extent), `cut` is `copy` then the existing `delete_node`; `Paste` shipped no new code — re-reading the spec confirmed it already is `InsertNode` (M4); close O13
 
 ### 2026-12-08
