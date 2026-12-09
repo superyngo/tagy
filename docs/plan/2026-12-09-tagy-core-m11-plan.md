@@ -1,6 +1,6 @@
 # tagy-core M11: Move into another parent (XML)
 
-Status: Draft
+Status: Done
 
 **Goal:** add `MoveTo` — the Move gap M7 deferred: repositioning a Node before, after, or inside
 *any* target Node, not just swapping with a same-parent neighbor. Story 53. Reuses M4's two

@@ -1418,3 +1418,175 @@ fn cut_removes_the_leading_comment_but_returns_only_the_targets_own_text() {
     assert_eq!(cut, "<b/>");
     assert_eq!(session.serialize(), "<root>\n  <a/>\n  \n</root>");
 }
+
+// --- MoveTo (M11) -----------------------------------------------------------
+
+#[test]
+fn move_to_before_places_the_moved_node_and_its_subtree_before_any_target() {
+    let text = "<root><a><m><c/></m></a><b><y/></b></root>".to_string();
+    let mut session = Session::load(&text, "x.xml").unwrap();
+    let root_id = row_id(&session, "root");
+    let a_id = row_id(&session, "a");
+    let b_id = row_id(&session, "b");
+    let m_id = row_id(&session, "m");
+    let c_id = row_id(&session, "c");
+    let y_id = row_id(&session, "y");
+
+    session
+        .dispatch(Intent::MoveTo(m_id, y_id, InsertPosition::Before))
+        .unwrap();
+
+    assert_eq!(
+        session.serialize(),
+        "<root><a></a><b><m><c/></m><y/></b></root>"
+    );
+    assert_eq!(row_id(&session, "root"), root_id);
+    assert_eq!(row_id(&session, "a"), a_id);
+    assert_eq!(row_id(&session, "b"), b_id);
+    assert_eq!(row_id(&session, "m"), m_id);
+    assert_eq!(row_id(&session, "c"), c_id);
+    assert_eq!(row_id(&session, "y"), y_id);
+}
+
+#[test]
+fn move_to_after_places_the_moved_node_after_any_target() {
+    let text = "<root><a><m/></a><b><y/></b></root>".to_string();
+    let mut session = Session::load(&text, "x.xml").unwrap();
+    let m_id = row_id(&session, "m");
+    let y_id = row_id(&session, "y");
+
+    session
+        .dispatch(Intent::MoveTo(m_id, y_id, InsertPosition::After))
+        .unwrap();
+
+    assert_eq!(session.serialize(), "<root><a></a><b><y/><m/></b></root>");
+    assert_eq!(row_id(&session, "m"), m_id);
+    assert_eq!(row_id(&session, "y"), y_id);
+}
+
+#[test]
+fn move_to_inside_appends_as_the_targets_last_child_in_another_parent() {
+    let text = "<root><a><m/></a><b><y><z/></y></b></root>".to_string();
+    let mut session = Session::load(&text, "x.xml").unwrap();
+    let m_id = row_id(&session, "m");
+    let y_id = row_id(&session, "y");
+    let z_id = row_id(&session, "z");
+
+    session
+        .dispatch(Intent::MoveTo(m_id, y_id, InsertPosition::Inside))
+        .unwrap();
+
+    assert_eq!(
+        session.serialize(),
+        "<root><a></a><b><y><z/><m/></y></b></root>"
+    );
+    assert_eq!(row_id(&session, "m"), m_id);
+    assert_eq!(row_id(&session, "y"), y_id);
+    assert_eq!(row_id(&session, "z"), z_id);
+}
+
+#[test]
+fn move_to_reorders_within_the_same_parent_to_a_nonadjacent_position() {
+    let text = "<root><a/><b/><c/><d/></root>".to_string();
+    let mut session = Session::load(&text, "x.xml").unwrap();
+    let root_id = row_id(&session, "root");
+    let a_id = row_id(&session, "a");
+    let b_id = row_id(&session, "b");
+    let c_id = row_id(&session, "c");
+    let d_id = row_id(&session, "d");
+
+    session
+        .dispatch(Intent::MoveTo(a_id, d_id, InsertPosition::After))
+        .unwrap();
+
+    assert_eq!(session.serialize(), "<root><b/><c/><d/><a/></root>");
+    assert_eq!(row_id(&session, "root"), root_id);
+    assert_eq!(row_id(&session, "b"), b_id);
+    assert_eq!(row_id(&session, "c"), c_id);
+    assert_eq!(row_id(&session, "d"), d_id);
+    assert_eq!(row_id(&session, "a"), a_id);
+}
+
+#[test]
+fn move_to_refuses_moving_a_node_to_itself() {
+    let text = "<root><a/><b/></root>".to_string();
+    let mut session = Session::load(&text, "x.xml").unwrap();
+    let a_id = row_id(&session, "a");
+
+    let err = session
+        .dispatch(Intent::MoveTo(a_id, a_id, InsertPosition::Before))
+        .unwrap_err();
+    assert!(!err.message.is_empty());
+    assert_eq!(session.serialize(), text);
+}
+
+#[test]
+fn move_to_refuses_moving_a_node_into_its_own_descendant() {
+    let text = "<root><a><b/></a><c/></root>".to_string();
+    let mut session = Session::load(&text, "x.xml").unwrap();
+    let a_id = row_id(&session, "a");
+    let b_id = row_id(&session, "b");
+
+    let err = session
+        .dispatch(Intent::MoveTo(a_id, b_id, InsertPosition::Before))
+        .unwrap_err();
+    assert!(!err.message.is_empty());
+    assert_eq!(session.serialize(), text);
+}
+
+#[test]
+fn move_to_refuses_inside_a_self_closing_element() {
+    let text = "<root><a/><b/></root>".to_string();
+    let mut session = Session::load(&text, "x.xml").unwrap();
+    let a_id = row_id(&session, "a");
+    let b_id = row_id(&session, "b");
+
+    let err = session
+        .dispatch(Intent::MoveTo(b_id, a_id, InsertPosition::Inside))
+        .unwrap_err();
+    assert!(!err.message.is_empty());
+    assert_eq!(session.serialize(), text);
+}
+
+#[test]
+fn move_to_refuses_the_documents_only_root_element() {
+    let text = "<!--c--><root><a/></root>".to_string();
+    let mut session = Session::load(&text, "x.xml").unwrap();
+    let root_id = row_id(&session, "root");
+    let comment_id = row_id(&session, "c");
+
+    let err = session
+        .dispatch(Intent::MoveTo(root_id, comment_id, InsertPosition::Before))
+        .unwrap_err();
+    assert!(!err.message.is_empty());
+    assert_eq!(session.serialize(), text);
+}
+
+#[test]
+fn move_to_refuses_a_nonexistent_moved_id() {
+    let text = "<root><a/><b/></root>".to_string();
+    let mut session = Session::load(&text, "x.xml").unwrap();
+    let a_id = row_id(&session, "a");
+    let b_id = row_id(&session, "b");
+    session.dispatch(Intent::DeleteNode(a_id)).unwrap();
+
+    let err = session
+        .dispatch(Intent::MoveTo(a_id, b_id, InsertPosition::Before))
+        .unwrap_err();
+    assert!(!err.message.is_empty());
+}
+
+#[test]
+fn move_to_refuses_a_nonexistent_target_id() {
+    let text = "<root><a/><b/></root>".to_string();
+    let mut session = Session::load(&text, "x.xml").unwrap();
+    let a_id = row_id(&session, "a");
+    let b_id = row_id(&session, "b");
+    session.dispatch(Intent::DeleteNode(b_id)).unwrap();
+
+    let err = session
+        .dispatch(Intent::MoveTo(a_id, b_id, InsertPosition::Before))
+        .unwrap_err();
+    assert!(!err.message.is_empty());
+    assert_eq!(session.serialize(), "<root><a/></root>");
+}

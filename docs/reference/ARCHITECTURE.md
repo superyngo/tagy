@@ -65,7 +65,11 @@ a host.
   reassigning fresh ones. `is_hidden_whitespace` (also M7) is the "produces no View row" rule
   (W7: a plain Text Node, whitespace-only, containing a line break) that `Move` uses to find a
   target's "neighbouring sibling", ahead of `view.rs` actually hiding those rows (not wired up
-  yet, M1-M10).
+  yet, M1-M11). `carry_moved_ids` (M11) is not a `splice` shape: `MoveTo` calls it directly,
+  after `apply_structural`'s own plain-insert path has already placed the moved Node's text and
+  given it fresh ids, to swap those for the moved Node's own old ones (recursively, its whole
+  subtree) at the one known position it was just placed at — reusing `carry_ids` rather than
+  teaching `splice` a new dual-parent shape (see the M11 plan, "Why two sequential edits").
 - `src/session.rs` / `src/snapshot.rs`: the Session seam — the only public surface (`Session::
   load`, `dispatch`, `snapshot`, `serialize`, `copy`, `cut`) and the Snapshot/View row shapes
   hosts read. Current scope: one Source format (XML, strict parse). Intents: `SelectNode`/
@@ -80,7 +84,13 @@ a host.
   multi-target Intent: refused unless every id exists, shares one parent, and the set's indices
   (sorted) are a contiguous, gap-free, repeat-free run. `Move` takes a `MoveDirection` (`Up`/
   `Down`) and swaps the target with its nearest sibling in that direction that isn't
-  `is_hidden_whitespace` — same parent only, not yet into another parent. `copy`/`cut` (M8) are
+  `is_hidden_whitespace` — same parent only. `MoveTo` (M11) repositions a Node before, after, or
+  inside any target Node, anywhere in the tree: two sequential internal edits — `delete_node`'s
+  own removal, then `insert_position` (extracted from `InsertNode`'s own position-match logic, so
+  both Intents share it) against the post-removal tree, re-located by the target's id so a
+  same-parent move to a non-adjacent position falls out for free — followed by
+  `edit::carry_moved_ids` to give the relocated subtree back its own old ids. Only on both steps'
+  success are `self.text`/`self.nodes` updated. `copy`/`cut` (M8) are
   plain `Session` methods, not Intents — `dispatch`'s `Result<(), Refusal>` has nowhere to carry
   returned text — `copy` slices the target's own `Node.span` out of `self.text` (read-only,
   Node-only, no Extent — unchanged by M9/M10: §Extent has copy act on the Node alone), `cut` is
@@ -101,10 +111,11 @@ a host.
 - `tests/roundtrip.rs`: Session-seam integration tests (load, dispatch, snapshot, serialize) —
   the pattern every later test should follow (per the O1 spec's Testing Decisions: "a good test
   drives the Session only").
-- `tests/intents.rs`: Session-seam integration tests for M2-M7's fourteen mutating Intents plus
-  M8's `copy`/`cut` plain methods — one success and one refusal path per Intent/method, a
-  hand-rolled "changed only the targeted span" byte-diff check per content-only success case, and
-  for `InsertNode`/`DeleteNode`/`Wrap`/`Unwrap`/`Remark`/`Unremark`/`Move` an "every untouched
+- `tests/intents.rs`: Session-seam integration tests for M2-M7's fourteen mutating Intents, M8's
+  `copy`/`cut` plain methods, and M11's `MoveTo` — one success and one refusal path per
+  Intent/method, a hand-rolled "changed only the targeted span" byte-diff check per content-only
+  success case, and for `InsertNode`/`DeleteNode`/`Wrap`/`Unwrap`/`Remark`/`Unremark`/`Move`/
+  `MoveTo` an "every untouched
   Node kept its id, every new/restored/moved Node got a fresh id or kept its own, as the Intent
   requires" check instead, since those change Node count or order. `Remark`'s contiguity
   validation and `Move`'s neighbor search each get their own refusal tests (different parents/a
@@ -115,7 +126,11 @@ a host.
   sibling at all; the following sibling exists but isn't hidden whitespace). M10 adds the same
   shape of tests for a leading comment (and a stack of them) directly above a target, a blank
   line that breaks the attachment, a Comment that follows the target instead (never swept), and
-  both Extent pieces removed together in one delete.
+  both Extent pieces removed together in one delete. M11 adds `MoveTo` tests: Before/After/Inside
+  into a different parent (one case carrying a nested child, confirming the whole subtree keeps
+  its ids), a non-adjacent same-parent reorder, and refusals for a nonexistent moved or target
+  id, moving a Node to itself or into its own descendant, `Inside` a self-closing Element, and
+  moving the document's only root Element.
 - `tests/no_fs_gate.rs`: fails if `tagy-core`'s runtime code uses `std::fs`, `std::process`, or
   `std::env`.
 - Unit tests under `src/syntax/xml.rs`, `src/tree/project.rs`, and `src/tree/view.rs` cover parser

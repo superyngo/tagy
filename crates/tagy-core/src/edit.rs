@@ -753,6 +753,38 @@ fn carry_ids(old: &Node, new: &Node) -> Result<Node, String> {
     })
 }
 
+/// After `apply_structural`'s plain-insert path (M4) has given a freshly
+/// inserted subtree brand-new ids, swaps them for `moved`'s own old ids
+/// (recursively, its whole subtree) at `path` — the one step `MoveTo`
+/// (M11) needs beyond `InsertNode`'s own mechanism, since a moved Node
+/// keeps its identity instead of getting a new one (§Node identity).
+/// `path` is the exact position `apply_structural` just placed it at (a
+/// parent_path plus its own index), never searched for — `MoveTo` always
+/// knows it already. Falls through as `Err` (mapped to a generic Refusal
+/// by the caller) if the freshly inserted content doesn't actually match
+/// `moved` by content — not expected, since the inserted text is
+/// `moved`'s own original source text verbatim, but the same defensive
+/// convention `carry_ids`'s other callers already use.
+pub(crate) fn carry_moved_ids(
+    nodes: &[Node],
+    path: &[usize],
+    moved: &Node,
+) -> Result<Vec<Node>, String> {
+    let Some((&index, rest)) = path.split_first() else {
+        unreachable!("path to the inserted Node is never empty")
+    };
+    let mut result = nodes.to_vec();
+    result[index] = if rest.is_empty() {
+        carry_ids(moved, &nodes[index])?
+    } else {
+        Node {
+            children: carry_moved_ids(&nodes[index].children, rest, moved)?,
+            ..nodes[index].clone()
+        }
+    };
+    Ok(result)
+}
+
 /// Assigns `n`, and every Node in its subtree, a never-before-used id from
 /// `next_id` — the newly created side of an insert (§Node identity).
 fn assign_fresh_ids(n: &Node, next_id: &mut u32) -> Node {

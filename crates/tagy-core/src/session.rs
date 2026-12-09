@@ -20,7 +20,10 @@
 //! blank lines only — see `docs/plan/2026-12-09-tagy-core-m9-plan.md`. M10
 //! adds leading comments to that same Extent-awareness — Trailing comment
 //! and `Move`'s own Extent-awareness are still later work — see
-//! `docs/plan/2026-12-09-tagy-core-m10-plan.md`. A file
+//! `docs/plan/2026-12-09-tagy-core-m10-plan.md`. M11 adds `MoveTo`
+//! (before/after/inside any target Node, not just a same-parent swap),
+//! Node-only like `Move`'s own `Up`/`Down` — see
+//! `docs/plan/2026-12-09-tagy-core-m11-plan.md`. A file
 //! that does not parse, or whose extension isn't recognized, is still a
 //! hard load error — Repair and real Dialect detection are later work (see
 //! `docs/plan/2026-12-07-tagy-core-m1-plan.md`, "Not in M1").
@@ -56,8 +59,10 @@ pub enum LoadError {
 /// fresh ids on both sides (§Node identity: "Remark gives the new Comment
 /// a new ID; un-Remark gives the restored Nodes new IDs"). M7 adds `Move`
 /// (same-parent swap only), which keeps both swapped Nodes' ids (and their
-/// subtrees'). Move into another parent, copy/cut/paste, search/filter,
-/// undo/redo are later work (see the M7 plan, "Not in M7").
+/// subtrees'). M11 adds `MoveTo` (before/after/inside any target Node),
+/// Node-only like `Move`'s own `Up`/`Down`; search/filter, undo/redo, and
+/// `Move`'s own Extent-awareness are later work (see the M11 plan, "Not
+/// in M11").
 #[derive(Debug, Clone)]
 pub enum Intent {
     SelectNode(NodeId),
@@ -102,11 +107,21 @@ pub enum Intent {
     /// Comment, or the body does not reparse cleanly at that one point.
     Unremark(NodeId),
     /// Swaps the target Node with its nearest sibling in `direction` that
-    /// is not hidden whitespace (W7) — same parent only, not yet into
-    /// another parent (the M7 plan's "Not in M7"). Keeps both Nodes' ids
-    /// (and their subtrees'); refused when the target does not exist, or
-    /// has no such neighbor (already the first/last visible sibling).
+    /// is not hidden whitespace (W7) — same parent only; `MoveTo` is the
+    /// into-another-parent case. Keeps both Nodes' ids (and their
+    /// subtrees'); refused when the target does not exist, or has no such
+    /// neighbor (already the first/last visible sibling).
     Move(NodeId, MoveDirection),
+    /// Repositions `moved` before, after, or inside `target` — anywhere in
+    /// the tree, not just a same-parent swap (story 53, M11). Node-only,
+    /// same scope `Move`'s own `Up`/`Down` already has — `Move`'s own
+    /// Extent-awareness is later work (see the M11 plan, "Not in M11").
+    /// Refused when `moved` or `target` doesn't exist, when they are the
+    /// same Node, when `target` is `moved` itself or one of its own
+    /// descendants, when `moved` is a document's only root Element, or
+    /// when `Inside` targets a Leaf node or a self-closing Element (same
+    /// guard `InsertNode` has).
+    MoveTo(NodeId, NodeId, InsertPosition),
 }
 
 /// Where `InsertNode` places its new text relative to the target Node.
@@ -130,6 +145,7 @@ pub enum MoveDirection {
 /// `Wrap`/`Unwrap`. M6: `Remark`/`Unremark`. M7: `Move`. M8: `copy`/`cut`
 /// (plain methods, not Intents). M9: `DeleteNode`/`Cut` grow
 /// Extent-awareness for Trailing blank lines. M10: also leading comments.
+/// M11: `MoveTo` (into another parent, Node-only).
 #[derive(Debug)]
 pub struct Session {
     /// Live source text: the original text with every committed edit
@@ -197,6 +213,7 @@ impl Session {
             Intent::Remark(ids) => self.remark(ids),
             Intent::Unremark(id) => self.unremark(id),
             Intent::Move(id, direction) => self.mv(id, direction),
+            Intent::MoveTo(id, target, position) => self.move_to(id, target, position),
         }
     }
 
@@ -480,42 +497,7 @@ impl Session {
     ) -> Result<(), Refusal> {
         let node = find(&self.nodes, target).ok_or_else(|| refusal("no such Node"))?;
         let path = edit::locate(&self.nodes, target).expect("target just found by find");
-
-        let (offset, parent_path, old_range): (usize, Vec<usize>, Range<usize>) = match position {
-            InsertPosition::Before => {
-                let mut parent_path = path;
-                let index = parent_path.pop().expect("path to a Node is never empty");
-                (node.span.start, parent_path, index..index)
-            }
-            InsertPosition::After => {
-                let mut parent_path = path;
-                let index = parent_path.pop().expect("path to a Node is never empty");
-                (node.span.end, parent_path, (index + 1)..(index + 1))
-            }
-            InsertPosition::Inside => {
-                let close_name_span = match &node.kind {
-                    NodeKind::Element {
-                        close_tag_name_span: Some(span),
-                        ..
-                    } => span.clone(),
-                    NodeKind::Element {
-                        close_tag_name_span: None,
-                        ..
-                    } => {
-                        return Err(refusal(
-                            "InsertNode Inside requires an Element with a close tag, not self-closing",
-                        ));
-                    }
-                    _ => return Err(refusal("InsertNode Inside targets an Element")),
-                };
-                // The close tag's Name is always immediately preceded by
-                // `</` (XML's ETag grammar allows no whitespace there), so
-                // its start is exactly two bytes before the Name span.
-                let close_tag_start = close_name_span.start - 2;
-                let len = node.children.len();
-                (close_tag_start, path, len..len)
-            }
-        };
+        let (offset, parent_path, old_range) = insert_position(node, path, position)?;
 
         let old_nodes = self.nodes.clone();
         let (new_text, new_nodes) = edit::apply_structural(
@@ -844,6 +826,110 @@ impl Session {
         Ok(())
     }
 
+    /// `MoveTo`: repositions `moved` before, after, or inside `target` —
+    /// anywhere in the tree, not just a same-parent swap (§Move, copy, and
+    /// paste, story 53, M11). Two sequential internal edits instead of a
+    /// new dual-parent `splice` shape: `delete_node`'s own removal
+    /// mechanism (Node-only, no Extent — `Move`'s own Extent-awareness is
+    /// not yet covered, see the M11 plan's "Not in M11"), then
+    /// `insert_position`/`apply_structural` again for the placement,
+    /// re-locating `target` by id against the post-removal tree first (so
+    /// a same-parent move to a non-adjacent position falls out of this for
+    /// free, with no index bookkeeping by hand). `insert_position`'s own
+    /// default path gives the newly spliced-in subtree fresh ids, same as
+    /// a plain `InsertNode`; `edit::carry_moved_ids` swaps those for
+    /// `moved`'s own old ones (§Node identity) at the one position it was
+    /// just placed at. Only once both steps succeed are `self.text`/
+    /// `self.nodes` updated — a Refusal at either one leaves the document
+    /// exactly as it was.
+    ///
+    /// Refused when `moved` or `target` doesn't exist, when they are the
+    /// same Node, when `target` is `moved` itself or one of its own
+    /// descendants (would move a Node into itself), when `moved` is a
+    /// document's only root Element (same guard `delete_node` has), or
+    /// when `Inside` targets a Leaf node or a self-closing Element (same
+    /// guard `insert_position`/`InsertNode` has).
+    fn move_to(
+        &mut self,
+        moved: NodeId,
+        target: NodeId,
+        position: InsertPosition,
+    ) -> Result<(), Refusal> {
+        if moved == target {
+            return Err(refusal("cannot move a Node to itself"));
+        }
+        let moved_node = find(&self.nodes, moved)
+            .ok_or_else(|| refusal("no such Node"))?
+            .clone();
+        find(&self.nodes, target).ok_or_else(|| refusal("no such Node"))?;
+
+        let moved_path = edit::locate(&self.nodes, moved).expect("target just found by find");
+        let target_path_before =
+            edit::locate(&self.nodes, target).expect("target just found by find");
+        if target_path_before.starts_with(moved_path.as_slice()) {
+            return Err(refusal(
+                "cannot move a Node into itself or its own descendant",
+            ));
+        }
+
+        let mut src_parent_path = moved_path;
+        let src_index = src_parent_path
+            .pop()
+            .expect("path to a Node is never empty");
+        let is_element = matches!(moved_node.kind, NodeKind::Element { .. });
+        if src_parent_path.is_empty() && is_element {
+            let root_elements = self
+                .nodes
+                .iter()
+                .filter(|n| matches!(n.kind, NodeKind::Element { .. }))
+                .count();
+            if root_elements <= 1 {
+                return Err(refusal("cannot move the document's only root Element"));
+            }
+        }
+
+        let moved_text = self.text[moved_node.span.clone()].to_string();
+
+        let old_nodes = self.nodes.clone();
+        let (after_removal_text, after_removal_nodes) = edit::apply_structural(
+            &self.text,
+            moved_node.span.clone(),
+            String::new(),
+            &old_nodes,
+            &src_parent_path,
+            src_index..src_index + 1,
+            &mut self.next_id,
+        )?;
+
+        let target_node = find(&after_removal_nodes, target)
+            .ok_or_else(|| refusal("the move target was lost by removing the moved Node"))?;
+        let target_path =
+            edit::locate(&after_removal_nodes, target).expect("target just found by find");
+        let (offset, dest_parent_path, dest_old_range) =
+            insert_position(target_node, target_path, position)?;
+        let dest_index = dest_old_range.start;
+
+        let before_insert_nodes = after_removal_nodes.clone();
+        let (final_text, inserted_nodes) = edit::apply_structural(
+            &after_removal_text,
+            offset..offset,
+            moved_text,
+            &before_insert_nodes,
+            &dest_parent_path,
+            dest_old_range,
+            &mut self.next_id,
+        )?;
+
+        let mut inserted_path = dest_parent_path;
+        inserted_path.push(dest_index);
+        let final_nodes =
+            edit::carry_moved_ids(&inserted_nodes, &inserted_path, &moved_node).map_err(refusal)?;
+
+        self.text = final_text;
+        self.nodes = final_nodes;
+        Ok(())
+    }
+
     pub fn selected(&self) -> Option<NodeId> {
         self.selected
     }
@@ -949,6 +1035,56 @@ fn render_open_tag(tag: &str, attributes: &[(String, String)], self_closing: boo
     }
     text.push_str(if self_closing { "/>" } else { ">" });
     text
+}
+
+/// Where `InsertNode`'s text (or `MoveTo`'s moved Node) lands relative to
+/// `node`, as an offset plus the structural-replace mechanism's own
+/// `parent_path`/`old_range` (extracted from `InsertNode`'s own logic,
+/// M4, so `MoveTo`'s own placement step, M11, reuses it exactly). `path`
+/// is `node`'s own full path (as `edit::locate` returns it); `Before`/
+/// `After` land at `node`'s own whole span, `Inside` just before its
+/// close tag, always as the last child. Refused when `Inside` targets a
+/// non-Element or a self-closing one (no close tag to land before).
+fn insert_position(
+    node: &Node,
+    path: Vec<usize>,
+    position: InsertPosition,
+) -> Result<(usize, Vec<usize>, Range<usize>), Refusal> {
+    match position {
+        InsertPosition::Before => {
+            let mut parent_path = path;
+            let index = parent_path.pop().expect("path to a Node is never empty");
+            Ok((node.span.start, parent_path, index..index))
+        }
+        InsertPosition::After => {
+            let mut parent_path = path;
+            let index = parent_path.pop().expect("path to a Node is never empty");
+            Ok((node.span.end, parent_path, (index + 1)..(index + 1)))
+        }
+        InsertPosition::Inside => {
+            let close_name_span = match &node.kind {
+                NodeKind::Element {
+                    close_tag_name_span: Some(span),
+                    ..
+                } => span.clone(),
+                NodeKind::Element {
+                    close_tag_name_span: None,
+                    ..
+                } => {
+                    return Err(refusal(
+                        "Inside requires an Element with a close tag, not self-closing",
+                    ));
+                }
+                _ => return Err(refusal("Inside targets an Element")),
+            };
+            // The close tag's Name is always immediately preceded by `</`
+            // (XML's ETag grammar allows no whitespace there), so its
+            // start is exactly two bytes before the Name span.
+            let close_tag_start = close_name_span.start - 2;
+            let len = node.children.len();
+            Ok((close_tag_start, path, len..len))
+        }
+    }
 }
 
 fn find(nodes: &[Node], id: NodeId) -> Option<&Node> {
