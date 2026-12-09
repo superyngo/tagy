@@ -1,6 +1,6 @@
 # CONTEXT
 
-Entry point for all documentation. Root-level files (`README.md`, `CHANGELOG.md`, `CLAUDE.md`,
+Entry point for all documentation. Root-level files (`README.md`, `CHANGELOG.md`, `AGENTS.md`, `CLAUDE.md`,
 `LICENSE`) stay here; everything else lives under `docs/`.
 
 Profile: dev
