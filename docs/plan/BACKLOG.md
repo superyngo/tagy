@@ -9,6 +9,7 @@ last checked against the tree — not when it was opened.
 
 | ID | Opened | Verified | Pri | Finding | Evidence | Effort | Acceptance |
 |---|---|---|---|---|---|---|---|
+| O17 | 2026-12-09 | 2026-12-09 | P2 | **tagy-core** M12 plan drafted: `MoveTo` grows Extent-awareness for Trailing blank lines (best-effort — carried when the destination doesn't already have hidden whitespace right after the insert point, dropped not refused when it would collide), reusing M9's widening logic extracted into a shared helper (`widen_for_trailing_blank`); `mv`'s own Extent-awareness, leading comments, Trailing comment, and the fully-correct merge-aware shape for the collision case all stay deferred — awaiting owner approval before code starts | `docs/plan/2026-12-09-tagy-core-m12-plan.md` | M | Plan approved, then implemented per its tasks; see the plan's own acceptance per task |
 
 ## Pending verification
 
