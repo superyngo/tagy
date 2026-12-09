@@ -9,6 +9,7 @@ last checked against the tree — not when it was opened.
 
 | ID | Opened | Verified | Pri | Finding | Evidence | Effort | Acceptance |
 |---|---|---|---|---|---|---|---|
+| O18 | 2026-12-09 | 2026-12-09 | P2 | **tagy-core** M13: `MoveTo` grows **Extent**-awareness for leading comments too — ports M10's `delete_node` leading-comment sweep to `MoveTo`'s removal step; always carried (no collision path needed, unlike M12's Trailing blank lines carry — a Comment's own markup delimiter can't merge with adjacent Text), and each carried comment keeps its own id (§Node identity) rather than a fresh one | `docs/plan/2026-12-09-tagy-core-m13-plan.md` | M | `cargo test -p tagy-core` green, wasm32 check, clippy clean, 5 new Session-seam tests; close O18 |
 
 ## Pending verification
 
