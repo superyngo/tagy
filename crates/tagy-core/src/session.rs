@@ -546,21 +546,9 @@ impl Session {
         let siblings = children_at(&self.nodes, &parent_path);
 
         // M10: sweep backward through any leading comments stacked
-        // directly above the target, each attached to what follows it (the
-        // next comment back, or the target itself) by an ordinary one-line
-        // separator — stop at the first gap that isn't that shape.
-        let mut leading_start = index;
-        while leading_start >= 2 {
-            let separator = &siblings[leading_start - 1];
-            let comment = &siblings[leading_start - 2];
-            let attached = edit::is_hidden_whitespace(separator)
-                && edit::trailing_blank_run_len(&self.text[separator.span.clone()]) == 0;
-            if attached && edit::is_comment(comment) {
-                leading_start -= 2;
-            } else {
-                break;
-            }
-        }
+        // directly above the target (M13: shared with `move_to`'s own
+        // removal step via `widen_for_leading_comments`).
+        let leading_start = edit::widen_for_leading_comments(siblings, &self.text, index);
         let splice_start = siblings[leading_start].span.start;
 
         let (splice_end, old_range_end) =
@@ -828,12 +816,18 @@ impl Session {
     /// re-locating `target` by id against the post-removal tree first (so
     /// a same-parent move to a non-adjacent position falls out of this for
     /// free, with no index bookkeeping by hand). `insert_position`'s own
-    /// default path gives the newly spliced-in subtree fresh ids, same as
-    /// a plain `InsertNode`; `edit::carry_moved_ids` swaps those for
-    /// `moved`'s own old ones (§Node identity) at the one position it was
-    /// just placed at. Only once both steps succeed are `self.text`/
-    /// `self.nodes` updated — a Refusal at either one leaves the document
-    /// exactly as it was.
+    /// default path gives the newly spliced-in subtree(s) fresh ids, same
+    /// as a plain `InsertNode`; `edit::carry_moved_ids` swaps those for
+    /// the carried Node(s)' own old ones (§Node identity) at the known
+    /// destination position. Only once both steps succeed are
+    /// `self.text`/`self.nodes` updated — a Refusal at either one leaves
+    /// the document exactly as it was.
+    ///
+    /// M12 grows the removal step with a best-effort carry of `moved`'s
+    /// own **Trailing blank lines**; M13 grows it again with `moved`'s own
+    /// leading comments, always carried (no collision check needed — see
+    /// the M13 plan's "Why always carried"), each keeping its own id via
+    /// the same `carry_moved_ids` call, now generalized to a Node range.
     ///
     /// Refused when `moved` or `target` doesn't exist, when they are the
     /// same Node, when `target` is `moved` itself or one of its own
@@ -881,8 +875,19 @@ impl Session {
         }
 
         let siblings = children_at(&self.nodes, &src_parent_path);
+        let leading_start = edit::widen_for_leading_comments(siblings, &self.text, src_index);
         let (widened_end, old_range_end) =
             edit::widen_for_trailing_blank(siblings, &self.text, src_index, moved_node.span.end);
+        let splice_start = siblings[leading_start].span.start;
+
+        // Leading comments (§Extent's leading comments, M13): always
+        // carried, prepended ahead of the moved Node's own text — a
+        // Comment's own markup delimiter can't merge with adjacent Text,
+        // so (unlike the Trailing blank-line run below) no collision is
+        // possible and no drop path is needed.
+        let mut carried_old: Vec<Node> = siblings[leading_start..src_index].to_vec();
+        carried_old.push(moved_node.clone());
+        let leading_text = self.text[splice_start..moved_node.span.start].to_string();
         let moved_text = self.text[moved_node.span.clone()].to_string();
         let widened_text = (widened_end > moved_node.span.end)
             .then(|| self.text[moved_node.span.start..widened_end].to_string());
@@ -890,11 +895,11 @@ impl Session {
         let old_nodes = self.nodes.clone();
         let (after_removal_text, after_removal_nodes) = edit::apply_structural(
             &self.text,
-            moved_node.span.start..widened_end,
+            splice_start..widened_end,
             String::new(),
             &old_nodes,
             &src_parent_path,
-            src_index..old_range_end,
+            leading_start..old_range_end,
             &mut self.next_id,
         )?;
 
@@ -918,11 +923,12 @@ impl Session {
             dest_siblings.get(dest_old_range.end),
             Some(ws) if edit::is_hidden_whitespace(ws)
         );
-        let insert_text = if collides {
+        let tail_text = if collides {
             moved_text
         } else {
             widened_text.unwrap_or(moved_text)
         };
+        let insert_text = format!("{leading_text}{tail_text}");
 
         let before_insert_nodes = after_removal_nodes.clone();
         let (final_text, inserted_nodes) = edit::apply_structural(
@@ -935,10 +941,9 @@ impl Session {
             &mut self.next_id,
         )?;
 
-        let mut inserted_path = dest_parent_path;
-        inserted_path.push(dest_index);
         let final_nodes =
-            edit::carry_moved_ids(&inserted_nodes, &inserted_path, &moved_node).map_err(refusal)?;
+            edit::carry_moved_ids(&inserted_nodes, &dest_parent_path, dest_index, &carried_old)
+                .map_err(refusal)?;
 
         self.text = final_text;
         self.nodes = final_nodes;

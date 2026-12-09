@@ -1,6 +1,6 @@
 # tagy-core M13: Extent — leading comments for MoveTo
 
-Status: Draft
+Status: Done
 
 **Goal:** make `MoveTo` (M11) carry a moved Node's own leading comments to its new location too
 — story 54's "a moved Node keeps its leading comments", the same **Extent** piece M10 gave

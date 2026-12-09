@@ -1720,3 +1720,137 @@ fn move_to_with_no_trailing_blank_run_behaves_exactly_as_m11() {
     assert_eq!(row_id(&session, "n"), n_id);
     assert_eq!(row_id(&session, "y"), y_id);
 }
+
+// --- MoveTo Extent: leading comments (M13) ---------------------------------
+
+#[test]
+fn move_to_carries_the_moved_nodes_one_leading_comment_keeping_its_own_id() {
+    let text = "<root><p><!-- c -->\n  <m/></p><q><y/></q></root>".to_string();
+    let mut session = Session::load(&text, "x.xml").unwrap();
+    let root_id = row_id(&session, "root");
+    let p_id = row_id(&session, "p");
+    let q_id = row_id(&session, "q");
+    let c_id = row_id(&session, " c ");
+    let m_id = row_id(&session, "m");
+    let y_id = row_id(&session, "y");
+
+    session
+        .dispatch(Intent::MoveTo(m_id, y_id, InsertPosition::After))
+        .unwrap();
+
+    // The comment goes with m, keeping its own id (§Node identity) —
+    // unlike M12's carried Trailing blank-line Text, which gets a fresh
+    // id, this is a Node that already existed before the move, only
+    // relocated, not created.
+    assert_eq!(
+        session.serialize(),
+        "<root><p></p><q><y/><!-- c -->\n  <m/></q></root>"
+    );
+    assert_eq!(row_id(&session, "root"), root_id);
+    assert_eq!(row_id(&session, "p"), p_id);
+    assert_eq!(row_id(&session, "q"), q_id);
+    assert_eq!(row_id(&session, " c "), c_id);
+    assert_eq!(row_id(&session, "m"), m_id);
+    assert_eq!(row_id(&session, "y"), y_id);
+}
+
+#[test]
+fn move_to_carries_a_stack_of_two_leading_comments_keeping_both_their_own_ids() {
+    let text = "<root><p><!-- c1 -->\n  <!-- c2 -->\n  <m/></p><q><y/></q></root>".to_string();
+    let mut session = Session::load(&text, "x.xml").unwrap();
+    let c1_id = row_id(&session, " c1 ");
+    let c2_id = row_id(&session, " c2 ");
+    let m_id = row_id(&session, "m");
+    let y_id = row_id(&session, "y");
+
+    session
+        .dispatch(Intent::MoveTo(m_id, y_id, InsertPosition::After))
+        .unwrap();
+
+    assert_eq!(
+        session.serialize(),
+        "<root><p></p><q><y/><!-- c1 -->\n  <!-- c2 -->\n  <m/></q></root>"
+    );
+    assert_eq!(row_id(&session, " c1 "), c1_id);
+    assert_eq!(row_id(&session, " c2 "), c2_id);
+    assert_eq!(row_id(&session, "m"), m_id);
+    assert_eq!(row_id(&session, "y"), y_id);
+}
+
+#[test]
+fn move_to_carries_both_a_leading_comment_and_a_trailing_blank_run_together() {
+    let text = "<root><p><!-- c -->\n  <m/>\n\n\n  <n/></p><q><y/></q></root>".to_string();
+    let mut session = Session::load(&text, "x.xml").unwrap();
+    let c_id = row_id(&session, " c ");
+    let m_id = row_id(&session, "m");
+    let n_id = row_id(&session, "n");
+    let y_id = row_id(&session, "y");
+
+    session
+        .dispatch(Intent::MoveTo(m_id, y_id, InsertPosition::After))
+        .unwrap();
+
+    // The leading comment (always carried, M13) and the trailing
+    // blank-line run (best-effort carried, M12 — no collision here, y is
+    // q's only child) both travel with m to the new site; n is left
+    // behind in p with its own separator correctly shortened, same as
+    // M9's own delete test already locks in.
+    assert_eq!(
+        session.serialize(),
+        "<root><p>\n  <n/></p><q><y/><!-- c -->\n  <m/>\n\n</q></root>"
+    );
+    assert_eq!(row_id(&session, " c "), c_id);
+    assert_eq!(row_id(&session, "m"), m_id);
+    assert_eq!(row_id(&session, "n"), n_id);
+    assert_eq!(row_id(&session, "y"), y_id);
+}
+
+#[test]
+fn move_to_before_the_first_child_inserts_a_leading_comment_at_the_front_correctly() {
+    let text = "<root><p><!-- c -->\n  <m/></p><q><y/><z/></q></root>".to_string();
+    let mut session = Session::load(&text, "x.xml").unwrap();
+    let c_id = row_id(&session, " c ");
+    let m_id = row_id(&session, "m");
+    let y_id = row_id(&session, "y");
+    let z_id = row_id(&session, "z");
+
+    session
+        .dispatch(Intent::MoveTo(m_id, y_id, InsertPosition::Before))
+        .unwrap();
+
+    // The carried leading block lands at q's very front, ahead of y and
+    // z, both of which keep their own ids and positions relative to each
+    // other untouched.
+    assert_eq!(
+        session.serialize(),
+        "<root><p></p><q><!-- c -->\n  <m/><y/><z/></q></root>"
+    );
+    assert_eq!(row_id(&session, " c "), c_id);
+    assert_eq!(row_id(&session, "m"), m_id);
+    assert_eq!(row_id(&session, "y"), y_id);
+    assert_eq!(row_id(&session, "z"), z_id);
+}
+
+#[test]
+fn move_to_with_no_leading_comment_behaves_exactly_as_m12() {
+    let text = "<root><p><a/>\n  <m/></p><q><y/></q></root>".to_string();
+    let mut session = Session::load(&text, "x.xml").unwrap();
+    let a_id = row_id(&session, "a");
+    let m_id = row_id(&session, "m");
+    let y_id = row_id(&session, "y");
+
+    session
+        .dispatch(Intent::MoveTo(m_id, y_id, InsertPosition::After))
+        .unwrap();
+
+    // m's preceding sibling is an Element, not a Comment —
+    // `widen_for_leading_comments` stops immediately, same as if M13
+    // were never added: a is left exactly where it was, only m moves.
+    assert_eq!(
+        session.serialize(),
+        "<root><p><a/>\n  </p><q><y/><m/></q></root>"
+    );
+    assert_eq!(row_id(&session, "a"), a_id);
+    assert_eq!(row_id(&session, "m"), m_id);
+    assert_eq!(row_id(&session, "y"), y_id);
+}

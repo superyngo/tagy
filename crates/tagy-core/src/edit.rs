@@ -693,11 +693,12 @@ pub(crate) fn trailing_blank_run_len(ws_content: &str) -> usize {
 /// blank-line run too, when the sibling right after it (`siblings[index +
 /// 1]`) is hidden whitespace with one (§Extent's **Trailing blank
 /// lines**, M9) — shared by `delete_node` (M9, which also sweeps leading
-/// comments ahead of this, M10) and `MoveTo`'s own removal step (no
-/// leading-comment sweep, M12). Returns the widened span end and the
-/// one-past-last sibling index the widened removal now covers — `index +
-/// 1` when there is no run to swallow, matching `blank_trim_shape`'s own
-/// range-length guard either way.
+/// comments ahead of this, M10) and `MoveTo`'s own removal step (which
+/// sweeps leading comments too, via [`widen_for_leading_comments`], M13).
+/// Returns the widened span end and the one-past-last sibling index the
+/// widened removal now covers — `index + 1` when there is no run to
+/// swallow, matching `blank_trim_shape`'s own range-length guard either
+/// way.
 pub(crate) fn widen_for_trailing_blank(
     siblings: &[Node],
     text: &str,
@@ -715,6 +716,31 @@ pub(crate) fn widen_for_trailing_blank(
         }
         _ => (span_end, index + 1),
     }
+}
+
+/// Widens a removal's own start to sweep backward through any stack of
+/// leading comments directly above `siblings[index]`, each attached to
+/// what follows it (the next comment back, or `siblings[index]` itself) by
+/// an ordinary one-line separator — `trailing_blank_run_len == 0`, the
+/// same shape a Trailing blank-line run's absence already means — stopping
+/// at the first gap that isn't that shape (§Extent's **leading comments**,
+/// M10) — shared by `delete_node` (M10) and `MoveTo`'s own removal step
+/// (M13). Returns the one-past-last-swallowed sibling index going
+/// backward — `index` itself when there is nothing to sweep.
+pub(crate) fn widen_for_leading_comments(siblings: &[Node], text: &str, index: usize) -> usize {
+    let mut leading_start = index;
+    while leading_start >= 2 {
+        let separator = &siblings[leading_start - 1];
+        let comment = &siblings[leading_start - 2];
+        let attached = is_hidden_whitespace(separator)
+            && trailing_blank_run_len(&text[separator.span.clone()]) == 0;
+        if attached && is_comment(comment) {
+            leading_start -= 2;
+        } else {
+            break;
+        }
+    }
+    leading_start
 }
 
 /// A plain (non-CDATA) Text Node's content — CDATA keeps its own
@@ -782,33 +808,38 @@ fn carry_ids(old: &Node, new: &Node) -> Result<Node, String> {
 }
 
 /// After `apply_structural`'s plain-insert path (M4) has given a freshly
-/// inserted subtree brand-new ids, swaps them for `moved`'s own old ids
-/// (recursively, its whole subtree) at `path` — the one step `MoveTo`
-/// (M11) needs beyond `InsertNode`'s own mechanism, since a moved Node
-/// keeps its identity instead of getting a new one (§Node identity).
-/// `path` is the exact position `apply_structural` just placed it at (a
-/// parent_path plus its own index), never searched for — `MoveTo` always
-/// knows it already. Falls through as `Err` (mapped to a generic Refusal
-/// by the caller) if the freshly inserted content doesn't actually match
-/// `moved` by content — not expected, since the inserted text is
-/// `moved`'s own original source text verbatim, but the same defensive
-/// convention `carry_ids`'s other callers already use.
+/// inserted subtree (or run of sibling subtrees) brand-new ids, swaps them
+/// for `old`'s own ids (recursively, each one's own whole subtree) onto
+/// `nodes`'s sibling range `start..start + old.len()` at `parent_path` —
+/// the one step `MoveTo` (M11) needs beyond `InsertNode`'s own mechanism,
+/// since a moved Node (and, from M13, any leading comments carried with
+/// it) keeps its identity instead of getting a new one (§Node identity).
+/// `parent_path` and `start` are the exact position `apply_structural`
+/// just placed the range at, never searched for — `MoveTo` always knows
+/// it already. A single-Node `old` (M11/M12's own call shape) is the
+/// one-element case of this same range, unchanged. Falls through as `Err`
+/// (mapped to a generic Refusal by the caller) if the freshly inserted
+/// content doesn't actually match `old` by content, pairwise — not
+/// expected, since the inserted text is `old`'s own original source text
+/// verbatim, but the same defensive convention `carry_ids`'s other
+/// callers already use.
 pub(crate) fn carry_moved_ids(
     nodes: &[Node],
-    path: &[usize],
-    moved: &Node,
+    parent_path: &[usize],
+    start: usize,
+    old: &[Node],
 ) -> Result<Vec<Node>, String> {
-    let Some((&index, rest)) = path.split_first() else {
-        unreachable!("path to the inserted Node is never empty")
+    let Some((&index, rest)) = parent_path.split_first() else {
+        let mut result = nodes.to_vec();
+        for (offset, o) in old.iter().enumerate() {
+            result[start + offset] = carry_ids(o, &nodes[start + offset])?;
+        }
+        return Ok(result);
     };
     let mut result = nodes.to_vec();
-    result[index] = if rest.is_empty() {
-        carry_ids(moved, &nodes[index])?
-    } else {
-        Node {
-            children: carry_moved_ids(&nodes[index].children, rest, moved)?,
-            ..nodes[index].clone()
-        }
+    result[index] = Node {
+        children: carry_moved_ids(&nodes[index].children, rest, start, old)?,
+        ..nodes[index].clone()
     };
     Ok(result)
 }
