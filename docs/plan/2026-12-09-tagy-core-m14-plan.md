@@ -1,6 +1,6 @@
 # tagy-core M14: Extent — Trailing blank lines for Move (Up/Down)
 
-Status: Draft
+Status: Done
 
 **Goal:** give `mv` (`Move`'s `Up`/`Down` same-parent swap, M7) its own Extent-awareness for
 **Trailing blank lines** — the piece M9 named and deferred as "a different (two-sided) problem

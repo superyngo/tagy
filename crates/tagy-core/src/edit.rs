@@ -233,7 +233,7 @@ fn structural_replace(
 /// (ids carried over); whatever lies between them in `new` — zero Nodes for
 /// a delete, one or more for an insert — gets fresh ids, recursively.
 ///
-/// Four shapes are special-cased ahead of that default, each a Node
+/// Five shapes are special-cased ahead of that default, each a Node
 /// surviving in a different position (or under a different parent, or with
 /// different content) rather than lining up position-for-position with its
 /// old self:
@@ -257,7 +257,11 @@ fn structural_replace(
 ///   partner, and anything skipped between them) whose two endpoints swap
 ///   content while everything between them stays the same, same order —
 ///   [`move_shape`] carries every one of their ids onto its new position
-///   (M7).
+///   (M7). `mv`'s own M14 extension widens `old_range` to include `hi`'s
+///   (the swap's larger-index endpoint's) own trailing hidden-whitespace
+///   sibling too, carrying its own blank-line run along with it instead of
+///   stranding it with `lo` — [`move_trailing_blank_shape`] detects and
+///   carries it (§Extent's **Trailing blank lines**, M14).
 fn splice(
     old: &[Node],
     new: &[Node],
@@ -271,6 +275,15 @@ fn splice(
         return Ok(result);
     }
     if let Some(result) = wrap_unwrap_boundary(old, new, &old_range, next_id)? {
+        return Ok(result);
+    }
+    if let Some(result) = move_trailing_blank_shape(
+        &old[..old_range.start],
+        &old[old_range.clone()],
+        &old[old_range.end..],
+        new,
+        next_id,
+    )? {
         return Ok(result);
     }
     if let Some(result) = move_shape(
@@ -363,6 +376,135 @@ fn move_shape(
         result.push(carry_ids(o, n)?);
     }
     result.extend(middle);
+    for (o, n) in old_after.iter().zip(new_after.iter()) {
+        result.push(carry_ids(o, n)?);
+    }
+    Ok(Some(result))
+}
+
+/// Move-with-Trailing-blank shape (M14): like [`move_shape`], but
+/// `old_middle`'s own structure, before the swap, is `[lo's own core, 0 or
+/// 1 untouched separator Nodes, hi's own core, hi's own trailing
+/// hidden-whitespace sibling]` — `mv`'s own M14 extension widens
+/// `old_range` to include that last Node (via `widen_for_trailing_blank`,
+/// M9/M12) so `hi`'s own blank-line run travels with it instead of being
+/// stranded with `lo` after the swap (see the M14 plan, "Why only one side
+/// needs widening" — `lo`'s own side, facing the untouched separator,
+/// never needs this; it already travels correctly inside `move_shape`'s
+/// own preserved middle). After the swap: `hi`'s own core first, then its
+/// own captured blank-line run — merged into the untouched separator's own
+/// Node when one exists (two adjacent plain Text spans cannot survive
+/// reparse apart; the *untouched* separator's own old id wins, the same
+/// "surviving neighbor" convention [`blank_trim_shape`] established, M9),
+/// or standing alone with a fresh id when there is no separator to merge
+/// into — then `lo`'s own core, then whatever `trailing_blank_run_len`
+/// left behind of `hi`'s own former trailing sibling (carrying *that*
+/// Node's own old id, same "surviving sibling" convention). Returns
+/// `Ok(None)` when `old_middle` is too short, its last Node isn't a
+/// genuine widened trailing-blank sibling, there is more than one
+/// untouched separator Node (not expected — adjacent plain Text already
+/// merges at parse time), or the content doesn't line up this way
+/// (deferring to `move_shape`'s own plain-swap path).
+fn move_trailing_blank_shape(
+    old_before: &[Node],
+    old_middle: &[Node],
+    old_after: &[Node],
+    new: &[Node],
+    next_id: &mut u32,
+) -> Result<Option<Vec<Node>>, String> {
+    if old_middle.len() < 3 {
+        return Ok(None);
+    }
+    let hi_ws = old_middle.last().expect("len >= 3 checked above");
+    if !is_hidden_whitespace(hi_ws) {
+        return Ok(None);
+    }
+    let hi_ws_content =
+        plain_text_content(&hi_ws.kind).expect("is_hidden_whitespace implies plain Text");
+    let run_len = trailing_blank_run_len(hi_ws_content);
+    if run_len == 0 {
+        return Ok(None);
+    }
+    let captured = &hi_ws_content[..run_len];
+    let remainder = &hi_ws_content[run_len..];
+
+    let hi_core = &old_middle[old_middle.len() - 2];
+    let lo_core = &old_middle[0];
+    let separators = &old_middle[1..old_middle.len() - 2];
+    if separators.len() > 1 || separators.first().is_some_and(|s| !is_hidden_whitespace(s)) {
+        return Ok(None);
+    }
+
+    let after_len = old_after.len();
+    let new_middle_len = old_middle.len() + usize::from(separators.is_empty());
+    if new.len() != old_before.len() + new_middle_len + after_len {
+        return Ok(None);
+    }
+    let new_before = &new[..old_before.len()];
+    let new_middle = &new[old_before.len()..old_before.len() + new_middle_len];
+    let new_after = &new[new.len() - after_len..];
+
+    let Ok(hi_carried) = carry_ids(hi_core, &new_middle[0]) else {
+        return Ok(None);
+    };
+
+    let (captured_node, next_index) = match separators.first() {
+        Some(sep) => {
+            let sep_content =
+                plain_text_content(&sep.kind).expect("checked is_hidden_whitespace above");
+            let expected = format!("{captured}{sep_content}");
+            let Some(merged_content) = plain_text_content(&new_middle[1].kind) else {
+                return Ok(None);
+            };
+            if merged_content != expected {
+                return Ok(None);
+            }
+            (
+                Node {
+                    id: sep.id,
+                    kind: new_middle[1].kind.clone(),
+                    children: Vec::new(),
+                    span: new_middle[1].span.clone(),
+                },
+                2,
+            )
+        }
+        None => {
+            let Some(standalone_content) = plain_text_content(&new_middle[1].kind) else {
+                return Ok(None);
+            };
+            if standalone_content != captured {
+                return Ok(None);
+            }
+            (assign_fresh_ids(&new_middle[1], next_id), 2)
+        }
+    };
+
+    let Ok(lo_carried) = carry_ids(lo_core, &new_middle[next_index]) else {
+        return Ok(None);
+    };
+
+    let Some(remainder_content) = plain_text_content(&new_middle[next_index + 1].kind) else {
+        return Ok(None);
+    };
+    if remainder_content != remainder {
+        return Ok(None);
+    }
+    let remainder_node = Node {
+        id: hi_ws.id,
+        kind: new_middle[next_index + 1].kind.clone(),
+        children: Vec::new(),
+        span: new_middle[next_index + 1].span.clone(),
+    };
+
+    let mut result = Vec::with_capacity(new.len());
+    for (o, n) in old_before.iter().zip(new_before.iter()) {
+        result.push(carry_ids(o, n)?);
+    }
+    result.push(hi_carried);
+    result.push(captured_node);
+    result.push(lo_carried);
+    result.push(remainder_node);
     for (o, n) in old_after.iter().zip(new_after.iter()) {
         result.push(carry_ids(o, n)?);
     }

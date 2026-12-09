@@ -758,9 +758,16 @@ impl Session {
     /// Nodes' own original source text swapped while leaving anything
     /// skipped between them untouched. Runs through the structural-replace
     /// mechanism: both Nodes (and their subtrees') keep their ids
-    /// (§Node identity, M7). Refused when the target doesn't exist, or has
-    /// no such neighbor in that direction (already the first/last visible
-    /// sibling).
+    /// (§Node identity, M7). M14 widens the swap's larger-index endpoint
+    /// (`hi`, regardless of whether that is `target` or its swap partner)
+    /// forward for its own Trailing blank lines too, via the same
+    /// `widen_for_trailing_blank` helper `delete_node`/`move_to` already
+    /// use — `hi`'s own run travels with it instead of being stranded with
+    /// `lo` after the swap; `lo`'s own side needs no change, since it
+    /// already travels correctly inside the preserved middle (see the M14
+    /// plan, "Why only one side needs widening"). Refused when the target
+    /// doesn't exist, or has no such neighbor in that direction (already
+    /// the first/last visible sibling).
     fn mv(&mut self, target: NodeId, direction: MoveDirection) -> Result<(), Refusal> {
         let mut parent_path =
             edit::locate(&self.nodes, target).ok_or_else(|| refusal("no such Node"))?;
@@ -784,12 +791,19 @@ impl Session {
 
         let lo = index.min(partner_index);
         let hi = index.max(partner_index);
+        let (hi_widened_end, hi_old_range_end) =
+            edit::widen_for_trailing_blank(siblings, &self.text, hi, siblings[hi].span.end);
         let start = siblings[lo].span.start;
-        let end = siblings[hi].span.end;
+        let end = hi_widened_end;
         let a_text = self.text[siblings[lo].span.clone()].to_string();
         let middle_text = self.text[siblings[lo].span.end..siblings[hi].span.start].to_string();
         let b_text = self.text[siblings[hi].span.clone()].to_string();
-        let replacement = format!("{b_text}{middle_text}{a_text}");
+        let hi_trail_text = if hi_old_range_end == hi + 2 {
+            self.text[siblings[hi + 1].span.start..hi_widened_end].to_string()
+        } else {
+            String::new()
+        };
+        let replacement = format!("{b_text}{hi_trail_text}{middle_text}{a_text}");
 
         let old_nodes = self.nodes.clone();
         let (new_text, new_nodes) = edit::apply_structural(
@@ -798,7 +812,7 @@ impl Session {
             replacement,
             &old_nodes,
             &parent_path,
-            lo..hi + 1,
+            lo..hi_old_range_end,
             &mut self.next_id,
         )?;
         self.text = new_text;

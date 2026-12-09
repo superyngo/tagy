@@ -37,7 +37,7 @@ a host.
   and projects the same way, then `structural_replace` carries every untouched Node's old id
   across the edit (locating it by `locate`'s index path, since the fresh reparse's ids are
   meaningless) and `splice` assigns fresh ids, recursively, to the one parent/range the edit
-  actually touched. `splice` also tolerates four special shapes, ahead of that default: a delete
+  actually touched. `splice` also tolerates five special shapes, ahead of that default: a delete
   whose two immediate neighbors are both plain Text Nodes merges them into one on reparse (two
   text runs joining once whatever separated them is gone) — `merge_boundary_text` carries it
   rather than refusing it; a delete of a target plus a hidden-whitespace sibling right after it
@@ -62,7 +62,16 @@ a host.
   `Move` (`old_range` is two or more Nodes — the moved Node, its swap partner, and anything
   skipped between them) whose two endpoints swap content while everything between them stays the
   same — `move_shape` (M7) carries every one of their ids onto its new position instead of
-  reassigning fresh ones. `is_hidden_whitespace` (also M7) is the "produces no View row" rule
+  reassigning fresh ones. `move_trailing_blank_shape` (M14) handles the one case `move_shape`
+  itself never did: when `mv`'s own swap also widens its larger-index endpoint (`hi`, regardless
+  of whether that is the Intent's own `target` or its swap partner — see the M14 plan, "Why only
+  one side needs widening") forward for its own Trailing blank lines, via `widen_for_trailing_
+  blank` (M9/M12, unchanged) — the captured run merges into the untouched separator between the
+  swapped pair when one exists (carrying *that* separator's own old id, the same "surviving
+  neighbor" convention `blank_trim_shape` already established), or stands alone with a fresh id
+  when the pair is directly adjacent; `lo`'s own side needs no new shape at all, since it already
+  travels correctly inside `move_shape`'s own preserved middle. `is_hidden_whitespace` (also M7)
+  is the "produces no View row" rule
   (W7: a plain Text Node, whitespace-only, containing a line break) that `Move` uses to find a
   target's "neighbouring sibling", ahead of `view.rs` actually hiding those rows (not wired up
   yet, M1-M13). `carry_moved_ids` (M11) is not a `splice` shape: `MoveTo` calls it directly,
@@ -93,15 +102,25 @@ a host.
   `ToggleCollapse` (read-only, M1); `EditText`/`RenameTag`/`SetAttribute`/`RemoveAttribute` (M2);
   `RenameAttribute`/`EditComment`/`EditDeclaration` (M3) — none of which change the tree's shape;
   the Intents that change Node count or order, Node-only except `DeleteNode`, which M9/M10 gave
-  Extent-awareness for **Trailing blank lines** and leading comments (**Trailing comment** and
-  `Move`'s own Extent-awareness are later work). `Wrap`/`Unwrap`/`Move`
+  Extent-awareness for **Trailing blank lines** and leading comments (**Trailing comment** stays
+  later work), and `Move`'s own `mv` (Up/Down), which M14 gives Extent-awareness for **Trailing
+  blank lines** only (leading comments for `mv` stay later work too — see the M14 plan, "Not in
+  M14"). `Wrap`/`Unwrap`/`Move`
   carry the affected Node(s)' ids across the edit; `Remark`/`Unremark` do not — a `Remark`'d Node
   (or run of adjacent siblings) becomes a Comment with a fresh id, and `Unremark` gives every
   restored Node a fresh id too (§Node identity). `Remark` targets `Vec<NodeId>`, the first
   multi-target Intent: refused unless every id exists, shares one parent, and the set's indices
   (sorted) are a contiguous, gap-free, repeat-free run. `Move` takes a `MoveDirection` (`Up`/
   `Down`) and swaps the target with its nearest sibling in that direction that isn't
-  `is_hidden_whitespace` — same parent only. `MoveTo` (M11; M12 grows its own best-effort
+  `is_hidden_whitespace` — same parent only. M14 widens `mv`'s own swap forward from whichever
+  swap endpoint has the larger original sibling index (`hi`, regardless of whether that is the
+  Intent's own target or its swap partner), via `edit::widen_for_trailing_blank` (M9/M12,
+  unchanged) — `hi`'s own Trailing blank lines travel with it, through the new
+  `move_trailing_blank_shape`; the other endpoint's own side needs no change, since the gap
+  strictly between the two swapped Nodes already travels correctly as part of `move_shape`'s own
+  preserved middle, unaffected by its content (see the M14 plan, "Why only one side needs
+  widening").
+  `MoveTo` (M11; M12 grows its own best-effort
   Trailing-blank-lines carry; M13 grows its own always-carried leading-comments carry)
   repositions a Node before, after, or inside any target Node, anywhere in the tree: two
   sequential internal edits — `delete_node`'s own removal, widened by both
@@ -165,7 +184,12 @@ a host.
   keeping each comment's own id; both leading comments and a trailing blank-line run carried
   together in one move; inserting at a destination parent's very front; and a no-leading-comment
   regression confirming `widen_for_leading_comments` leaves a non-Comment preceding sibling
-  untouched.
+  untouched. M14 adds `mv` (`Move`'s own Up/Down) tests for its own Trailing-blank-lines carry:
+  the swap's larger-index endpoint (`hi`) carrying its own run forward past an ordinary
+  separator (merging into it) and with no separator to merge into (standing alone, fresh id); a
+  Down move confirming it is always `hi`, not the Intent's own `target`, that carries its own
+  run; a blank run sitting strictly *between* the swapped pair staying put, deliberately not
+  redistributed; and a no-run regression confirming this is byte-for-byte M7's own plain swap.
 - `tests/no_fs_gate.rs`: fails if `tagy-core`'s runtime code uses `std::fs`, `std::process`, or
   `std::env`.
 - Unit tests under `src/syntax/xml.rs`, `src/tree/project.rs`, and `src/tree/view.rs` cover parser

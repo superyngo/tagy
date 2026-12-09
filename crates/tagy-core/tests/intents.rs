@@ -1854,3 +1854,113 @@ fn move_to_with_no_leading_comment_behaves_exactly_as_m12() {
     assert_eq!(row_id(&session, "m"), m_id);
     assert_eq!(row_id(&session, "y"), y_id);
 }
+
+// --- Move Extent: Trailing blank lines (M14) --------------------------------
+
+#[test]
+fn move_up_carries_the_targets_trailing_blank_run_past_an_ordinary_separator() {
+    let text = "<root><p/>\n<t/>\n\n\n  <x/></root>".to_string();
+    let mut session = Session::load(&text, "x.xml").unwrap();
+    let p_id = row_id(&session, "p");
+    let t_id = row_id(&session, "t");
+    let x_id = row_id(&session, "x");
+
+    session
+        .dispatch(Intent::Move(t_id, MoveDirection::Up))
+        .unwrap();
+
+    // t is the swap's larger-index endpoint (`hi`) here — its own 2-blank-
+    // line run (captured from the separator before x) travels with it to
+    // the front, merging into the ordinary one-line separator that used to
+    // sit between p and t (two adjacent plain Text spans cannot survive
+    // reparse apart); the remainder of t's old separator ("\n  ", the
+    // indentation leading into x) stays exactly where it was, now right
+    // after p.
+    assert_eq!(session.serialize(), "<root><t/>\n\n\n<p/>\n  <x/></root>");
+    assert_eq!(row_id(&session, "p"), p_id);
+    assert_eq!(row_id(&session, "t"), t_id);
+    assert_eq!(row_id(&session, "x"), x_id);
+}
+
+#[test]
+fn move_up_carries_the_targets_trailing_blank_run_with_no_separator_to_merge_into() {
+    let text = "<root><p/><t/>\n\n\n  <x/></root>".to_string();
+    let mut session = Session::load(&text, "x.xml").unwrap();
+    let p_id = row_id(&session, "p");
+    let t_id = row_id(&session, "t");
+
+    session
+        .dispatch(Intent::Move(t_id, MoveDirection::Up))
+        .unwrap();
+
+    // p and t are directly adjacent — nothing to merge the captured run
+    // into, so it stands alone as its own fresh-id Text Node between them.
+    assert_eq!(session.serialize(), "<root><t/>\n\n<p/>\n  <x/></root>");
+    assert_eq!(row_id(&session, "p"), p_id);
+    assert_eq!(row_id(&session, "t"), t_id);
+}
+
+#[test]
+fn move_down_carries_the_partners_trailing_blank_run_not_the_targets_own() {
+    let text = "<root><t/>\n<q/>\n\n\n  <x/></root>".to_string();
+    let mut session = Session::load(&text, "x.xml").unwrap();
+    let t_id = row_id(&session, "t");
+    let q_id = row_id(&session, "q");
+
+    session
+        .dispatch(Intent::Move(t_id, MoveDirection::Down))
+        .unwrap();
+
+    // The user's own target is t (the swap's smaller-index endpoint, `lo`,
+    // for a Down move) — it is q, t's swap partner, that plays `hi`'s role
+    // and so carries *its own* trailing blank run forward; which Node is
+    // `target` vs `partner` never decides this, only original sibling
+    // order does (see the M14 plan, "Why only one side needs widening").
+    assert_eq!(session.serialize(), "<root><q/>\n\n\n<t/>\n  <x/></root>");
+    assert_eq!(row_id(&session, "t"), t_id);
+    assert_eq!(row_id(&session, "q"), q_id);
+}
+
+#[test]
+fn move_leaves_a_blank_run_between_the_swapped_pair_exactly_where_it_was() {
+    let text = "<root><t/>\n\n\n  <q/>\n<x/></root>".to_string();
+    let mut session = Session::load(&text, "x.xml").unwrap();
+    let t_id = row_id(&session, "t");
+    let q_id = row_id(&session, "q");
+
+    session
+        .dispatch(Intent::Move(t_id, MoveDirection::Down))
+        .unwrap();
+
+    // The blank-line run sits *between* the swapped pair (q, the swap's
+    // `hi`, has no blank run of its own after it — the ordinary one-line
+    // separator before x stays put, unaffected). `move_shape`'s own M7
+    // rule already keeps whatever is strictly between two swapped Nodes
+    // fixed in place, same order, regardless of its content — deliberately
+    // not redistributed here (see the M14 plan, "Why only one side needs
+    // widening").
+    assert_eq!(session.serialize(), "<root><q/>\n\n\n  <t/>\n<x/></root>");
+    assert_eq!(row_id(&session, "t"), t_id);
+    assert_eq!(row_id(&session, "q"), q_id);
+}
+
+#[test]
+fn move_with_no_blank_run_anywhere_behaves_exactly_as_m7() {
+    let text = "<root><p/>\n<t/>\n<x/></root>".to_string();
+    let mut session = Session::load(&text, "x.xml").unwrap();
+    let p_id = row_id(&session, "p");
+    let t_id = row_id(&session, "t");
+    let x_id = row_id(&session, "x");
+
+    session
+        .dispatch(Intent::Move(t_id, MoveDirection::Up))
+        .unwrap();
+
+    // Every separator here is ordinary (no blank-line run) —
+    // `widen_for_trailing_blank` never fires, so this is byte-for-byte
+    // M7's own plain swap.
+    assert_eq!(session.serialize(), "<root><t/>\n<p/>\n<x/></root>");
+    assert_eq!(row_id(&session, "p"), p_id);
+    assert_eq!(row_id(&session, "t"), t_id);
+    assert_eq!(row_id(&session, "x"), x_id);
+}
