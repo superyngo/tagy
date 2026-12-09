@@ -9,6 +9,7 @@ last checked against the tree — not when it was opened.
 
 | ID | Opened | Verified | Pri | Finding | Evidence | Effort | Acceptance |
 |---|---|---|---|---|---|---|---|
+| O19 | 2026-12-09 | 2026-12-09 | P2 | **tagy-core** M14: `Move` (Up/Down)'s own Extent-awareness for **Trailing blank lines** — unlike `DeleteNode`/`Cut` (M9) and `MoveTo` (M12), `mv` swaps two Node spans directly; only the swap's larger-index endpoint (`hi`) can strand a blank-line run with the wrong neighbor, so this needs one new `widen_for_trailing_blank` call plus one new `edit.rs` shape, not a fully general two-sided redistribution | `docs/plan/2026-12-09-tagy-core-m14-plan.md` | M | `cargo test -p tagy-core` green with new `mv` Extent tests; `cargo clippy -D warnings` and wasm32 check still pass |
 
 ## Pending verification
 
