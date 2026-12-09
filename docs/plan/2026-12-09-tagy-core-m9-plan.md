@@ -1,6 +1,6 @@
 # tagy-core M9: Extent — Trailing blank lines for Delete and Cut (XML)
 
-Status: Draft
+Status: Done
 
 **Goal:** make `DeleteNode` (and `Cut`, which already calls it) carry a target's **Trailing
 blank lines** along with it, closing the one piece of **Extent** that is cheap and
@@ -91,19 +91,27 @@ crates/tagy-core/tests/
 
 **Files:** `crates/tagy-core/src/edit.rs`
 
-- [ ] `trailing_blank_run_len(ws_content: &str) -> usize`: count `ws_content`'s `\n` bytes; fewer
+- [x] `trailing_blank_run_len(ws_content: &str) -> usize`: count `ws_content`'s `\n` bytes; fewer
       than two means no blank line exists, return 0. Otherwise return the byte offset of the
       *last* `\n` — everything before it (the Node's own line ending, plus every fully blank line
       after it) is the run to swallow; everything from that last `\n` onward (the final
       newline-plus-indentation leading into the next real sibling, or the parent's close tag) is
       always kept.
-- [ ] `blank_trim_shape`: `old_range` is exactly two Nodes (target, then a hidden-whitespace
+- [x] `blank_trim_shape`: `old_range` is exactly two Nodes (target, then a hidden-whitespace
       Node). Matches when `new`'s replacement at that position is exactly one hidden-whitespace
       Node whose content equals the old whitespace Node's content with its own
       `trailing_blank_run_len` prefix removed — carries that surviving Node's *old* id forward
       (same convention `merge_boundary_text` uses for its merged Node). Falls back to `Ok(None)`
       (deferring to `splice`'s default path) when any of that doesn't line up, the same guard
       `wrap_shape`/`move_shape` already use.
+
+      **Found during implementation:** when the target's *other* neighbor (`old_before`'s last
+      Node, outside `old_range`) is also plain Text — the common case for pretty-printed XML,
+      where a target sits between two ordinary one-line whitespace separators — the trimmed
+      remainder is textually adjacent to it after the edit and the two merge into one Node on
+      reparse, the same boundary effect `merge_boundary_text` already carries for a plain delete.
+      `blank_trim_shape` was extended, mirroring `merge_boundary_text`'s own check, to absorb that
+      neighbor and carry *its* id forward instead of refusing on the content mismatch.
 
 **Acceptance:** every M2-M8 test still passes unchanged (additive case, tried only when the
 plain-delete, Wrap/Unwrap, and Move shapes don't already match).
@@ -112,15 +120,15 @@ plain-delete, Wrap/Unwrap, and Move shapes don't already match).
 
 **Files:** `crates/tagy-core/src/session.rs`
 
-- [ ] After finding the target and its index, look at `siblings[index + 1]` (if it exists): when
+- [x] After finding the target and its index, look at `siblings[index + 1]` (if it exists): when
       `edit::is_hidden_whitespace` is true for it and `trailing_blank_run_len` on its content is
       nonzero, splice `target.span.start .. (whitespace.span.start + run_len)` instead of just
       `target.span`, and widen `old_range` to `index..index + 2`. Otherwise splice exactly
       `target.span` with `old_range` `index..index + 1`, unchanged from M4.
-- [ ] `cut`: no change — it calls `self.copy(target)` then `self.delete_node(target)`, so it
-      inherits this for free (confirm in "Open questions": `copy`'s *returned text* stays
-      Node-only, per the spec's "copy... act on the Node alone" — only the document-side deletion
-      grows to cover the Trailing blank lines, same asymmetry the spec states).
+- [x] `cut`: no change — it calls `self.copy(target)` then `self.delete_node(target)`, so it
+      inherits this for free (confirmed: `copy`'s *returned text* stays Node-only, per the spec's
+      "copy... act on the Node alone" — only the document-side deletion grows to cover the
+      Trailing blank lines, same asymmetry the spec states).
 
 **Acceptance:** deleting a target with a genuine blank-line run after it removes the target and
 that run, leaving exactly one normal separator before the next sibling, which keeps its own id;
@@ -133,7 +141,7 @@ before.
 
 **Files:** `crates/tagy-core/tests/intents.rs`
 
-- [ ] Collect Task 2's acceptance tests into the existing file, same shape as M2-M8's.
+- [x] Collect Task 2's acceptance tests into the existing file, same shape as M2-M8's.
 
 **Acceptance:** `cargo test -p tagy-core` green; `cargo check -p tagy-core --target
 wasm32-unknown-unknown` and `tests/no_fs_gate.rs` still pass unchanged.
@@ -143,12 +151,12 @@ wasm32-unknown-unknown` and `tests/no_fs_gate.rs` still pass unchanged.
 **Files:** `CHANGELOG.md`, `docs/plan/BACKLOG.md` (open and close this plan's row),
 `docs/reference/ARCHITECTURE.md`, `docs/plan/README.md`
 
-- [ ] `docs/reference/ARCHITECTURE.md`: note that `DeleteNode`/`Cut` now carry a target's
+- [x] `docs/reference/ARCHITECTURE.md`: note that `DeleteNode`/`Cut` now carry a target's
       Trailing blank lines (the first Extent piece implemented), and that leading
       comments/Trailing comment/`Move` stay Node-only.
-- [ ] Close this plan's BACKLOG row; move this plan from "In progress" to "Landed" in
+- [x] Close this plan's BACKLOG row; move this plan from "In progress" to "Landed" in
       `docs/plan/README.md`.
-- [ ] CHANGELOG entry.
+- [x] CHANGELOG entry.
 
 **Acceptance:** same doc-closing mechanics as M1-M8's closing tasks.
 

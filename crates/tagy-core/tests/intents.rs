@@ -1265,3 +1265,61 @@ fn cut_refuses_an_id_that_no_longer_exists() {
     let err = session.cut(book_id).unwrap_err();
     assert!(!err.message.is_empty());
 }
+
+// --- Extent: Trailing blank lines (M9) -----------------------------------
+
+#[test]
+fn delete_node_removes_its_trailing_blank_line_run() {
+    let text = "<root>\n  <a/>\n  <b/>\n\n\n  <c/>\n</root>".to_string();
+    let mut session = Session::load(&text, "x.xml").unwrap();
+    let root_id = row_id(&session, "root");
+    let a_id = row_id(&session, "a");
+    let c_id = row_id(&session, "c");
+    let b_id = row_id(&session, "b");
+
+    session.dispatch(Intent::DeleteNode(b_id)).unwrap();
+    let new_text = session.serialize();
+
+    // Both of b's own blank lines go with it; what remains is exactly the
+    // same double-separator merge M4 already accepts for an ordinary delete
+    // (`delete_node_merges_boundary_whitespace_from_a_middle_sibling`), not
+    // the untouched three-blank-line run a Node-only delete would have left.
+    assert_eq!(new_text, "<root>\n  <a/>\n  \n  <c/>\n</root>");
+    assert_eq!(row_id(&session, "root"), root_id);
+    assert_eq!(row_id(&session, "a"), a_id);
+    assert_eq!(row_id(&session, "c"), c_id);
+}
+
+#[test]
+fn delete_node_as_the_last_child_is_unaffected() {
+    let text = "<root><a/><b/></root>".to_string();
+    let mut session = Session::load(&text, "x.xml").unwrap();
+    let b_id = row_id(&session, "b");
+
+    session.dispatch(Intent::DeleteNode(b_id)).unwrap();
+
+    assert_eq!(session.serialize(), "<root><a/></root>");
+}
+
+#[test]
+fn delete_node_followed_by_a_comment_with_no_whitespace_is_unaffected() {
+    let text = "<root><a/><!-- c --></root>".to_string();
+    let mut session = Session::load(&text, "x.xml").unwrap();
+    let a_id = row_id(&session, "a");
+
+    session.dispatch(Intent::DeleteNode(a_id)).unwrap();
+
+    assert_eq!(session.serialize(), "<root><!-- c --></root>");
+}
+
+#[test]
+fn cut_removes_the_blank_line_run_but_returns_only_the_targets_own_text() {
+    let text = "<root>\n  <a/>\n  <b/>\n\n  <c/>\n</root>".to_string();
+    let mut session = Session::load(&text, "x.xml").unwrap();
+    let b_id = row_id(&session, "b");
+
+    let cut = session.cut(b_id).unwrap();
+
+    assert_eq!(cut, "<b/>");
+    assert_eq!(session.serialize(), "<root>\n  <a/>\n  \n  <c/>\n</root>");
+}

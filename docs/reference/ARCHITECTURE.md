@@ -37,10 +37,17 @@ a host.
   and projects the same way, then `structural_replace` carries every untouched Node's old id
   across the edit (locating it by `locate`'s index path, since the fresh reparse's ids are
   meaningless) and `splice` assigns fresh ids, recursively, to the one parent/range the edit
-  actually touched. `splice` also tolerates three special shapes, ahead of that default: a delete
+  actually touched. `splice` also tolerates four special shapes, ahead of that default: a delete
   whose two immediate neighbors are both plain Text Nodes merges them into one on reparse (two
   text runs joining once whatever separated them is gone) — `merge_boundary_text` carries it
-  rather than refusing it; a `Wrap`/`Unwrap` of a single Node — `wrap_shape`/`unwrap_shape`
+  rather than refusing it; a delete of a target plus a hidden-whitespace sibling right after it
+  whose own blank-line run (§Extent's **Trailing blank lines**, M9) gets swallowed with it —
+  `blank_trim_shape` carries the surviving sibling's id forward, or (mirroring
+  `merge_boundary_text`'s own boundary check) the *other* neighbor's id when that neighbor is also
+  plain Text and merges in on reparse; `trailing_blank_run_len` is the one new helper, returning
+  the byte length of the blank-line run to swallow from a hidden-whitespace Node's own content
+  (0 when it has fewer than two line breaks, the ordinary one-line separator `merge_boundary_text`
+  already covers); a `Wrap`/`Unwrap` of a single Node — `wrap_shape`/`unwrap_shape`
   (M5) carry the surviving Node(s)' ids across the shape change, `unwrap_shape` additionally
   tolerating the same kind of boundary text merge at either (or both) edges of the hoisted
   children, since hoisting them can newly put a plain Text child next to a plain Text Node that
@@ -54,14 +61,16 @@ a host.
   reassigning fresh ones. `is_hidden_whitespace` (also M7) is the "produces no View row" rule
   (W7: a plain Text Node, whitespace-only, containing a line break) that `Move` uses to find a
   target's "neighbouring sibling", ahead of `view.rs` actually hiding those rows (not wired up
-  yet, M1-M7).
+  yet, M1-M9).
 - `src/session.rs` / `src/snapshot.rs`: the Session seam — the only public surface (`Session::
   load`, `dispatch`, `snapshot`, `serialize`, `copy`, `cut`) and the Snapshot/View row shapes
   hosts read. Current scope: one Source format (XML, strict parse). Intents: `SelectNode`/
   `ToggleCollapse` (read-only, M1); `EditText`/`RenameTag`/`SetAttribute`/`RemoveAttribute` (M2);
   `RenameAttribute`/`EditComment`/`EditDeclaration` (M3) — none of which change the tree's shape;
   `InsertNode`/`DeleteNode` (M4), `Wrap`/`Unwrap` (M5), `Remark`/`Unremark` (M6), `Move` (M7) —
-  the Intents that change Node count or order, Node-only (no Extent yet). `Wrap`/`Unwrap`/`Move`
+  the Intents that change Node count or order, Node-only except `DeleteNode`, which M9 gave
+  Extent-awareness for **Trailing blank lines** only (leading comments, **Trailing comment**, and
+  `Move`'s own Extent-awareness are later work). `Wrap`/`Unwrap`/`Move`
   carry the affected Node(s)' ids across the edit; `Remark`/`Unremark` do not — a `Remark`'d Node
   (or run of adjacent siblings) becomes a Comment with a fresh id, and `Unremark` gives every
   restored Node a fresh id too (§Node identity). `Remark` targets `Vec<NodeId>`, the first
@@ -71,11 +80,13 @@ a host.
   `is_hidden_whitespace` — same parent only, not yet into another parent. `copy`/`cut` (M8) are
   plain `Session` methods, not Intents — `dispatch`'s `Result<(), Refusal>` has nowhere to carry
   returned text — `copy` slices the target's own `Node.span` out of `self.text` (read-only,
-  Node-only, no Extent), `cut` is `copy` then the existing `delete_node`, refusing (document
-  untouched) under the same rules `delete_node` already does. `Paste` needs no new mechanism: it
-  is `InsertNode` (M4) under a different name — splicing caller-given text at a position and
-  reparsing is exactly what un-Remark and Paste both call "parse a fragment in the target
-  context". `Session` keeps a `next_id` counter, seeded at `load`, that only ever grows.
+  Node-only, no Extent — unchanged by M9: §Extent has copy act on the Node alone), `cut` is
+  `copy` then the existing `delete_node`, refusing (document untouched) under the same rules
+  `delete_node` already does, and inheriting its M9 Trailing-blank-lines removal on the document
+  side while its own *returned* text stays the target's own text only. `Paste` needs no new
+  mechanism: it is `InsertNode` (M4) under a different name — splicing caller-given text at a
+  position and reparsing is exactly what un-Remark and Paste both call "parse a fragment in the
+  target context". `Session` keeps a `next_id` counter, seeded at `load`, that only ever grows.
   `dispatch` returns `Result<(), Refusal>`; `serialize` returns the live text reflecting every
   committed edit.
 - `examples/smoke.rs`: a manual smoke-test binary, not a host — loads a file from argv and prints
@@ -94,7 +105,10 @@ a host.
   requires" check instead, since those change Node count or order. `Remark`'s contiguity
   validation and `Move`'s neighbor search each get their own refusal tests (different parents/a
   gap between targets; no visible neighbor in that direction); `cut` additionally checks the
-  document is left unchanged by a refused `delete_node` half.
+  document is left unchanged by a refused `delete_node` half. M9 adds `DeleteNode`/`Cut` tests
+  for a genuine multi-blank-line run (confirms it is gone, not just left for the next merge, and
+  that `cut`'s own *returned* text still excludes it) plus the two no-op edge cases (no following
+  sibling at all; the following sibling exists but isn't hidden whitespace).
 - `tests/no_fs_gate.rs`: fails if `tagy-core`'s runtime code uses `std::fs`, `std::process`, or
   `std::env`.
 - Unit tests under `src/syntax/xml.rs`, `src/tree/project.rs`, and `src/tree/view.rs` cover parser

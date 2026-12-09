@@ -233,15 +233,20 @@ fn structural_replace(
 /// (ids carried over); whatever lies between them in `new` — zero Nodes for
 /// a delete, one or more for an insert — gets fresh ids, recursively.
 ///
-/// Three shapes are special-cased ahead of that default, each a Node
-/// surviving in a different position (or under a different parent) rather
-/// than lining up position-for-position with its old self:
+/// Four shapes are special-cased ahead of that default, each a Node
+/// surviving in a different position (or under a different parent, or with
+/// different content) rather than lining up position-for-position with its
+/// old self:
 /// - A delete (`old_range` non-empty) whose immediate left and right
 ///   neighbors are both plain Text Nodes merges them into one Text Node on
 ///   reparse — a direct, lossless consequence of the deletion, the same as
 ///   deleting a character between two words, not a shape mismatch
 ///   (§Lossless round trip). [`merge_boundary_text`] detects and carries
 ///   it.
+/// - A delete (`old_range` is the target plus a hidden-whitespace sibling
+///   right after it) whose blank-line run gets swallowed with it (§Extent's
+///   **Trailing blank lines**, M9) leaves that sibling in place, shortened —
+///   [`blank_trim_shape`] detects and carries its id forward.
 /// - A Wrap (`old_range` is one Node, replaced by one Element wrapping a
 ///   matching child) or an Unwrap (`old_range` is one Element, replaced by
 ///   its own children) carries the surviving Node(s)' ids across the shape
@@ -258,6 +263,9 @@ fn splice(
     next_id: &mut u32,
 ) -> Result<Vec<Node>, String> {
     if let Some(result) = merge_boundary_text(old, new, &old_range)? {
+        return Ok(result);
+    }
+    if let Some(result) = blank_trim_shape(old, new, &old_range)? {
         return Ok(result);
     }
     if let Some(result) = wrap_unwrap_boundary(old, new, &old_range, next_id)? {
@@ -578,6 +586,101 @@ fn merge_boundary_text(
         result.push(carry_ids(o, n)?);
     }
     Ok(Some(result))
+}
+
+/// `old_range` is exactly two Nodes — the deleted target, then a
+/// hidden-whitespace sibling right after it ([`is_hidden_whitespace`])
+/// whose own blank-line run ([`trailing_blank_run_len`]) is nonzero.
+/// Matches when `new`'s replacement at that position is exactly one plain
+/// Text Node whose content is that sibling's content with the run removed
+/// from the front — or, when `old_range`'s *other* neighbor
+/// (`old_before`'s last Node, outside `old_range`, same as
+/// [`merge_boundary_text`] looks at) is also plain Text, that neighbor's
+/// own content plus the trimmed remainder, the two having merged on
+/// reparse because nothing is left standing between them (the same
+/// boundary effect `merge_boundary_text` carries for a plain delete).
+/// Carries the surviving plain-text neighbor's own old id forward — the
+/// left one when it merged in, otherwise the trimmed sibling's own
+/// (nothing new is stored, nothing new is created either — §Extent's
+/// **Trailing blank lines**, M9). Returns `Ok(None)` when this shape
+/// doesn't apply (wrong range length, no blank-line run to swallow, or the
+/// lengths/content don't match exactly), deferring to `splice`'s normal
+/// path.
+fn blank_trim_shape(
+    old: &[Node],
+    new: &[Node],
+    old_range: &Range<usize>,
+) -> Result<Option<Vec<Node>>, String> {
+    if old_range.len() != 2 {
+        return Ok(None);
+    }
+    let ws = &old[old_range.end - 1];
+    if !is_hidden_whitespace(ws) {
+        return Ok(None);
+    }
+    let ws_content = plain_text_content(&ws.kind).expect("is_hidden_whitespace implies plain Text");
+    let run_len = trailing_blank_run_len(ws_content);
+    if run_len == 0 {
+        return Ok(None);
+    }
+    let kept = &ws_content[run_len..];
+
+    let old_before = &old[..old_range.start];
+    let old_after = &old[old_range.end..];
+    let left = old_before
+        .last()
+        .and_then(|n| plain_text_content(&n.kind).map(|c| (n, c)));
+    let before_rest = &old_before[..old_before.len() - left.map_or(0, |_| 1)];
+    let (expected, surviving_id) = match left {
+        Some((left_node, left_content)) => (format!("{left_content}{kept}"), left_node.id),
+        None => (kept.to_string(), ws.id),
+    };
+
+    if new.len() != before_rest.len() + 1 + old_after.len() {
+        return Ok(None);
+    }
+    let trimmed_index = before_rest.len();
+    let trimmed = &new[trimmed_index];
+    let Some(trimmed_content) = plain_text_content(&trimmed.kind) else {
+        return Ok(None);
+    };
+    if trimmed_content != expected {
+        return Ok(None);
+    }
+
+    let mut result = Vec::with_capacity(new.len());
+    for (o, n) in before_rest.iter().zip(new[..trimmed_index].iter()) {
+        result.push(carry_ids(o, n)?);
+    }
+    result.push(Node {
+        id: surviving_id,
+        kind: trimmed.kind.clone(),
+        children: Vec::new(),
+        span: trimmed.span.clone(),
+    });
+    for (o, n) in old_after.iter().zip(new[trimmed_index + 1..].iter()) {
+        result.push(carry_ids(o, n)?);
+    }
+    Ok(Some(result))
+}
+
+/// Byte length, from the start of a hidden-whitespace Node's own content,
+/// of the blank-line run to swallow (§Extent's **Trailing blank lines**,
+/// M9) — 0 when fewer than two line breaks exist (no blank line, the
+/// ordinary one-line separator case M4's `merge_boundary_text` already
+/// covers). Otherwise the offset just before the *last* line break — so
+/// the final line (the indentation leading into whatever comes next, or a
+/// parent's close tag) always survives untouched, CRLF kept whole.
+pub(crate) fn trailing_blank_run_len(ws_content: &str) -> usize {
+    if ws_content.matches('\n').count() < 2 {
+        return 0;
+    }
+    let last_nl = ws_content.rfind('\n').expect("checked above: at least two");
+    if last_nl > 0 && ws_content.as_bytes()[last_nl - 1] == b'\r' {
+        last_nl - 1
+    } else {
+        last_nl
+    }
 }
 
 /// A plain (non-CDATA) Text Node's content — CDATA keeps its own
