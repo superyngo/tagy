@@ -9,6 +9,7 @@ last checked against the tree — not when it was opened.
 
 | ID | Opened | Verified | Pri | Finding | Evidence | Effort | Acceptance |
 |---|---|---|---|---|---|---|---|
+| O15 | 2026-12-09 | 2026-12-09 | P2 | **tagy-core** M10 plan drafted: `DeleteNode`/`Cut` grow **Extent**-awareness for leading comments only (reuses M9's attachment check; relaxes `blank_trim_shape`'s range-length guard); **Trailing comment** and `Move`'s own Extent-awareness deferred — awaiting owner approval before code starts | `docs/plan/2026-12-09-tagy-core-m10-plan.md` | M | Plan approved, then implemented per its tasks; see the plan's own acceptance per task |
 
 ## Pending verification
 

@@ -3,6 +3,7 @@
 ## [Unreleased]
 
 ### 2026-12-09
+- docs: open O15 in BACKLOG, draft the tagy-core M10 plan (`DeleteNode`/`Cut` grow Extent-awareness for leading comments only; Trailing comment and `Move`'s own Extent-awareness deferred) — awaiting approval before code starts
 - feat: tagy-core M9 — `DeleteNode`/`Cut` grow Extent-awareness for Trailing blank lines only: a new `splice` shape, `blank_trim_shape`, swallows a target's own blank-line run from the hidden-whitespace sibling right after it (via a new helper, `trailing_blank_run_len`), absorbing the target's *other* neighbor too when that neighbor is also plain Text and merges in on reparse (found during implementation, mirroring `merge_boundary_text`'s own boundary check); leading comments, Trailing comment, and `Move`'s own Extent-awareness stay deferred; `copy`'s returned text stays Node-only; close O14
 - docs: open O14 in BACKLOG, draft the tagy-core M9 plan (`DeleteNode`/`Cut` grow Extent-awareness for Trailing blank lines only; leading comments, Trailing comment, and `Move`'s own Extent-awareness deferred) — awaiting approval before code starts
 - feat: tagy-core M8 — `copy`/`cut`, plain `Session` methods (not Intents, since `dispatch`'s `Result<(), Refusal>` has nowhere to carry returned text): `copy` returns a target Node's own source text (read-only, Node-only, no Extent), `cut` is `copy` then the existing `delete_node`; `Paste` shipped no new code — re-reading the spec confirmed it already is `InsertNode` (M4); close O13
