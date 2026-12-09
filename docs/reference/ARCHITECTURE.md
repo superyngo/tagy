@@ -65,11 +65,19 @@ a host.
   reassigning fresh ones. `is_hidden_whitespace` (also M7) is the "produces no View row" rule
   (W7: a plain Text Node, whitespace-only, containing a line break) that `Move` uses to find a
   target's "neighbouring sibling", ahead of `view.rs` actually hiding those rows (not wired up
-  yet, M1-M11). `carry_moved_ids` (M11) is not a `splice` shape: `MoveTo` calls it directly,
+  yet, M1-M12). `carry_moved_ids` (M11) is not a `splice` shape: `MoveTo` calls it directly,
   after `apply_structural`'s own plain-insert path has already placed the moved Node's text and
   given it fresh ids, to swap those for the moved Node's own old ones (recursively, its whole
   subtree) at the one known position it was just placed at — reusing `carry_ids` rather than
   teaching `splice` a new dual-parent shape (see the M11 plan, "Why two sequential edits").
+  `widen_for_trailing_blank` (M12) extracts `delete_node`'s own M9 widening check (is the next
+  sibling hidden whitespace with a blank-line run) into a shared helper so `move_to`'s own
+  removal step can reuse it too, carrying the moved Node's own Trailing blank lines to its new
+  location best-effort — dropped, not refused, when the destination's insert point is already
+  followed by hidden whitespace (see the M12 plan, "Why best-effort, not a full carry"). No new
+  `splice` shape: the removal side still matches `blank_trim_shape` exactly as `delete_node`
+  does, and `MoveTo`'s insertion stays a 0-width splice `splice`'s own default path already
+  handles.
 - `src/session.rs` / `src/snapshot.rs`: the Session seam — the only public surface (`Session::
   load`, `dispatch`, `snapshot`, `serialize`, `copy`, `cut`) and the Snapshot/View row shapes
   hosts read. Current scope: one Source format (XML, strict parse). Intents: `SelectNode`/
@@ -84,13 +92,18 @@ a host.
   multi-target Intent: refused unless every id exists, shares one parent, and the set's indices
   (sorted) are a contiguous, gap-free, repeat-free run. `Move` takes a `MoveDirection` (`Up`/
   `Down`) and swaps the target with its nearest sibling in that direction that isn't
-  `is_hidden_whitespace` — same parent only. `MoveTo` (M11) repositions a Node before, after, or
-  inside any target Node, anywhere in the tree: two sequential internal edits — `delete_node`'s
-  own removal, then `insert_position` (extracted from `InsertNode`'s own position-match logic, so
-  both Intents share it) against the post-removal tree, re-located by the target's id so a
-  same-parent move to a non-adjacent position falls out for free — followed by
-  `edit::carry_moved_ids` to give the relocated subtree back its own old ids. Only on both steps'
-  success are `self.text`/`self.nodes` updated. `copy`/`cut` (M8) are
+  `is_hidden_whitespace` — same parent only. `MoveTo` (M11; M12 grows its own Trailing-blank-
+  lines carry) repositions a Node before, after, or inside any target Node, anywhere in the
+  tree: two sequential internal edits — `delete_node`'s own removal, widened by
+  `edit::widen_for_trailing_blank` the same way `delete_node` widens itself, then
+  `insert_position` (extracted from `InsertNode`'s own position-match logic, so both Intents
+  share it) against the post-removal tree, re-located by the target's id so a same-parent move
+  to a non-adjacent position falls out for free — followed by `edit::carry_moved_ids` to give
+  the relocated subtree back its own old ids. Before inserting, `move_to` checks whether the
+  destination's insert point is already followed by hidden whitespace; if so it inserts the
+  moved Node's bare text only (M11's own behavior, Trailing blank line dropped, not refused),
+  otherwise the widened text (Trailing blank line carried). Only on both steps' success are
+  `self.text`/`self.nodes` updated. `copy`/`cut` (M8) are
   plain `Session` methods, not Intents — `dispatch`'s `Result<(), Refusal>` has nowhere to carry
   returned text — `copy` slices the target's own `Node.span` out of `self.text` (read-only,
   Node-only, no Extent — unchanged by M9/M10: §Extent has copy act on the Node alone), `cut` is
@@ -130,7 +143,11 @@ a host.
   into a different parent (one case carrying a nested child, confirming the whole subtree keeps
   its ids), a non-adjacent same-parent reorder, and refusals for a nonexistent moved or target
   id, moving a Node to itself or into its own descendant, `Inside` a self-closing Element, and
-  moving the document's only root Element.
+  moving the document's only root Element. M12 adds `MoveTo` tests for its own best-effort
+  Trailing-blank-line carry: carrying the run via `Before`/`After`/`Inside` into another parent
+  when the destination doesn't collide, dropping it (not refusing the move) when `After` a
+  target whose own next sibling is already hidden whitespace, and a no-run regression confirming
+  `widen_for_trailing_blank` leaves an ordinary one-line separator untouched.
 - `tests/no_fs_gate.rs`: fails if `tagy-core`'s runtime code uses `std::fs`, `std::process`, or
   `std::env`.
 - Unit tests under `src/syntax/xml.rs`, `src/tree/project.rs`, and `src/tree/view.rs` cover parser

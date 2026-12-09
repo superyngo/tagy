@@ -1590,3 +1590,133 @@ fn move_to_refuses_a_nonexistent_target_id() {
     assert!(!err.message.is_empty());
     assert_eq!(session.serialize(), "<root><a/></root>");
 }
+
+// --- MoveTo Extent: Trailing blank lines (M12) -----------------------------
+
+#[test]
+fn move_to_after_carries_the_moved_nodes_trailing_blank_run_when_nothing_follows_the_target() {
+    let text = "<root><p><m/>\n\n\n  <n/></p><q><y/></q></root>".to_string();
+    let mut session = Session::load(&text, "x.xml").unwrap();
+    let root_id = row_id(&session, "root");
+    let p_id = row_id(&session, "p");
+    let q_id = row_id(&session, "q");
+    let m_id = row_id(&session, "m");
+    let n_id = row_id(&session, "n");
+    let y_id = row_id(&session, "y");
+
+    session
+        .dispatch(Intent::MoveTo(m_id, y_id, InsertPosition::After))
+        .unwrap();
+
+    // m's own blank-line run (the first two of its three newlines, the
+    // same `trailing_blank_run_len` swallow M9 already locks in) goes with
+    // it to the new position, right after m, not left behind at the old
+    // one — y is q's only child, so nothing there to collide with.
+    assert_eq!(
+        session.serialize(),
+        "<root><p>\n  <n/></p><q><y/><m/>\n\n</q></root>"
+    );
+    assert_eq!(row_id(&session, "root"), root_id);
+    assert_eq!(row_id(&session, "p"), p_id);
+    assert_eq!(row_id(&session, "q"), q_id);
+    assert_eq!(row_id(&session, "m"), m_id);
+    assert_eq!(row_id(&session, "n"), n_id);
+    assert_eq!(row_id(&session, "y"), y_id);
+}
+
+#[test]
+fn move_to_after_drops_the_trailing_blank_run_instead_of_refusing_when_the_target_is_not_the_last_child(
+) {
+    let text = "<root><p><m/>\n\n\n  <n/></p><q><y/>\n  <z/></q></root>".to_string();
+    let mut session = Session::load(&text, "x.xml").unwrap();
+    let m_id = row_id(&session, "m");
+    let n_id = row_id(&session, "n");
+    let y_id = row_id(&session, "y");
+    let z_id = row_id(&session, "z");
+
+    session
+        .dispatch(Intent::MoveTo(m_id, y_id, InsertPosition::After))
+        .unwrap();
+
+    // The destination already has its own hidden-whitespace separator
+    // right after y (before z) — carrying m's run there would merge the
+    // two on reparse, so it is dropped instead of refusing the move: m
+    // still lands exactly where asked, every other Node's own separator
+    // untouched.
+    assert_eq!(
+        session.serialize(),
+        "<root><p>\n  <n/></p><q><y/><m/>\n  <z/></q></root>"
+    );
+    assert_eq!(row_id(&session, "m"), m_id);
+    assert_eq!(row_id(&session, "n"), n_id);
+    assert_eq!(row_id(&session, "y"), y_id);
+    assert_eq!(row_id(&session, "z"), z_id);
+}
+
+#[test]
+fn move_to_before_carries_the_moved_nodes_trailing_blank_run() {
+    let text = "<root><p><m/>\n\n\n  <n/></p><q><y/></q></root>".to_string();
+    let mut session = Session::load(&text, "x.xml").unwrap();
+    let m_id = row_id(&session, "m");
+    let n_id = row_id(&session, "n");
+    let y_id = row_id(&session, "y");
+
+    session
+        .dispatch(Intent::MoveTo(m_id, y_id, InsertPosition::Before))
+        .unwrap();
+
+    assert_eq!(
+        session.serialize(),
+        "<root><p>\n  <n/></p><q><m/>\n\n<y/></q></root>"
+    );
+    assert_eq!(row_id(&session, "m"), m_id);
+    assert_eq!(row_id(&session, "n"), n_id);
+    assert_eq!(row_id(&session, "y"), y_id);
+}
+
+#[test]
+fn move_to_inside_carries_the_moved_nodes_trailing_blank_run() {
+    let text = "<root><p><m/>\n\n\n  <n/></p><q><y><z/></y></q></root>".to_string();
+    let mut session = Session::load(&text, "x.xml").unwrap();
+    let m_id = row_id(&session, "m");
+    let n_id = row_id(&session, "n");
+    let y_id = row_id(&session, "y");
+    let z_id = row_id(&session, "z");
+
+    session
+        .dispatch(Intent::MoveTo(m_id, y_id, InsertPosition::Inside))
+        .unwrap();
+
+    assert_eq!(
+        session.serialize(),
+        "<root><p>\n  <n/></p><q><y><z/><m/>\n\n</y></q></root>"
+    );
+    assert_eq!(row_id(&session, "m"), m_id);
+    assert_eq!(row_id(&session, "n"), n_id);
+    assert_eq!(row_id(&session, "y"), y_id);
+    assert_eq!(row_id(&session, "z"), z_id);
+}
+
+#[test]
+fn move_to_with_no_trailing_blank_run_behaves_exactly_as_m11() {
+    let text = "<root><p><m/>\n  <n/></p><q><y/></q></root>".to_string();
+    let mut session = Session::load(&text, "x.xml").unwrap();
+    let m_id = row_id(&session, "m");
+    let n_id = row_id(&session, "n");
+    let y_id = row_id(&session, "y");
+
+    session
+        .dispatch(Intent::MoveTo(m_id, y_id, InsertPosition::After))
+        .unwrap();
+
+    // An ordinary one-line separator (one newline, not a blank-line run)
+    // after m: `widen_for_trailing_blank` returns m's own unwidened span,
+    // same as M11 before this plan.
+    assert_eq!(
+        session.serialize(),
+        "<root><p>\n  <n/></p><q><y/><m/></q></root>"
+    );
+    assert_eq!(row_id(&session, "m"), m_id);
+    assert_eq!(row_id(&session, "n"), n_id);
+    assert_eq!(row_id(&session, "y"), y_id);
+}

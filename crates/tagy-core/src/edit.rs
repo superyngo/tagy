@@ -689,6 +689,34 @@ pub(crate) fn trailing_blank_run_len(ws_content: &str) -> usize {
     }
 }
 
+/// Widens a removal's own end to swallow the target's own trailing
+/// blank-line run too, when the sibling right after it (`siblings[index +
+/// 1]`) is hidden whitespace with one (§Extent's **Trailing blank
+/// lines**, M9) — shared by `delete_node` (M9, which also sweeps leading
+/// comments ahead of this, M10) and `MoveTo`'s own removal step (no
+/// leading-comment sweep, M12). Returns the widened span end and the
+/// one-past-last sibling index the widened removal now covers — `index +
+/// 1` when there is no run to swallow, matching `blank_trim_shape`'s own
+/// range-length guard either way.
+pub(crate) fn widen_for_trailing_blank(
+    siblings: &[Node],
+    text: &str,
+    index: usize,
+    span_end: usize,
+) -> (usize, usize) {
+    match siblings.get(index + 1) {
+        Some(ws) if is_hidden_whitespace(ws) => {
+            let run_len = trailing_blank_run_len(&text[ws.span.clone()]);
+            if run_len > 0 {
+                (ws.span.start + run_len, index + 2)
+            } else {
+                (span_end, index + 1)
+            }
+        }
+        _ => (span_end, index + 1),
+    }
+}
+
 /// A plain (non-CDATA) Text Node's content — CDATA keeps its own
 /// `<![CDATA[`/`]]>` shell always, so it never merges with a neighbor.
 fn plain_text_content(kind: &NodeKind) -> Option<&str> {

@@ -9,7 +9,6 @@ The living backlog is [BACKLOG.md](BACKLOG.md) — undated, never frozen while w
 
 | Date | Document | Status |
 |---|---|---|
-| 2026-12-09 | [tagy-core M12: Extent — Trailing blank lines for MoveTo](2026-12-09-tagy-core-m12-plan.md) | Draft |
 
 ## Landed
 
@@ -27,3 +26,4 @@ The living backlog is [BACKLOG.md](BACKLOG.md) — undated, never frozen while w
 | 2026-12-09 | [tagy-core M9: Extent — Trailing blank lines for Delete and Cut](2026-12-09-tagy-core-m9-plan.md) | Done |
 | 2026-12-09 | [tagy-core M10: Extent — leading comments for Delete and Cut](2026-12-09-tagy-core-m10-plan.md) | Done |
 | 2026-12-09 | [tagy-core M11: Move into another parent](2026-12-09-tagy-core-m11-plan.md) | Done |
+| 2026-12-09 | [tagy-core M12: Extent — Trailing blank lines for MoveTo](2026-12-09-tagy-core-m12-plan.md) | Done |

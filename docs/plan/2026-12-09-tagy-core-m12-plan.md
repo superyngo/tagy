@@ -1,6 +1,6 @@
 # tagy-core M12: Extent — Trailing blank lines for MoveTo
 
-Status: Draft
+Status: Done
 
 **Goal:** make `MoveTo` (M11) carry a moved Node's own **Trailing blank lines** to its new
 location — the same **Extent** piece M9 gave `DeleteNode`/`Cut` — best-effort: carried when the

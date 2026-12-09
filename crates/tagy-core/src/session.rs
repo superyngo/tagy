@@ -563,17 +563,9 @@ impl Session {
         }
         let splice_start = siblings[leading_start].span.start;
 
-        let (splice_end, old_range) = match siblings.get(index + 1) {
-            Some(ws) if edit::is_hidden_whitespace(ws) => {
-                let run_len = edit::trailing_blank_run_len(&self.text[ws.span.clone()]);
-                if run_len > 0 {
-                    (ws.span.start + run_len, leading_start..index + 2)
-                } else {
-                    (span.end, leading_start..index + 1)
-                }
-            }
-            _ => (span.end, leading_start..index + 1),
-        };
+        let (splice_end, old_range_end) =
+            edit::widen_for_trailing_blank(siblings, &self.text, index, span.end);
+        let old_range = leading_start..old_range_end;
 
         let old_nodes = self.nodes.clone();
         let (new_text, new_nodes) = edit::apply_structural(
@@ -888,16 +880,21 @@ impl Session {
             }
         }
 
+        let siblings = children_at(&self.nodes, &src_parent_path);
+        let (widened_end, old_range_end) =
+            edit::widen_for_trailing_blank(siblings, &self.text, src_index, moved_node.span.end);
         let moved_text = self.text[moved_node.span.clone()].to_string();
+        let widened_text = (widened_end > moved_node.span.end)
+            .then(|| self.text[moved_node.span.start..widened_end].to_string());
 
         let old_nodes = self.nodes.clone();
         let (after_removal_text, after_removal_nodes) = edit::apply_structural(
             &self.text,
-            moved_node.span.clone(),
+            moved_node.span.start..widened_end,
             String::new(),
             &old_nodes,
             &src_parent_path,
-            src_index..src_index + 1,
+            src_index..old_range_end,
             &mut self.next_id,
         )?;
 
@@ -909,11 +906,29 @@ impl Session {
             insert_position(target_node, target_path, position)?;
         let dest_index = dest_old_range.start;
 
+        // Best-effort Extent carry (§Extent's Trailing blank lines, M12):
+        // a run was swallowed from the source above; reproduce it right
+        // after the moved Node at the destination too, unless that would
+        // collide with hidden whitespace already sitting there (the
+        // common `After` case where the target isn't the last child) — a
+        // collision is dropped, not refused, same convention M7/M11 use
+        // for their own hidden-whitespace edge cases.
+        let dest_siblings = children_at(&after_removal_nodes, &dest_parent_path);
+        let collides = matches!(
+            dest_siblings.get(dest_old_range.end),
+            Some(ws) if edit::is_hidden_whitespace(ws)
+        );
+        let insert_text = if collides {
+            moved_text
+        } else {
+            widened_text.unwrap_or(moved_text)
+        };
+
         let before_insert_nodes = after_removal_nodes.clone();
         let (final_text, inserted_nodes) = edit::apply_structural(
             &after_removal_text,
             offset..offset,
-            moved_text,
+            insert_text,
             &before_insert_nodes,
             &dest_parent_path,
             dest_old_range,
