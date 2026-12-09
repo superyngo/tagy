@@ -243,10 +243,12 @@ fn structural_replace(
 ///   deleting a character between two words, not a shape mismatch
 ///   (§Lossless round trip). [`merge_boundary_text`] detects and carries
 ///   it.
-/// - A delete (`old_range` is the target plus a hidden-whitespace sibling
-///   right after it) whose blank-line run gets swallowed with it (§Extent's
-///   **Trailing blank lines**, M9) leaves that sibling in place, shortened —
-///   [`blank_trim_shape`] detects and carries its id forward.
+/// - A delete (`old_range` ends with the target, or a leading-comment
+///   stack swallowed ahead of it (§Extent's **leading comments**, M10), and
+///   a hidden-whitespace sibling right after it) whose blank-line run gets
+///   swallowed with it (§Extent's **Trailing blank lines**, M9) leaves that
+///   sibling in place, shortened — [`blank_trim_shape`] detects and carries
+///   its id forward.
 /// - A Wrap (`old_range` is one Node, replaced by one Element wrapping a
 ///   matching child) or an Unwrap (`old_range` is one Element, replaced by
 ///   its own children) carries the surviving Node(s)' ids across the shape
@@ -588,30 +590,34 @@ fn merge_boundary_text(
     Ok(Some(result))
 }
 
-/// `old_range` is exactly two Nodes — the deleted target, then a
-/// hidden-whitespace sibling right after it ([`is_hidden_whitespace`])
-/// whose own blank-line run ([`trailing_blank_run_len`]) is nonzero.
-/// Matches when `new`'s replacement at that position is exactly one plain
-/// Text Node whose content is that sibling's content with the run removed
-/// from the front — or, when `old_range`'s *other* neighbor
-/// (`old_before`'s last Node, outside `old_range`, same as
-/// [`merge_boundary_text`] looks at) is also plain Text, that neighbor's
-/// own content plus the trimmed remainder, the two having merged on
-/// reparse because nothing is left standing between them (the same
-/// boundary effect `merge_boundary_text` carries for a plain delete).
-/// Carries the surviving plain-text neighbor's own old id forward — the
-/// left one when it merged in, otherwise the trimmed sibling's own
-/// (nothing new is stored, nothing new is created either — §Extent's
-/// **Trailing blank lines**, M9). Returns `Ok(None)` when this shape
-/// doesn't apply (wrong range length, no blank-line run to swallow, or the
-/// lengths/content don't match exactly), deferring to `splice`'s normal
-/// path.
+/// `old_range` ends with a hidden-whitespace sibling right after the
+/// deleted content ([`is_hidden_whitespace`]) whose own blank-line run
+/// ([`trailing_blank_run_len`]) is nonzero. What `old_range` covers
+/// *before* that last Node never matters here — only it and whatever sits
+/// immediately outside `old_range` decide the result, the same as
+/// [`merge_boundary_text`] — so this also covers a delete that swallows one
+/// or more leading comments ahead of the target too (§Extent's **leading
+/// comments**, M10), with no change below. Matches when `new`'s
+/// replacement at that position is exactly one plain Text Node whose
+/// content is that sibling's content with the run removed from the front —
+/// or, when `old_range`'s *other* neighbor (`old_before`'s last Node,
+/// outside `old_range`, same as `merge_boundary_text` looks at) is also
+/// plain Text, that neighbor's own content plus the trimmed remainder, the
+/// two having merged on reparse because nothing is left standing between
+/// them (the same boundary effect `merge_boundary_text` carries for a
+/// plain delete). Carries the surviving plain-text neighbor's own old id
+/// forward — the left one when it merged in, otherwise the trimmed
+/// sibling's own (nothing new is stored, nothing new is created either —
+/// §Extent's **Trailing blank lines**, M9). Returns `Ok(None)` when this
+/// shape doesn't apply (`old_range` too short, no blank-line run to
+/// swallow, or the lengths/content don't match exactly), deferring to
+/// `splice`'s normal path.
 fn blank_trim_shape(
     old: &[Node],
     new: &[Node],
     old_range: &Range<usize>,
 ) -> Result<Option<Vec<Node>>, String> {
-    if old_range.len() != 2 {
+    if old_range.len() < 2 {
         return Ok(None);
     }
     let ws = &old[old_range.end - 1];
@@ -708,6 +714,15 @@ pub(crate) fn is_hidden_whitespace(node: &Node) -> bool {
         }
         None => false,
     }
+}
+
+/// Is `node` a Comment (§Extent's **leading comments**, M10) — used when
+/// scanning backward from a delete's target for Comment-plus-separator
+/// pairs stacked directly above it, each attached with no blank line
+/// between (`trailing_blank_run_len(...) == 0`) the same way M9 reads a
+/// separator's own blank-line run.
+pub(crate) fn is_comment(node: &Node) -> bool {
+    matches!(node.kind, NodeKind::Leaf(LeafKind::Comment { .. }))
 }
 
 /// Confirms `old` and `new` match by content — recursively, every

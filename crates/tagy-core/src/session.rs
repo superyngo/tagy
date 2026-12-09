@@ -17,9 +17,10 @@
 //! methods rather than Intents (`Paste` needs no new code — it already is
 //! `InsertNode`) — see `docs/plan/2026-12-08-tagy-core-m8-plan.md`. M9 gives
 //! `DeleteNode` (and `Cut`, which calls it) Extent-awareness for Trailing
-//! blank lines only — leading comments, Trailing comment, and `Move`'s own
-//! Extent-awareness are later work — see
-//! `docs/plan/2026-12-09-tagy-core-m9-plan.md`. A file
+//! blank lines only — see `docs/plan/2026-12-09-tagy-core-m9-plan.md`. M10
+//! adds leading comments to that same Extent-awareness — Trailing comment
+//! and `Move`'s own Extent-awareness are still later work — see
+//! `docs/plan/2026-12-09-tagy-core-m10-plan.md`. A file
 //! that does not parse, or whose extension isn't recognized, is still a
 //! hard load error — Repair and real Dialect detection are later work (see
 //! `docs/plan/2026-12-07-tagy-core-m1-plan.md`, "Not in M1").
@@ -128,7 +129,7 @@ pub enum MoveDirection {
 /// content-only mutating Intents. M4: `InsertNode`/`DeleteNode`. M5:
 /// `Wrap`/`Unwrap`. M6: `Remark`/`Unremark`. M7: `Move`. M8: `copy`/`cut`
 /// (plain methods, not Intents). M9: `DeleteNode`/`Cut` grow
-/// Extent-awareness for Trailing blank lines.
+/// Extent-awareness for Trailing blank lines. M10: also leading comments.
 #[derive(Debug)]
 pub struct Session {
     /// Live source text: the original text with every committed edit
@@ -531,12 +532,15 @@ impl Session {
         Ok(())
     }
 
-    /// `DeleteNode`: removes the target's whole span plus, when the
-    /// sibling right after it is hidden whitespace with a blank-line run,
-    /// that run too (§Extent's **Trailing blank lines**, M9) — leading
-    /// comments, **Trailing comment**, and `Move`'s own Extent-awareness
-    /// are not yet covered (see the M9 plan, "Not in M9"). Refused when the
-    /// target doesn't exist, or is a document's only root Element (an XML
+    /// `DeleteNode`: removes the target's whole span plus its **Extent**'s
+    /// two cheap pieces — a stack of **leading comments** directly above it
+    /// (each attached to the next by an ordinary one-line separator, no
+    /// blank line between, §Extent's **leading comments**, M10), and, when
+    /// the sibling right after it is hidden whitespace with a blank-line
+    /// run, that run too (§Extent's **Trailing blank lines**, M9).
+    /// **Trailing comment** and `Move`'s own Extent-awareness are not yet
+    /// covered (see the M10 plan, "Not in M10"). Refused when the target
+    /// doesn't exist, or is a document's only root Element (an XML
     /// document always needs exactly one).
     fn delete_node(&mut self, target: NodeId) -> Result<(), Refusal> {
         let node = find(&self.nodes, target).ok_or_else(|| refusal("no such Node"))?;
@@ -558,22 +562,41 @@ impl Session {
         }
 
         let siblings = children_at(&self.nodes, &parent_path);
+
+        // M10: sweep backward through any leading comments stacked
+        // directly above the target, each attached to what follows it (the
+        // next comment back, or the target itself) by an ordinary one-line
+        // separator — stop at the first gap that isn't that shape.
+        let mut leading_start = index;
+        while leading_start >= 2 {
+            let separator = &siblings[leading_start - 1];
+            let comment = &siblings[leading_start - 2];
+            let attached = edit::is_hidden_whitespace(separator)
+                && edit::trailing_blank_run_len(&self.text[separator.span.clone()]) == 0;
+            if attached && edit::is_comment(comment) {
+                leading_start -= 2;
+            } else {
+                break;
+            }
+        }
+        let splice_start = siblings[leading_start].span.start;
+
         let (splice_end, old_range) = match siblings.get(index + 1) {
             Some(ws) if edit::is_hidden_whitespace(ws) => {
                 let run_len = edit::trailing_blank_run_len(&self.text[ws.span.clone()]);
                 if run_len > 0 {
-                    (ws.span.start + run_len, index..index + 2)
+                    (ws.span.start + run_len, leading_start..index + 2)
                 } else {
-                    (span.end, index..index + 1)
+                    (span.end, leading_start..index + 1)
                 }
             }
-            _ => (span.end, index..index + 1),
+            _ => (span.end, leading_start..index + 1),
         };
 
         let old_nodes = self.nodes.clone();
         let (new_text, new_nodes) = edit::apply_structural(
             &self.text,
-            span.start..splice_end,
+            splice_start..splice_end,
             String::new(),
             &old_nodes,
             &parent_path,
@@ -844,7 +867,8 @@ impl Session {
 
     /// `Copy` (M8): the target Node's own source text — not its Extent
     /// (§Extent: copy acts on the Node alone, same as Remark and Wrap, even
-    /// after M9 gave `delete_node` Trailing-blank-lines awareness).
+    /// after M9/M10 gave `delete_node` Trailing-blank-lines and
+    /// leading-comments awareness).
     /// Read-only: never mutates the document; the host is responsible for
     /// the clipboard itself. Not an Intent — `dispatch`'s
     /// `Result<(), Refusal>` has nowhere to carry the returned text.
@@ -857,9 +881,10 @@ impl Session {
     /// those already refuses (a nonexistent id, or deleting the document's
     /// only root Element) — the document is left untouched by a refused
     /// `delete_node`, since `copy` never mutates it. The *returned* text
-    /// stays the target's own text only (M9 does not change `copy`), even
+    /// stays the target's own text only (M9/M10 do not change `copy`), even
     /// though `delete_node` now also removes a following **Trailing blank
-    /// lines** run from the document — the same asymmetry §Extent states.
+    /// lines** run and any leading comments from the document — the same
+    /// asymmetry §Extent states.
     pub fn cut(&mut self, target: NodeId) -> Result<String, Refusal> {
         let text = self.copy(target)?;
         self.delete_node(target)?;

@@ -1323,3 +1323,98 @@ fn cut_removes_the_blank_line_run_but_returns_only_the_targets_own_text() {
     assert_eq!(cut, "<b/>");
     assert_eq!(session.serialize(), "<root>\n  <a/>\n  \n  <c/>\n</root>");
 }
+
+// --- Extent: leading comments (M10) ---------------------------------------
+
+#[test]
+fn delete_node_removes_a_leading_comment_directly_above_it() {
+    let text = "<root>\n  <a/>\n  <!-- c -->\n  <b/>\n</root>".to_string();
+    let mut session = Session::load(&text, "x.xml").unwrap();
+    let root_id = row_id(&session, "root");
+    let a_id = row_id(&session, "a");
+
+    session
+        .dispatch(Intent::DeleteNode(row_id(&session, "b")))
+        .unwrap();
+
+    // The comment goes with b; the separator above the comment (ws1) and
+    // the separator after b (ws3) merge, the same boundary merge M4
+    // already accepts for an ordinary delete.
+    assert_eq!(session.serialize(), "<root>\n  <a/>\n  \n</root>");
+    assert_eq!(row_id(&session, "root"), root_id);
+    assert_eq!(row_id(&session, "a"), a_id);
+}
+
+#[test]
+fn delete_node_removes_a_stack_of_leading_comments() {
+    let text = "<root>\n  <a/>\n  <!-- c1 -->\n  <!-- c2 -->\n  <b/>\n</root>".to_string();
+    let mut session = Session::load(&text, "x.xml").unwrap();
+
+    session
+        .dispatch(Intent::DeleteNode(row_id(&session, "b")))
+        .unwrap();
+
+    assert_eq!(session.serialize(), "<root>\n  <a/>\n  \n</root>");
+}
+
+#[test]
+fn delete_node_leaves_a_leading_comment_alone_across_a_blank_line() {
+    let text = "<root>\n  <a/>\n  <!-- c -->\n\n  <b/>\n</root>".to_string();
+    let mut session = Session::load(&text, "x.xml").unwrap();
+
+    session
+        .dispatch(Intent::DeleteNode(row_id(&session, "b")))
+        .unwrap();
+
+    // A blank line between the comment and b breaks attachment (same
+    // `trailing_blank_run_len == 0` check M9 uses) — the comment is not
+    // part of b's Extent, so only b itself is removed.
+    assert_eq!(
+        session.serialize(),
+        "<root>\n  <a/>\n  <!-- c -->\n\n  \n</root>"
+    );
+}
+
+#[test]
+fn delete_node_does_not_sweep_a_comment_that_follows_it() {
+    let text = "<root>\n  <a/>\n  <!-- c -->\n</root>".to_string();
+    let mut session = Session::load(&text, "x.xml").unwrap();
+
+    session
+        .dispatch(Intent::DeleteNode(row_id(&session, "a")))
+        .unwrap();
+
+    // The scan only ever looks backward from a target; a Comment after it
+    // is some other Node's own leading comment (or nobody's), never swept
+    // in from here.
+    assert_eq!(session.serialize(), "<root>\n  \n  <!-- c -->\n</root>");
+}
+
+#[test]
+fn delete_node_removes_both_a_leading_comment_and_a_trailing_blank_run() {
+    let text = "<root>\n  <a/>\n  <!-- c -->\n  <b/>\n\n\n  <c/>\n</root>".to_string();
+    let mut session = Session::load(&text, "x.xml").unwrap();
+    let root_id = row_id(&session, "root");
+    let a_id = row_id(&session, "a");
+    let c_id = row_id(&session, "c");
+
+    session
+        .dispatch(Intent::DeleteNode(row_id(&session, "b")))
+        .unwrap();
+
+    assert_eq!(session.serialize(), "<root>\n  <a/>\n  \n  <c/>\n</root>");
+    assert_eq!(row_id(&session, "root"), root_id);
+    assert_eq!(row_id(&session, "a"), a_id);
+    assert_eq!(row_id(&session, "c"), c_id);
+}
+
+#[test]
+fn cut_removes_the_leading_comment_but_returns_only_the_targets_own_text() {
+    let text = "<root>\n  <a/>\n  <!-- c -->\n  <b/>\n</root>".to_string();
+    let mut session = Session::load(&text, "x.xml").unwrap();
+
+    let cut = session.cut(row_id(&session, "b")).unwrap();
+
+    assert_eq!(cut, "<b/>");
+    assert_eq!(session.serialize(), "<root>\n  <a/>\n  \n</root>");
+}

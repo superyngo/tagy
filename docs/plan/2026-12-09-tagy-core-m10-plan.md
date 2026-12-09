@@ -1,6 +1,6 @@
 # tagy-core M10: Extent — leading comments for Delete and Cut (XML)
 
-Status: Draft
+Status: Done
 
 **Goal:** make `DeleteNode` (and `Cut`, which already calls it) carry a target's **leading
 comments** along with it — the second piece of **Extent**, and the other cheap one: a Comment
