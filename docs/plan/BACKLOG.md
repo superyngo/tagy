@@ -9,6 +9,7 @@ last checked against the tree — not when it was opened.
 
 | ID | Opened | Verified | Pri | Finding | Evidence | Effort | Acceptance |
 |---|---|---|---|---|---|---|---|
+| O16 | 2026-12-09 | 2026-12-09 | P2 | **tagy-core** M11 plan drafted: `MoveTo` — move a Node before/after/inside any target Node, not just a same-parent swap (story 53), via two sequential internal edits reusing `DeleteNode`'s removal and `InsertNode`'s placement, plus one new tiny helper (`carry_moved_ids`) to carry the moved Node's own ids onto the fresh-inserted position; `Move`'s own Extent-awareness stays deferred — awaiting owner approval before code starts | `docs/plan/2026-12-09-tagy-core-m11-plan.md` | M | Plan approved, then implemented per its tasks; see the plan's own acceptance per task |
 
 ## Pending verification
 
