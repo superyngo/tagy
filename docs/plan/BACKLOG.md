@@ -9,6 +9,7 @@ last checked against the tree — not when it was opened.
 
 | ID | Opened | Verified | Pri | Finding | Evidence | Effort | Acceptance |
 |---|---|---|---|---|---|---|---|
+| O24 | 2026-12-10 | 2026-12-10 | P3 | `MoveTo` lacks Extent-awareness for **Trailing comment** (M12/M13 left it for later; M17/M18 now exist) | `crates/tagy-core/src/session.rs` `move_to` | S | `MoveTo` carries a moved Node's own Trailing comment (own id kept) plus, best-effort, a Trailing blank-line run right after it, mirroring M18's `delete_node` composition and M13's always-carry reasoning — see `docs/plan/2026-12-10-tagy-core-m19-plan.md` |
 
 ## Pending verification
 
