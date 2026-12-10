@@ -9,6 +9,7 @@ last checked against the tree — not when it was opened.
 
 | ID | Opened | Verified | Pri | Finding | Evidence | Effort | Acceptance |
 |---|---|---|---|---|---|---|---|
+| O21 | 2026-12-10 | 2026-12-10 | P2 | **tagy-core** M16 draft: `view.rs`'s own row-hiding for a hidden-whitespace Text Node (W7) is still not wired up — `edit::is_hidden_whitespace`'s own doc comment has flagged this as owed since M7; `rows()`/`push()` emit one row per Node with no exception | `crates/tagy-core/src/tree/view.rs`, `crates/tagy-core/src/edit.rs::is_hidden_whitespace` | S | `view.rs` skips a row for a hidden-whitespace Node, reusing `is_hidden_whitespace` unchanged; `<pre>`/`xml:space="preserve"` exception and Trailing comment stay deferred — `docs/plan/2026-12-10-tagy-core-m16-plan.md` |
 
 ## Pending verification
 

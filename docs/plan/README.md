@@ -9,6 +9,7 @@ The living backlog is [BACKLOG.md](BACKLOG.md) — undated, never frozen while w
 
 | Date | Document | Status |
 |---|---|---|
+| 2026-12-10 | [tagy-core M16: View rows hide whitespace-only line-break Text nodes (W7)](2026-12-10-tagy-core-m16-plan.md) | Draft |
 
 ## Landed
 

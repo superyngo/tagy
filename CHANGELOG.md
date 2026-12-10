@@ -2,6 +2,9 @@
 
 ## [Unreleased]
 
+### 2026-12-10
+- docs: open O21 in BACKLOG, draft tagy-core M16 implementation plan (`view.rs`'s own row-hiding for a hidden-whitespace Text Node, W7 — `edit::is_hidden_whitespace`'s own doc comment has flagged this as owed since M7; `<pre>`/`xml:space="preserve"` exception and Trailing comment stay deferred) — awaiting approval before code starts
+
 ### 2026-12-09
 - feat: tagy-core M15 — `Move` (Up/Down)'s own `mv` grows Extent-awareness for leading comments too: found two separate bugs, confirmed against the real Session seam before building — the partner search itself could land on a target's own leading comment (`Up`) or land on, then detach, a different Node's own leading comment from its real owner (`Down`); fixed the search first (`Up` widens past the target's own chain via the existing `widen_for_leading_comments`; `Down` resolves a found comment forward to its real owner via a new `widen_for_following_comments`), then gave both swap endpoints their own leading-comment carry — `lo`'s own chain widens the splice's start backward (reusing the existing mechanism), `hi`'s own chain is peeled off the preserved middle's own tail by a new `edit.rs` shape, `move_leading_comments_shape`, each comment keeping its own old id (§Node identity); the rare combination of `hi`'s own trailing blank run and leading-comment chain with nothing left between the two groups stays a safe Refusal, not a handled case; close O20
 - docs: open O20 in BACKLOG, draft tagy-core M15 implementation plan (`Move` (Up/Down)'s own `mv` grows Extent-awareness for leading comments too — confirmed two separate bugs today: swaps with its own leading comment on Up, detaches a different Node's leading comment from its real owner on Down; fix needs both a partner-search correction and a new shape so both swap endpoints bring their own comment chain) — awaiting approval before code starts
