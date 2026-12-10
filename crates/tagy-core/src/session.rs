@@ -515,15 +515,16 @@ impl Session {
     }
 
     /// `DeleteNode`: removes the target's whole span plus its **Extent**'s
-    /// two cheap pieces — a stack of **leading comments** directly above it
+    /// three cheap pieces — a stack of **leading comments** directly above
     /// (each attached to the next by an ordinary one-line separator, no
-    /// blank line between, §Extent's **leading comments**, M10), and, when
-    /// the sibling right after it is hidden whitespace with a blank-line
-    /// run, that run too (§Extent's **Trailing blank lines**, M9).
-    /// **Trailing comment** and `Move`'s own Extent-awareness are not yet
-    /// covered (see the M10 plan, "Not in M10"). Refused when the target
-    /// doesn't exist, or is a document's only root Element (an XML
-    /// document always needs exactly one).
+    /// blank line between, §Extent's **leading comments**, M10), its own
+    /// **Trailing comment** when it has one (M18), and, right after that (a
+    /// swallowed Trailing comment, or the target itself when it has none),
+    /// a hidden-whitespace sibling's own blank-line run (§Extent's
+    /// **Trailing blank lines**, M9). `Move`'s own Extent-awareness for
+    /// Trailing comment is not yet covered (see the M18 plan, "Not in
+    /// M18"). Refused when the target doesn't exist, or is a document's
+    /// only root Element (an XML document always needs exactly one).
     fn delete_node(&mut self, target: NodeId) -> Result<(), Refusal> {
         let node = find(&self.nodes, target).ok_or_else(|| refusal("no such Node"))?;
         let span = node.span.clone();
@@ -551,8 +552,19 @@ impl Session {
         let leading_start = edit::widen_for_leading_comments(siblings, &self.text, index);
         let splice_start = siblings[leading_start].span.start;
 
-        let (splice_end, old_range_end) =
-            edit::widen_for_trailing_blank(siblings, &self.text, index, span.end);
+        // M18: sweep forward over the target's own Trailing comment, if
+        // any, before M9's own Trailing-blank-lines sweep below — so that
+        // sweep, when it runs, starts from the swallowed comment's own
+        // index instead (M9: shared with `move_to`'s own removal step via
+        // `widen_for_trailing_blank`).
+        let (comment_end, after_comment_index) =
+            edit::widen_for_trailing_comment(siblings, &self.text, index, span.end);
+        let (splice_end, old_range_end) = edit::widen_for_trailing_blank(
+            siblings,
+            &self.text,
+            after_comment_index - 1,
+            comment_end,
+        );
         let old_range = leading_start..old_range_end;
 
         let old_nodes = self.nodes.clone();

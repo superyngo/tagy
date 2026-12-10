@@ -1304,14 +1304,16 @@ fn delete_node_as_the_last_child_is_unaffected() {
 }
 
 #[test]
-fn delete_node_followed_by_a_comment_with_no_whitespace_is_unaffected() {
+fn delete_node_followed_by_a_comment_with_no_whitespace_sweeps_it_too() {
     let text = "<root><a/><!-- c --></root>".to_string();
     let mut session = Session::load(&text, "x.xml").unwrap();
     let a_id = row_id(&session, "a");
 
     session.dispatch(Intent::DeleteNode(a_id)).unwrap();
 
-    assert_eq!(session.serialize(), "<root><!-- c --></root>");
+    // The comment, directly after a with no separator, is a's own
+    // Trailing comment (§Extent, M18) — it goes with a now.
+    assert_eq!(session.serialize(), "<root></root>");
 }
 
 #[test]
@@ -2210,4 +2212,84 @@ fn trailing_comment_is_none_for_a_node_with_no_comment_after_it() {
     let a_id = row_id(&session, "a");
 
     assert_eq!(session.trailing_comment(a_id), None);
+}
+
+// --- Extent: Trailing comment for Delete and Cut (M18) ---------------------
+
+#[test]
+fn delete_node_removes_a_direct_trailing_comment() {
+    let text = "<root><a/><b/><!--c--></root>".to_string();
+    let mut session = Session::load(&text, "x.xml").unwrap();
+    let a_id = row_id(&session, "a");
+
+    session
+        .dispatch(Intent::DeleteNode(row_id(&session, "b")))
+        .unwrap();
+
+    // b's own Trailing comment, directly after it with no separator, goes
+    // with it.
+    assert_eq!(session.serialize(), "<root><a/></root>");
+    assert_eq!(row_id(&session, "a"), a_id);
+}
+
+#[test]
+fn delete_node_removes_a_trailing_comment_and_a_trailing_blank_run_after_it() {
+    let text = "<root>\n  <a/>\n  <b/><!-- c -->\n\n\n  <c/>\n</root>".to_string();
+    let mut session = Session::load(&text, "x.xml").unwrap();
+    let a_id = row_id(&session, "a");
+    let c_id = row_id(&session, "c");
+
+    session
+        .dispatch(Intent::DeleteNode(row_id(&session, "b")))
+        .unwrap();
+
+    // The Trailing comment goes with b, then the blank-line run right
+    // after that comment goes too — Extent's own order (Node, Trailing
+    // comment, Trailing blank lines).
+    assert_eq!(session.serialize(), "<root>\n  <a/>\n  \n  <c/>\n</root>");
+    assert_eq!(row_id(&session, "a"), a_id);
+    assert_eq!(row_id(&session, "c"), c_id);
+}
+
+#[test]
+fn delete_node_does_not_sweep_a_comment_on_its_own_next_line() {
+    let text = "<root><a/>\n<!--c--></root>".to_string();
+    let mut session = Session::load(&text, "x.xml").unwrap();
+
+    session
+        .dispatch(Intent::DeleteNode(row_id(&session, "a")))
+        .unwrap();
+
+    // A line break before the comment means it is not a Trailing comment
+    // at all (same check M17's own query surface uses) — it is left
+    // standing, with its own row.
+    assert_eq!(session.serialize(), "<root>\n<!--c--></root>");
+}
+
+#[test]
+fn delete_node_does_not_sweep_a_leading_comment_of_another_node() {
+    let text = "<root>\n  <!-- c -->\n  <a/>\n  <b/>\n</root>".to_string();
+    let mut session = Session::load(&text, "x.xml").unwrap();
+
+    session
+        .dispatch(Intent::DeleteNode(row_id(&session, "b")))
+        .unwrap();
+
+    // The comment is a's own leading comment, not b's Trailing comment —
+    // M10's own sweep is unaffected by this change.
+    assert_eq!(
+        session.serialize(),
+        "<root>\n  <!-- c -->\n  <a/>\n  \n</root>"
+    );
+}
+
+#[test]
+fn cut_removes_the_trailing_comment_but_returns_only_the_targets_own_text() {
+    let text = "<root><a/><b/><!--c--></root>".to_string();
+    let mut session = Session::load(&text, "x.xml").unwrap();
+
+    let cut = session.cut(row_id(&session, "b")).unwrap();
+
+    assert_eq!(cut, "<b/>");
+    assert_eq!(session.serialize(), "<root><a/></root>");
 }

@@ -9,7 +9,6 @@ The living backlog is [BACKLOG.md](BACKLOG.md) — undated, never frozen while w
 
 | Date | Document | Status |
 |---|---|---|
-| 2026-12-10 | [tagy-core M18: Extent — Trailing comment for Delete and Cut](2026-12-10-tagy-core-m18-plan.md) | Draft |
 
 ## Landed
 
@@ -33,3 +32,4 @@ The living backlog is [BACKLOG.md](BACKLOG.md) — undated, never frozen while w
 | 2026-12-09 | [tagy-core M15: Extent — leading comments for Move (Up/Down)](2026-12-09-tagy-core-m15-plan.md) | Done |
 | 2026-12-10 | [tagy-core M16: View rows hide whitespace-only line-break Text nodes (W7)](2026-12-10-tagy-core-m16-plan.md) | Done |
 | 2026-12-10 | [tagy-core M17: Trailing comment — detection, row-hiding, query surface](2026-12-10-tagy-core-m17-plan.md) | Done |
+| 2026-12-10 | [tagy-core M18: Extent — Trailing comment for Delete and Cut](2026-12-10-tagy-core-m18-plan.md) | Done |

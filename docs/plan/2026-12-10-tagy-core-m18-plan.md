@@ -1,6 +1,6 @@
 # tagy-core M18: Extent — Trailing comment for Delete and Cut
 
-Status: Draft
+Status: Done
 
 **Goal:** give `DeleteNode` (and `Cut`, which already calls it) **Extent**-awareness for
 **Trailing comment** too — swallowing a target's own Trailing comment, already detectable via
@@ -54,7 +54,7 @@ crates/tagy-core/src/
   edit.rs    New `widen_for_trailing_comment(siblings: &[Node], text: &str, index: usize,
              span_end: usize) -> (usize, usize)`, next to `widen_for_trailing_blank`/
              `is_trailing_comment`: when `siblings[index + 1]` exists and
-             `is_trailing_comment(siblings, text, index + 1)` is true, returns that Comment's own
+             `is_trailing_comment(siblings, index + 1, text)` is true, returns that Comment's own
              `span.end` and `index + 2`; otherwise `(span_end, index + 1)` unchanged — the same
              shape `widen_for_trailing_blank` already uses, one sibling slot forward.
 
@@ -115,3 +115,11 @@ close every milestone has used.
 - Confirm `cut`'s returned text stays the target's own text only (no Trailing-comment text in the
   returned string), even though the *document*-side deletion now removes it too — the same
   asymmetry M9/M10 already confirmed for Trailing blank lines and leading comments.
+
+## Landed
+
+All three questions above approved as drafted and implemented without change. One addition
+found during implementation: a pre-existing M9 test (`delete_node_followed_by_a_comment_with_
+no_whitespace_is_unaffected`) exercised exactly this plan's new sweep and its expectation
+flipped — renamed to `…_sweeps_it_too`, documenting the behavior change rather than reverting it,
+the same way M17 handled its own three affected `MoveTo` tests.

@@ -1112,6 +1112,31 @@ pub(crate) fn widen_for_trailing_blank(
     }
 }
 
+/// Widens a removal's own end to sweep forward over `siblings[index]`'s own
+/// **Trailing comment**, when it has one (§Extent, story 29) — `true` from
+/// [`is_trailing_comment`] on `siblings[index + 1]` — one sibling slot ahead
+/// of [`widen_for_trailing_blank`], which this plan's caller then re-runs
+/// starting from the swallowed comment's own index instead, so a Trailing
+/// blank-line run right after the comment is swallowed too, matching
+/// Extent's own order (Node, Trailing comment, Trailing blank lines) —
+/// shared by `delete_node` (M18). Returns the widened span end and the
+/// one-past-last sibling index the widened removal now covers — `index + 1`
+/// when there is no Trailing comment to swallow, the same shape
+/// `widen_for_trailing_blank` already uses.
+pub(crate) fn widen_for_trailing_comment(
+    siblings: &[Node],
+    text: &str,
+    index: usize,
+    span_end: usize,
+) -> (usize, usize) {
+    match siblings.get(index + 1) {
+        Some(comment) if is_trailing_comment(siblings, index + 1, text) => {
+            (comment.span.end, index + 2)
+        }
+        _ => (span_end, index + 1),
+    }
+}
+
 /// Widens a removal's own start to sweep backward through any stack of
 /// leading comments directly above `siblings[index]`, each attached to
 /// what follows it (the next comment back, or `siblings[index]` itself) by
@@ -1207,10 +1232,11 @@ pub(crate) fn is_comment(node: &Node) -> bool {
 /// `is_hidden_whitespace` Nodes in between, since a hidden-whitespace
 /// Node's own content, by definition, carries the line break that matters
 /// here — contains no line break. `false` for a Comment with no real
-/// sibling before it (nothing to trail). `view.rs` (row-hiding) and
-/// `Session::trailing_comment` (query surface) are its only callers (M17);
-/// Extent-awareness for `DeleteNode`/`Cut`/`MoveTo`/`mv` carrying a
-/// Trailing comment along is later work.
+/// sibling before it (nothing to trail). `view.rs` (row-hiding),
+/// `Session::trailing_comment` (query surface, M17), and
+/// [`widen_for_trailing_comment`] (`delete_node`'s own removal widening,
+/// M18) are its callers; Extent-awareness for `MoveTo`/`mv` carrying a
+/// Trailing comment along stays later work.
 pub(crate) fn is_trailing_comment(siblings: &[Node], index: usize, text: &str) -> bool {
     if !is_comment(&siblings[index]) {
         return false;

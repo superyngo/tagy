@@ -87,9 +87,13 @@ a host.
   `<pre>`/`xml:space="preserve"` exception stays later work). `is_trailing_comment` (M17) is the
   same kind of rule for a **Trailing comment**: a Comment whose nearest real preceding sibling
   (skipping any `is_hidden_whitespace` Nodes) has no line break before it; `view.rs` hides those
-  rows too, and `Session::trailing_comment` is the new read-only query method a host's Detail
-  panel uses to read one — Extent-awareness for `DeleteNode`/`Cut`/`MoveTo`/`mv` carrying a
-  Trailing comment along stays later work. `carry_moved_ids` (M11) is not a
+  rows too, and `Session::trailing_comment` is the read-only query method a host's Detail
+  panel uses to read one. `widen_for_trailing_comment` (M18) is the same shape as
+  `widen_for_trailing_blank`, one sibling slot forward: `delete_node`'s own removal widens past
+  the target's own Trailing comment too, when `is_trailing_comment` says it has one, before the
+  existing Trailing-blank-lines widen runs again starting from that swallowed comment's own
+  index — `MoveTo`'s and `mv`'s own Extent-awareness for it stay later work.
+  `carry_moved_ids` (M11) is not a
   `splice` shape: `MoveTo` calls it directly,
   after `apply_structural`'s own plain-insert path has already placed the moved content and
   given it fresh ids, to swap those for the moved content's own old ones (recursively, each
@@ -119,11 +123,12 @@ a host.
   `ToggleCollapse` (read-only, M1); `EditText`/`RenameTag`/`SetAttribute`/`RemoveAttribute` (M2);
   `RenameAttribute`/`EditComment`/`EditDeclaration` (M3) — none of which change the tree's shape;
   the Intents that change Node count or order, Node-only except `DeleteNode`, which M9/M10 gave
-  Extent-awareness for **Trailing blank lines** and leading comments, and `Move`'s own `mv`
+  Extent-awareness for **Trailing blank lines** and leading comments, and M18 gives it for
+  **Trailing comment** too, and `Move`'s own `mv`
   (Up/Down), which M14 gives Extent-awareness for **Trailing blank lines** and M15 gives it for
-  leading comments too — none of the four carry a **Trailing comment** along yet (M17 gives it
-  only detection, View-row hiding, and a read-only query method; Extent-awareness for those four
-  stays later work). `Wrap`/`Unwrap`/`Move`
+  leading comments too — `mv` and `MoveTo` don't yet carry a **Trailing comment** along (M17
+  gives it detection, View-row hiding, and a read-only query method; their own
+  Extent-awareness for it stays later work). `Wrap`/`Unwrap`/`Move`
   carry the affected Node(s)' ids across the edit; `Remark`/`Unremark` do not — a `Remark`'d Node
   (or run of adjacent siblings — a hidden-whitespace gap between named targets is tolerated
   since M16, a real-Node gap still refused) becomes a Comment with a fresh id, and `Unremark`
@@ -162,10 +167,11 @@ a host.
   Only on both steps' success are `self.text`/`self.nodes` updated. `copy`/`cut` (M8) are
   plain `Session` methods, not Intents — `dispatch`'s `Result<(), Refusal>` has nowhere to carry
   returned text — `copy` slices the target's own `Node.span` out of `self.text` (read-only,
-  Node-only, no Extent — unchanged by M9/M10: §Extent has copy act on the Node alone), `cut` is
-  `copy` then the existing `delete_node`, refusing (document untouched) under the same rules
-  `delete_node` already does, and inheriting its M9/M10 Trailing-blank-lines-and-leading-comments
-  removal on the document side while its own *returned* text stays the target's own text only.
+  Node-only, no Extent — unchanged by M9/M10/M18: §Extent has copy act on the Node alone), `cut`
+  is `copy` then the existing `delete_node`, refusing (document untouched) under the same rules
+  `delete_node` already does, and inheriting its M9/M10/M18
+  Trailing-blank-lines-leading-comments-and-Trailing-comment removal on the document side while
+  its own *returned* text stays the target's own text only.
   `trailing_comment` (M17) is the same kind of plain, read-only method: `target`'s own Trailing
   comment's content, found via `edit::locate`/`children_at` to reach its sibling list and
   `edit::is_trailing_comment` to check the Node right after it, or `None`.
@@ -234,6 +240,14 @@ a host.
   comment tests were adjusted: a comment carried to sit directly after an unrelated Node with no
   separator at all is now that Node's own Trailing comment (no row, `copy` still resolves its
   stable id) — a real interaction this plan's "no separator at all" rule produces, not a bug.
+  M18 adds `tests/intents.rs` cases for `delete_node`'s own Trailing-comment sweep: a direct
+  Trailing comment goes with its target; a Trailing comment plus a Trailing-blank-lines run
+  right after it both go; a comment on its own next line, or another Node's own leading
+  comment, are both left standing; `cut` removes the Trailing comment from the document but its
+  returned text stays the target's own text only. One pre-existing M9 test (a Comment directly
+  after a deleted target, no separator) was renamed and its expectation flipped: that comment is
+  now the target's own Trailing comment and goes with it, a real interaction this plan's sweep
+  produces, not a bug.
 - `tests/no_fs_gate.rs`: fails if `tagy-core`'s runtime code uses `std::fs`, `std::process`, or
   `std::env`.
 - Unit tests under `src/syntax/xml.rs`, `src/tree/project.rs`, and `src/tree/view.rs` cover parser
