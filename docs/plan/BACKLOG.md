@@ -9,6 +9,7 @@ last checked against the tree — not when it was opened.
 
 | ID | Opened | Verified | Pri | Finding | Evidence | Effort | Acceptance |
 |---|---|---|---|---|---|---|---|
+| O20 | 2026-12-09 | 2026-12-09 | P2 | `Move`'s own `mv` (Up/Down) grows Extent-awareness for leading comments too — today it can swap a target with its own leading comment directly (Up), or land on and detach a different Node's leading comment from its real owner (Down), both confirmed via probe; needs partner-search fixes plus a new shape so both swap endpoints bring their own comment chain | `crates/tagy-core/src/{edit.rs,session.rs}`, `docs/plan/2026-12-09-tagy-core-m15-plan.md` | M | `mv` carries both endpoints' own leading comments correctly in both directions, tests pass, wasm32 + no-fs gates clean |
 
 ## Pending verification
 

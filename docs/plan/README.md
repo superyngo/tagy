@@ -9,6 +9,7 @@ The living backlog is [BACKLOG.md](BACKLOG.md) — undated, never frozen while w
 
 | Date | Document | Status |
 |---|---|---|
+| 2026-12-09 | [tagy-core M15: Extent — leading comments for Move (Up/Down)](2026-12-09-tagy-core-m15-plan.md) | Draft |
 
 ## Landed
 
