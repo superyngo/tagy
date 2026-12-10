@@ -80,8 +80,15 @@ a host.
   `trailing_group_len`) travel with their own core as one relocated block each, reusing
   `move_trailing_blank_shape`'s own merge-or-stand-alone rule for `hi`'s own trailing run when
   both Extent pieces are present at once (see the M15 plan, "Why this isn't M14's finding
-  repeated"). `is_hidden_whitespace` (also M7)
-  is the "produces no View row" rule
+  repeated"). `move_trailing_comments_shape` (M20) mirrors `move_leading_comments_shape`
+  forward instead of backward: when `mv`'s own swap widens `hi`'s own matching ahead past its
+  own single Trailing comment (chained ahead of `hi`'s own Trailing-blank widening, the same
+  M18/M19 composition) and `lo`'s own, already inside `old_range`, gets reordered to the tail of
+  the replacement text — each endpoint's own comment, re-derived structurally (span adjacency,
+  no stack possible, unlike leading comments), travels with its own core, deferring (`Ok(None)`)
+  when either endpoint also has its own leading-comment chain (M15) at the same time, a rare
+  composition left a Refusal rather than a handled case (see the M20 plan). `is_hidden_whitespace`
+  (also M7) is the "produces no View row" rule
   (W7: a plain Text Node, whitespace-only, containing a line break) that `Move` uses to find a
   target's "neighbouring sibling"; `view.rs` reuses it to actually hide those rows too (M16; the
   `<pre>`/`xml:space="preserve"` exception stays later work). `is_trailing_comment` (M17) is the
@@ -93,7 +100,11 @@ a host.
   the target's own Trailing comment too, when `is_trailing_comment` says it has one, before the
   existing Trailing-blank-lines widen runs again starting from that swallowed comment's own
   index — `move_to`'s own removal step reuses it unchanged too (M19), chained the same way;
-  `mv`'s own Extent-awareness for it stays later work.
+  `mv`'s own `Down`-direction swap reuses it too (M20), to widen its own partner search past the
+  target's own Trailing comment first, and `hi`'s own matching-ahead widening. `widen_for_
+  preceding_comment` (M20) is the backward mirror of `widen_for_following_comments`: resolves a
+  Node a backward search already picked to its real owner when it is itself a Trailing comment
+  attached backward to whatever precedes it — `mv`'s own `Up`-direction search.
   `carry_moved_ids` (M11) is not a
   `splice` shape: `MoveTo` calls it directly,
   after `apply_structural`'s own plain-insert path has already placed the moved content and
@@ -127,10 +138,10 @@ a host.
   Extent-awareness for **Trailing blank lines** and leading comments, and M18 gives it for
   **Trailing comment** too; `MoveTo`, which M12/M13 give the same for **Trailing blank lines**
   and leading comments, and M19 gives it for **Trailing comment** too; and `Move`'s own `mv`
-  (Up/Down), which M14 gives Extent-awareness for **Trailing blank lines** and M15 gives it for
-  leading comments too — `mv` alone doesn't yet carry a **Trailing comment** along (M17
-  gives it detection, View-row hiding, and a read-only query method; its own
-  Extent-awareness for it stays later work). `Wrap`/`Unwrap`/`Move`
+  (Up/Down), which M14 gives Extent-awareness for **Trailing blank lines**, M15 gives it for
+  leading comments, and M20 gives it for **Trailing comment** too, completing all three Extent
+  pieces for every structural Intent (M17 gives **Trailing comment** its own detection, View-row
+  hiding, and read-only query method first). `Wrap`/`Unwrap`/`Move`
   carry the affected Node(s)' ids across the edit; `Remark`/`Unremark` do not — a `Remark`'d Node
   (or run of adjacent siblings — a hidden-whitespace gap between named targets is tolerated
   since M16, a real-Node gap still refused) becomes a Comment with a fresh id, and `Unremark`
@@ -150,7 +161,14 @@ a host.
   leading-comment chain (`edit::widen_for_leading_comments`, M10/M13, unchanged on `Up`;
   `edit::widen_for_following_comments` resolving a found comment to its real owner on `Down`) —
   both chains travel through the new `move_leading_comments_shape` (see the M15 plan, "Why this
-  isn't M14's finding repeated").
+  isn't M14's finding repeated"). M20 fixes the partner search itself, the trailing-side mirror
+  of M15's two fixes — `Down` widens its own search's start past `target`'s own Trailing
+  comment first (`edit::widen_for_trailing_comment`, M18, unchanged), `Up` resolves whatever its
+  backward search finds to that comment's real owner (`edit::widen_for_preceding_comment`) — then
+  widens `hi`'s own matching ahead past its own single Trailing comment too (chained ahead of
+  M14's own Trailing-blank widening, the same M18/M19 composition), while `lo`'s own, already
+  inside `old_range`, is reordered to the tail of the replacement text; both travel through the
+  new `move_trailing_comments_shape` (see the M20 plan, "Why this mirrors M15, not repeats it").
   `MoveTo` (M11; M12 grows its own best-effort
   Trailing-blank-lines carry; M13 grows its own always-carried leading-comments carry; M19
   grows its own always-carried Trailing-comment carry)
@@ -260,7 +278,12 @@ a host.
   after it carried together, in Extent's own order; the comment kept while only the blank-line
   run is dropped (not refusing the move) when `After` a target whose own next sibling is already
   hidden whitespace; and a no-Trailing-comment regression confirming
-  `widen_for_trailing_comment` leaves a plain Text next sibling untouched.
+  `widen_for_trailing_comment` leaves a plain Text next sibling untouched. M20 adds `mv` tests
+  for its own Trailing-comment carry, the trailing-side mirror of M15: `Down` no longer
+  swapping with `target`'s own Trailing comment (carrying it along instead); `Up` no longer
+  detaching a different Node's own Trailing comment from its real, backward-attached owner;
+  both swap endpoints carrying their own Trailing comment at once; and a no-comment regression
+  confirming this is byte-for-byte M15's own swap.
 - `tests/no_fs_gate.rs`: fails if `tagy-core`'s runtime code uses `std::fs`, `std::process`, or
   `std::env`.
 - Unit tests under `src/syntax/xml.rs`, `src/tree/project.rs`, and `src/tree/view.rs` cover parser

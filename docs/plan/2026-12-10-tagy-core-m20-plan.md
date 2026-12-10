@@ -1,6 +1,6 @@
 # tagy-core M20: Extent — Trailing comment for Move (Up/Down)
 
-Status: Draft
+Status: Done
 
 **Goal:** give `mv` (`Move`'s `Up`/`Down` same-parent swap, M7; M14 gave it Trailing-blank-lines
 awareness, M15 leading comments) its own Extent-awareness for **Trailing comment** too —

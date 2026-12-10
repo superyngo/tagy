@@ -2249,6 +2249,98 @@ fn remark_tolerates_a_hidden_whitespace_gap_no_host_can_name() {
     assert_eq!(session.serialize(), "<root><!--<a/>\n<b/>--></root>");
 }
 
+// --- Move Extent: Trailing comment (M20) ------------------------------------
+
+#[test]
+fn move_down_carries_the_targets_own_trailing_comment_instead_of_swapping_with_it() {
+    let text = "<root><a/><!-- c --><b/></root>".to_string();
+    let mut session = Session::load(&text, "x.xml").unwrap();
+    let a_id = row_id(&session, "a");
+    let b_id = row_id(&session, "b");
+
+    session
+        .dispatch(Intent::Move(a_id, MoveDirection::Down))
+        .unwrap();
+
+    // Before M20, the forward search landed directly on a's own Trailing
+    // comment (a bare Comment is "visible" by the search's own rule) and
+    // swapped a with it, never actually reaching b. Starting the search
+    // past a's own Trailing comment instead finds b, the real partner;
+    // the comment travels with a to the new (last) position.
+    assert_eq!(session.serialize(), "<root><b/><a/><!-- c --></root>");
+    assert_eq!(row_id(&session, "a"), a_id);
+    assert_eq!(row_id(&session, "b"), b_id);
+    assert_eq!(session.trailing_comment(a_id), Some(" c ".to_string()));
+}
+
+#[test]
+fn move_up_no_longer_detaches_the_preceding_siblings_trailing_comment() {
+    let text = "<root><a/><!-- c --><b/></root>".to_string();
+    let mut session = Session::load(&text, "x.xml").unwrap();
+    let a_id = row_id(&session, "a");
+    let b_id = row_id(&session, "b");
+
+    session
+        .dispatch(Intent::Move(b_id, MoveDirection::Up))
+        .unwrap();
+
+    // Before M20, the backward search landed on c itself (the first
+    // non-hidden-whitespace sibling before b) and swapped b with the
+    // comment, detaching c from a, the Node it actually trails.
+    // Resolving the found comment to its real owner (a) makes a the
+    // partner instead; c stays with a, and both converge on the same
+    // result the Down-direction test above does.
+    assert_eq!(session.serialize(), "<root><b/><a/><!-- c --></root>");
+    assert_eq!(row_id(&session, "a"), a_id);
+    assert_eq!(row_id(&session, "b"), b_id);
+    assert_eq!(session.trailing_comment(a_id), Some(" c ".to_string()));
+}
+
+#[test]
+fn move_carries_both_endpoints_own_trailing_comments_at_once() {
+    let text = "<root><a/><!-- ac --><b/><!-- bc --></root>".to_string();
+    let mut session = Session::load(&text, "x.xml").unwrap();
+    let a_id = row_id(&session, "a");
+    let b_id = row_id(&session, "b");
+
+    session
+        .dispatch(Intent::Move(a_id, MoveDirection::Down))
+        .unwrap();
+
+    // Both a and b have their own Trailing comment; each keeps its own
+    // after the swap, in Extent's own order (Node, Trailing comment).
+    assert_eq!(
+        session.serialize(),
+        "<root><b/><!-- bc --><a/><!-- ac --></root>"
+    );
+    assert_eq!(row_id(&session, "a"), a_id);
+    assert_eq!(row_id(&session, "b"), b_id);
+    assert_eq!(session.trailing_comment(a_id), Some(" ac ".to_string()));
+    assert_eq!(session.trailing_comment(b_id), Some(" bc ".to_string()));
+}
+
+#[test]
+fn move_with_no_trailing_comments_anywhere_behaves_exactly_as_m15() {
+    let text = "<root><p/>\n<!--c-->\n<t/></root>".to_string();
+    let mut session = Session::load(&text, "x.xml").unwrap();
+    let p_id = row_id(&session, "p");
+    let c_id = row_id(&session, "c");
+    let t_id = row_id(&session, "t");
+
+    session
+        .dispatch(Intent::Move(t_id, MoveDirection::Up))
+        .unwrap();
+
+    // No Node here has its own zero-gap Trailing comment (c is p's
+    // leading comment, M15's own case) — `widen_for_trailing_comment`
+    // and `widen_for_preceding_comment` both return their own input
+    // index unchanged, so this is byte-for-byte M15's own result.
+    assert_eq!(session.serialize(), "<root><!--c-->\n<t/>\n<p/></root>");
+    assert_eq!(row_id(&session, "p"), p_id);
+    assert_eq!(row_id(&session, "c"), c_id);
+    assert_eq!(row_id(&session, "t"), t_id);
+}
+
 // --- View rows: hidden whitespace (M16, W7) --------------------------------
 
 #[test]

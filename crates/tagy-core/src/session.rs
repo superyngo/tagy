@@ -806,9 +806,22 @@ impl Session {
     /// splice's start backward (the same mechanism `delete_node`/`move_to`
     /// already use), `hi`'s own chain is peeled off the preserved middle's
     /// own tail by a new shape, `move_leading_comments_shape` (see the M15
-    /// plan). Refused when the target doesn't exist, or has no such
-    /// neighbor in that direction (already the first/last visible
-    /// sibling).
+    /// plan). M20 gives this the trailing-side mirror: (a) `Down`'s own
+    /// forward search can land directly on `target`'s own Trailing
+    /// comment, so it now starts past it instead
+    /// (`widen_for_trailing_comment`), and `Up`'s own backward search can
+    /// land on a comment that is really a different Node's own Trailing
+    /// comment, so whatever it finds is resolved to that comment's real
+    /// owner (`widen_for_preceding_comment`) rather than taken as-is; (b)
+    /// both `lo` and `hi` bring their own single Trailing comment along
+    /// too — `hi`'s own is swallowed by the same outer widening chain
+    /// M18/M19 already use (ahead of its own Trailing-blank widening),
+    /// `lo`'s own is already inside the splice range and simply reordered
+    /// in the replacement text; a new shape, `move_trailing_comments_shape`
+    /// (forward mirror of M15's `move_leading_comments_shape`), peels it
+    /// off the preserved middle's own head (see the M20 plan). Refused
+    /// when the target doesn't exist, or has no such neighbor in that
+    /// direction (already the first/last visible sibling).
     fn mv(&mut self, target: NodeId, direction: MoveDirection) -> Result<(), Refusal> {
         let mut parent_path =
             edit::locate(&self.nodes, target).ok_or_else(|| refusal("no such Node"))?;
@@ -822,10 +835,19 @@ impl Session {
                 (0..target_leading_start)
                     .rev()
                     .find(|&i| !edit::is_hidden_whitespace(&siblings[i]))
+                    .map(|i| edit::widen_for_preceding_comment(siblings, &self.text, i))
             }
-            MoveDirection::Down => (index + 1..siblings.len())
-                .find(|&i| !edit::is_hidden_whitespace(&siblings[i]))
-                .map(|i| edit::widen_for_following_comments(siblings, &self.text, i)),
+            MoveDirection::Down => {
+                let (_, target_trail_start) = edit::widen_for_trailing_comment(
+                    siblings,
+                    &self.text,
+                    index,
+                    siblings[index].span.end,
+                );
+                (target_trail_start..siblings.len())
+                    .find(|&i| !edit::is_hidden_whitespace(&siblings[i]))
+                    .map(|i| edit::widen_for_following_comments(siblings, &self.text, i))
+            }
         }
         .ok_or_else(|| {
             refusal(match direction {
@@ -838,25 +860,35 @@ impl Session {
         let hi = index.max(partner_index);
         let lo_leading_start = edit::widen_for_leading_comments(siblings, &self.text, lo);
         let hi_leading_start = edit::widen_for_leading_comments(siblings, &self.text, hi);
-        let (hi_widened_end, hi_old_range_end) =
-            edit::widen_for_trailing_blank(siblings, &self.text, hi, siblings[hi].span.end);
+        let (lo_trail_end, _) =
+            edit::widen_for_trailing_comment(siblings, &self.text, lo, siblings[lo].span.end);
+        let (hi_comment_end, hi_after_comment_index) =
+            edit::widen_for_trailing_comment(siblings, &self.text, hi, siblings[hi].span.end);
+        let (hi_widened_end, hi_old_range_end) = edit::widen_for_trailing_blank(
+            siblings,
+            &self.text,
+            hi_after_comment_index - 1,
+            hi_comment_end,
+        );
         let start = siblings[lo_leading_start].span.start;
         let end = hi_widened_end;
         let hi_own_comments_text =
             self.text[siblings[hi_leading_start].span.start..siblings[hi].span.start].to_string();
         let b_text = self.text[siblings[hi].span.clone()].to_string();
-        let hi_trail_text = if hi_old_range_end == hi + 2 {
-            self.text[siblings[hi + 1].span.start..hi_widened_end].to_string()
+        let hi_own_trailing_text = self.text[siblings[hi].span.end..hi_comment_end].to_string();
+        let hi_trail_text = if hi_old_range_end == hi_after_comment_index + 1 {
+            self.text[siblings[hi_after_comment_index].span.start..hi_widened_end].to_string()
         } else {
             String::new()
         };
         let true_middle_text =
-            self.text[siblings[lo].span.end..siblings[hi_leading_start].span.start].to_string();
+            self.text[lo_trail_end..siblings[hi_leading_start].span.start].to_string();
         let lo_own_comments_text =
             self.text[siblings[lo_leading_start].span.start..siblings[lo].span.start].to_string();
         let a_text = self.text[siblings[lo].span.clone()].to_string();
+        let lo_own_trailing_text = self.text[siblings[lo].span.end..lo_trail_end].to_string();
         let replacement = format!(
-            "{hi_own_comments_text}{b_text}{hi_trail_text}{true_middle_text}{lo_own_comments_text}{a_text}"
+            "{hi_own_comments_text}{b_text}{hi_own_trailing_text}{hi_trail_text}{true_middle_text}{lo_own_comments_text}{a_text}{lo_own_trailing_text}"
         );
 
         let old_nodes = self.nodes.clone();

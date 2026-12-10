@@ -262,11 +262,18 @@ fn structural_replace(
 ///   sibling too, carrying its own blank-line run along with it instead of
 ///   stranding it with `lo` — [`move_trailing_blank_shape`] detects and
 ///   carries it (§Extent's **Trailing blank lines**, M14). `mv`'s own M15
-///   extension further widens `old_range`'s start backward past `lo`'s own
-///   leading-comment chain, and its matching ahead past `hi`'s own, so both
-///   endpoints bring their own chain along too —
+///   extension
+///   further widens `old_range`'s start backward past `lo`'s own
+///   leading-comment chain, and its matching ahead past `hi`'s own, so
+///   both endpoints bring their own chain along too —
 ///   [`move_leading_comments_shape`] detects and carries it (§Extent's
-///   **leading comments**, M15).
+///   **leading comments**, M15). `mv`'s own M20 extension further widens
+///   `old_range`'s matching ahead past `hi`'s own single Trailing
+///   comment too (chained ahead of M14's own widening), and includes
+///   `lo`'s own, already inside `old_range`, so both endpoints bring
+///   their own Trailing comment along too —
+///   [`move_trailing_comments_shape`] detects and carries it (§Extent's
+///   **Trailing comment**, M20).
 fn splice(
     old: &[Node],
     new: &[Node],
@@ -283,6 +290,15 @@ fn splice(
         return Ok(result);
     }
     if let Some(result) = move_leading_comments_shape(
+        &old[..old_range.start],
+        &old[old_range.clone()],
+        &old[old_range.end..],
+        new,
+        next_id,
+    )? {
+        return Ok(result);
+    }
+    if let Some(result) = move_trailing_comments_shape(
         &old[..old_range.start],
         &old[old_range.clone()],
         &old[old_range.end..],
@@ -625,6 +641,208 @@ fn move_leading_comments_shape(
     let lo_group = &old_middle[..=lo_core_index];
     let true_middle = &old_middle[lo_core_index + 1..hi_chain_start];
     let hi_group = &old_middle[hi_chain_start..=hi_core_index];
+    if true_middle.len() > 1
+        || true_middle
+            .first()
+            .is_some_and(|s| !is_hidden_whitespace(s))
+    {
+        return Ok(None); // never happens: adjacent plain Text already merges at parse time
+    }
+
+    let after_len = old_after.len();
+
+    if !tail_present {
+        let new_middle_len = hi_group.len() + true_middle.len() + lo_group.len();
+        if new.len() != old_before.len() + new_middle_len + after_len {
+            return Ok(None);
+        }
+        let new_before = &new[..old_before.len()];
+        let new_middle = &new[old_before.len()..old_before.len() + new_middle_len];
+        let new_after = &new[new.len() - after_len..];
+
+        let mut middle = Vec::with_capacity(new_middle_len);
+        for (o, n) in hi_group
+            .iter()
+            .chain(true_middle.iter())
+            .chain(lo_group.iter())
+            .zip(new_middle.iter())
+        {
+            let Ok(carried) = carry_ids(o, n) else {
+                return Ok(None);
+            };
+            middle.push(carried);
+        }
+
+        let mut result = Vec::with_capacity(new.len());
+        for (o, n) in old_before.iter().zip(new_before.iter()) {
+            result.push(carry_ids(o, n)?);
+        }
+        result.extend(middle);
+        for (o, n) in old_after.iter().zip(new_after.iter()) {
+            result.push(carry_ids(o, n)?);
+        }
+        return Ok(Some(result));
+    }
+
+    // `hi`'s own trailing blank-line run (M14) travels with it too.
+    let hi_ws = last;
+    let hi_ws_content = plain_text_content(&hi_ws.kind).expect("checked by tail_present");
+    let run_len = trailing_blank_run_len(hi_ws_content);
+    let captured = &hi_ws_content[..run_len];
+    let remainder = &hi_ws_content[run_len..];
+
+    let new_middle_len = hi_group.len() + 1 + lo_group.len() + 1;
+    if new.len() != old_before.len() + new_middle_len + after_len {
+        return Ok(None);
+    }
+    let new_before = &new[..old_before.len()];
+    let new_middle = &new[old_before.len()..old_before.len() + new_middle_len];
+    let new_after = &new[new.len() - after_len..];
+
+    let mut middle = Vec::with_capacity(new_middle_len);
+    for (o, n) in hi_group.iter().zip(new_middle[..hi_group.len()].iter()) {
+        let Ok(carried) = carry_ids(o, n) else {
+            return Ok(None);
+        };
+        middle.push(carried);
+    }
+
+    let (captured_node, next_index) = match true_middle.first() {
+        Some(sep) => {
+            let sep_content =
+                plain_text_content(&sep.kind).expect("checked is_hidden_whitespace above");
+            let expected = format!("{captured}{sep_content}");
+            let Some(merged_content) = plain_text_content(&new_middle[hi_group.len()].kind) else {
+                return Ok(None);
+            };
+            if merged_content != expected {
+                return Ok(None);
+            }
+            (
+                Node {
+                    id: sep.id,
+                    kind: new_middle[hi_group.len()].kind.clone(),
+                    children: Vec::new(),
+                    span: new_middle[hi_group.len()].span.clone(),
+                },
+                hi_group.len() + 1,
+            )
+        }
+        None => {
+            let Some(standalone_content) = plain_text_content(&new_middle[hi_group.len()].kind)
+            else {
+                return Ok(None);
+            };
+            if standalone_content != captured {
+                return Ok(None);
+            }
+            (
+                assign_fresh_ids(&new_middle[hi_group.len()], next_id),
+                hi_group.len() + 1,
+            )
+        }
+    };
+    middle.push(captured_node);
+
+    for (o, n) in lo_group
+        .iter()
+        .zip(new_middle[next_index..next_index + lo_group.len()].iter())
+    {
+        let Ok(carried) = carry_ids(o, n) else {
+            return Ok(None);
+        };
+        middle.push(carried);
+    }
+
+    let remainder_index = next_index + lo_group.len();
+    let Some(remainder_content) = plain_text_content(&new_middle[remainder_index].kind) else {
+        return Ok(None);
+    };
+    if remainder_content != remainder {
+        return Ok(None);
+    }
+    middle.push(Node {
+        id: hi_ws.id,
+        kind: new_middle[remainder_index].kind.clone(),
+        children: Vec::new(),
+        span: new_middle[remainder_index].span.clone(),
+    });
+
+    let mut result = Vec::with_capacity(new.len());
+    for (o, n) in old_before.iter().zip(new_before.iter()) {
+        result.push(carry_ids(o, n)?);
+    }
+    result.extend(middle);
+    for (o, n) in old_after.iter().zip(new_after.iter()) {
+        result.push(carry_ids(o, n)?);
+    }
+    Ok(Some(result))
+}
+
+/// Does `nodes[index]` have its own single **Trailing comment** (§Extent,
+/// story 29) directly after it — span adjacency alone, no `text` needed,
+/// the same "re-derive from content" discipline [`leading_group_len`]
+/// already uses. Unlike leading comments (M10), never a stack —
+/// [`widen_for_trailing_comment`] only ever swallows one.
+fn has_own_trailing_comment(nodes: &[Node], index: usize) -> bool {
+    match nodes.get(index + 1) {
+        Some(comment) => is_comment(comment) && comment.span.start == nodes[index].span.end,
+        None => false,
+    }
+}
+
+/// Move-with-Trailing-comment shape (M20): like
+/// [`move_trailing_blank_shape`], but `lo`'s and/or `hi`'s own core may be
+/// directly followed by its own single Trailing comment (§Extent, story
+/// 29) before `hi`'s own trailing blank-line run (M14), if any. Detects
+/// both possible comments structurally, then carries each one's own old
+/// id along with the core Node it is attached to, reusing
+/// `move_trailing_blank_shape`'s own "merge into the surviving separator,
+/// or stand alone" rule for `hi`'s own trailing blank-line run when
+/// present. Returns `Ok(None)` when neither endpoint has its own Trailing
+/// comment (deferring to `move_trailing_blank_shape`'s/`move_shape`'s own
+/// plain-swap path), `old_middle` is too short, `lo` or `hi` also has its
+/// own leading-comment chain (M15) — that composition stays a Refusal,
+/// not a handled case, see the M20 plan's "Interaction with M14/M15" —
+/// or the content doesn't line up this way.
+fn move_trailing_comments_shape(
+    old_before: &[Node],
+    old_middle: &[Node],
+    old_after: &[Node],
+    new: &[Node],
+    next_id: &mut u32,
+) -> Result<Option<Vec<Node>>, String> {
+    if old_middle.len() < 2 || leading_group_len(old_middle) > 0 {
+        return Ok(None);
+    }
+    let lo_has_comment = has_own_trailing_comment(old_middle, 0);
+    let lo_group_len = 1 + usize::from(lo_has_comment);
+    if lo_group_len >= old_middle.len() {
+        return Ok(None);
+    }
+
+    let last = old_middle.last().expect("len >= 2 checked above");
+    let tail_present = old_middle.len() > lo_group_len + 1
+        && is_hidden_whitespace(last)
+        && plain_text_content(&last.kind).is_some_and(|c| trailing_blank_run_len(c) > 0);
+    let end_index = old_middle.len() - 1 - usize::from(tail_present);
+    if end_index < lo_group_len {
+        return Ok(None);
+    }
+    let hi_has_comment =
+        end_index > lo_group_len && has_own_trailing_comment(old_middle, end_index - 1);
+    let hi_core_index = end_index - usize::from(hi_has_comment);
+    if hi_core_index < lo_group_len || trailing_group_len(old_middle, hi_core_index) > 0 {
+        return Ok(None);
+    }
+    if !lo_has_comment && !hi_has_comment {
+        return Ok(None); // neither side has its own Trailing comment
+    }
+    let hi_group_len = 1 + usize::from(hi_has_comment);
+
+    let lo_group = &old_middle[..lo_group_len];
+    let true_middle = &old_middle[lo_group_len..hi_core_index];
+    let hi_group = &old_middle[hi_core_index..hi_core_index + hi_group_len];
     if true_middle.len() > 1
         || true_middle
             .first()
@@ -1186,6 +1404,34 @@ pub(crate) fn widen_for_following_comments(siblings: &[Node], text: &str, index:
             break;
         }
         owner += 2;
+    }
+    owner
+}
+
+/// Backward mirror of [`widen_for_following_comments`]: given the index of
+/// a Node a backward search already picked as "nearest visible sibling",
+/// resolves it to its real owner when it is itself a **Trailing comment**
+/// (§Extent, story 29) attached backward to whatever precedes it —
+/// walking back through any chain of stacked Trailing comments, via
+/// [`is_trailing_comment`], the same attachment rule that function reads
+/// forward. Returns `index` itself when `siblings[index]` isn't a
+/// Comment, or is an orphaned one with nothing attached backward — used
+/// by `mv`'s own M20 `Up`-direction partner search, so it never detaches
+/// a different Node's own Trailing comment from its real owner.
+pub(crate) fn widen_for_preceding_comment(siblings: &[Node], text: &str, index: usize) -> usize {
+    let mut owner = index;
+    while is_trailing_comment(siblings, owner, text) {
+        let mut i = owner;
+        loop {
+            if i == 0 {
+                return owner;
+            }
+            i -= 1;
+            if !is_hidden_whitespace(&siblings[i]) {
+                break;
+            }
+        }
+        owner = i;
     }
     owner
 }
