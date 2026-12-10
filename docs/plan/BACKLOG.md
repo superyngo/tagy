@@ -9,6 +9,7 @@ last checked against the tree — not when it was opened.
 
 | ID | Opened | Verified | Pri | Finding | Evidence | Effort | Acceptance |
 |---|---|---|---|---|---|---|---|
+| O23 | 2026-12-10 | 2026-12-10 | P2 | **tagy-core** M18 draft: **Extent** for `DeleteNode`/`Cut` still swallows only Trailing blank lines (M9) and leading comments (M10) — a target's own **Trailing comment** (spec story 29, already detectable via M17's `edit::is_trailing_comment`) survives a delete/cut untouched instead of going with the Node, unlike the spec's "delete, move, and cut act on its Extent" | `crates/tagy-core/src/edit.rs::widen_for_trailing_blank`/`is_trailing_comment`, `crates/tagy-core/src/session.rs::delete_node` | S | new `edit::widen_for_trailing_comment` helper + one changed `delete_node` call site; `MoveTo`/`mv` Extent-awareness for it deferred to their own later plans — `docs/plan/2026-12-10-tagy-core-m18-plan.md` |
 
 ## Pending verification
 
