@@ -9,6 +9,7 @@ last checked against the tree — not when it was opened.
 
 | ID | Opened | Verified | Pri | Finding | Evidence | Effort | Acceptance |
 |---|---|---|---|---|---|---|---|
+| O25 | 2026-12-10 | 2026-12-10 | P3 | `mv` (`Move`'s Up/Down) lacks Extent-awareness for **Trailing comment** (M14/M15 gave it Trailing blank lines/leading comments; this is the last of the three) | `crates/tagy-core/src/session.rs` `mv` | M | `mv` no longer swaps with a target's own Trailing comment (Down) or detaches another Node's Trailing comment from its real owner (Up); both swap endpoints carry their own Trailing comment, own id kept — see `docs/plan/2026-12-10-tagy-core-m20-plan.md` |
 
 ## Pending verification
 
