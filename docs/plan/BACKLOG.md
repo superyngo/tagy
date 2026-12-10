@@ -9,6 +9,7 @@ last checked against the tree — not when it was opened.
 
 | ID | Opened | Verified | Pri | Finding | Evidence | Effort | Acceptance |
 |---|---|---|---|---|---|---|---|
+| O22 | 2026-12-10 | 2026-12-10 | P2 | **tagy-core** M17 draft: **Trailing comment** (spec story 29, §Comments and Remark) still doesn't exist anywhere in tagy-core — a same-line comment after a Node gets its own View row like any other Comment, and no query surface exists for a host's Detail panel | `crates/tagy-core/src/tree/view.rs`, `crates/tagy-core/src/edit.rs::is_comment`/`is_hidden_whitespace`, `crates/tagy-core/src/session.rs` | S | detection helper + `view.rs` row-hiding + `Session::trailing_comment` query method; Extent-awareness for `DeleteNode`/`Cut`/`MoveTo`/`mv` deferred to M18+ — `docs/plan/2026-12-10-tagy-core-m17-plan.md` |
 
 ## Pending verification
 

@@ -3,6 +3,7 @@
 ## [Unreleased]
 
 ### 2026-12-10
+- docs: open O22 in BACKLOG, draft tagy-core M17 implementation plan (**Trailing comment** — detection, `view.rs` row-hiding, and a minimal `Session::trailing_comment` query surface; Extent-awareness for `DeleteNode`/`Cut`/`MoveTo`/`mv` deferred to M18+) — awaiting approval before code starts
 - feat: tagy-core M16 — `view.rs`'s own row-hiding for a hidden-whitespace Text Node (W7) finally wired up: `push` skips a row for any Node `edit::is_hidden_whitespace` flags, reusing the existing content-only check unchanged (`<pre>`/`xml:space="preserve"` exception and Trailing comment stay later work); found during implementation and fixed with owner approval: `Remark`'s own contiguity check required every real sibling in a multi-target run to be explicitly named, including the now-invisible hidden-whitespace ones between them, so every multi-sibling Remark spanning ordinary indentation would have started refusing — relaxed to tolerate an unnamed hidden-whitespace gap, a real-Node gap still refused; close O21
 - docs: open O21 in BACKLOG, draft tagy-core M16 implementation plan (`view.rs`'s own row-hiding for a hidden-whitespace Text Node, W7 — `edit::is_hidden_whitespace`'s own doc comment has flagged this as owed since M7; `<pre>`/`xml:space="preserve"` exception and Trailing comment stay deferred) — awaiting approval before code starts
 
