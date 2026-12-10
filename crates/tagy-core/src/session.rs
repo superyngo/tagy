@@ -1013,7 +1013,7 @@ impl Session {
     /// Windowed View rows plus the total row count (§The Session seam); a
     /// strict subset of the spec's full Snapshot, see `crate::snapshot`.
     pub fn snapshot(&self, range: Range<usize>) -> Snapshot {
-        let all = view::rows(&self.nodes, &self.collapse);
+        let all = view::rows(&self.nodes, &self.collapse, &self.text);
         let total_rows = all.len();
         let start = range.start.min(total_rows);
         let end = range.end.min(total_rows).max(start);
@@ -1051,6 +1051,27 @@ impl Session {
         let text = self.copy(target)?;
         self.delete_node(target)?;
         Ok(text)
+    }
+
+    /// `target`'s own **Trailing comment** (§Extent, story 29), if it has
+    /// one: a Comment sitting on the same source line right after it,
+    /// which `view.rs` already excludes from its own row (M17) — this is
+    /// the query surface a host's Detail panel needs to show it. Read-only,
+    /// like `copy`: not an Intent, nowhere to carry returned text through
+    /// `dispatch`. `None` for a nonexistent id as well as a target with no
+    /// Trailing comment: this is a query, not a mutation, so there is
+    /// nothing to refuse.
+    pub fn trailing_comment(&self, target: NodeId) -> Option<String> {
+        let path = edit::locate(&self.nodes, target)?;
+        let (&index, parent_path) = path.split_last()?;
+        let siblings = children_at(&self.nodes, parent_path);
+        let next = index + 1;
+        if next < siblings.len() && edit::is_trailing_comment(siblings, next, &self.text) {
+            if let NodeKind::Leaf(LeafKind::Comment { content, .. }) = &siblings[next].kind {
+                return Some(content.clone());
+            }
+        }
+        None
     }
 }
 

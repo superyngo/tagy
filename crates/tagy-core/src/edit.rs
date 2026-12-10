@@ -1201,6 +1201,32 @@ pub(crate) fn is_comment(node: &Node) -> bool {
     matches!(node.kind, NodeKind::Leaf(LeafKind::Comment { .. }))
 }
 
+/// Is `siblings[index]` a **Trailing comment** of its nearest preceding
+/// real sibling (§Extent, story 29): a Comment where the source span from
+/// that real sibling's end to the Comment's own start — skipping any
+/// `is_hidden_whitespace` Nodes in between, since a hidden-whitespace
+/// Node's own content, by definition, carries the line break that matters
+/// here — contains no line break. `false` for a Comment with no real
+/// sibling before it (nothing to trail). `view.rs` (row-hiding) and
+/// `Session::trailing_comment` (query surface) are its only callers (M17);
+/// Extent-awareness for `DeleteNode`/`Cut`/`MoveTo`/`mv` carrying a
+/// Trailing comment along is later work.
+pub(crate) fn is_trailing_comment(siblings: &[Node], index: usize, text: &str) -> bool {
+    if !is_comment(&siblings[index]) {
+        return false;
+    }
+    let mut i = index;
+    while i > 0 {
+        i -= 1;
+        if !is_hidden_whitespace(&siblings[i]) {
+            return text
+                .get(siblings[i].span.end..siblings[index].span.start)
+                .is_some_and(|gap| !gap.contains(['\n', '\r']));
+        }
+    }
+    false
+}
+
 /// Confirms `old` and `new` match by content — recursively, every
 /// descendant too — and returns `new`'s kind/span (fresh, correct for the
 /// post-edit text) with `old`'s id. A content mismatch, or a different

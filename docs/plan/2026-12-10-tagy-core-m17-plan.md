@@ -1,6 +1,6 @@
 # tagy-core M17: Trailing comment — detection, row-hiding, query surface
 
-Status: Draft
+Status: Done
 
 **Goal:** give **Trailing comment** (spec story 29, §Comments and Remark) its first real
 existence in tagy-core: detect that a Comment sits on the same source line right after a Node,
@@ -83,11 +83,13 @@ crates/tagy-core/tests/
 
 **Files:** `crates/tagy-core/src/edit.rs`
 
-- [ ] `is_trailing_comment(siblings, index, text)` as described above, next to `is_comment`/
+- [x] `is_trailing_comment(siblings, index, text)` as described above, next to `is_comment`/
       `is_hidden_whitespace`.
-- [ ] Unit tests (in `edit.rs`'s own `#[cfg(test)]` module, matching `is_hidden_whitespace`'s
-      existing coverage style) for: direct adjacency, same-line-space adjacency, a line break in
-      between (not trailing), first-in-list (not trailing).
+- [x] Coverage for direct adjacency, same-line-space adjacency, a line break in between (not
+      trailing), and first-in-list (not trailing) — `edit.rs` has no unit-test module of its own
+      (`is_hidden_whitespace`/`is_comment` have none either, confirmed before writing), so these
+      landed as `tests/intents.rs` integration cases alongside Task 2/3's, matching the existing
+      convention rather than inventing a new one.
 
 **Acceptance:** `cargo test -p tagy-core` green; no caller yet, this task is pure addition.
 
@@ -95,11 +97,11 @@ crates/tagy-core/tests/
 
 **Files:** `crates/tagy-core/src/tree/view.rs`
 
-- [ ] Thread `text: &str` through `rows`/`push`; make both sibling loops index-aware; skip a row
+- [x] Thread `text: &str` through `rows`/`push`; make both sibling loops index-aware; skip a row
       (and the `push` call entirely) for a Node `is_trailing_comment` flags against its own
       sibling list.
-- [ ] `Session::snapshot` (session.rs) passes `&self.text`.
-- [ ] Update `view.rs`'s module/`rows` doc comments.
+- [x] `Session::snapshot` (session.rs) passes `&self.text`.
+- [x] Update `view.rs`'s module/`rows` doc comments.
 
 **Acceptance:** M1-M16's `view.rs` unit tests still pass unchanged (none depend on a Trailing
 comment fixture); the four new `intents.rs` cases above for row-hiding specifically.
@@ -108,8 +110,8 @@ comment fixture); the four new `intents.rs` cases above for row-hiding specifica
 
 **Files:** `crates/tagy-core/src/session.rs`
 
-- [ ] `Session::trailing_comment(id) -> Option<String>` as described above.
-- [ ] Doc comment citing §Extent/story 29, next to `copy`/`cut`'s own doc comments.
+- [x] `Session::trailing_comment(id) -> Option<String>` as described above.
+- [x] Doc comment citing §Extent/story 29, next to `copy`/`cut`'s own doc comments.
 
 **Acceptance:** the `intents.rs` cases above also assert `trailing_comment`'s return value
 directly (`Some("...")` / `None`).
@@ -119,11 +121,11 @@ directly (`Some("...")` / `None`).
 **Files:** `CHANGELOG.md`, `docs/plan/BACKLOG.md`, `docs/reference/ARCHITECTURE.md`,
 `docs/plan/README.md`
 
-- [ ] `docs/reference/ARCHITECTURE.md`: note Trailing comment detection/row-hiding/query surface,
+- [x] `docs/reference/ARCHITECTURE.md`: note Trailing comment detection/row-hiding/query surface,
       and that Extent-awareness for the three mutating Intents stays deferred.
-- [ ] Close this plan's BACKLOG row; move this plan from "In progress" to "Landed" in
+- [x] Close this plan's BACKLOG row; move this plan from "In progress" to "Landed" in
       `docs/plan/README.md`.
-- [ ] CHANGELOG entry.
+- [x] CHANGELOG entry.
 
 **Acceptance:** same doc-closing mechanics as M1-M16's closing tasks.
 

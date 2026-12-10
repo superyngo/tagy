@@ -59,25 +59,47 @@ pub(crate) fn default_collapsed(node: &Node) -> bool {
 
 /// Flattens the Document tree's top-level Nodes into View rows, honoring
 /// `collapse`. A hidden-whitespace Node (`edit::is_hidden_whitespace`, W7)
-/// produces no row (M16).
-pub fn rows(nodes: &[Node], collapse: &CollapseState) -> Vec<ViewRow> {
+/// produces no row (M16); neither does a **Trailing comment**
+/// (`edit::is_trailing_comment`, §Extent, M17) — `text` is the live
+/// document text, needed to tell whether a Comment sits on the same source
+/// line as its preceding sibling.
+pub fn rows(nodes: &[Node], collapse: &CollapseState, text: &str) -> Vec<ViewRow> {
     let mut out = Vec::new();
-    for node in nodes {
-        push(node, 0, collapse, &mut out);
-    }
+    push_siblings(nodes, 0, collapse, text, &mut out);
     out
 }
 
-fn push(node: &Node, depth: u32, collapse: &CollapseState, out: &mut Vec<ViewRow>) {
+fn push_siblings(
+    siblings: &[Node],
+    depth: u32,
+    collapse: &CollapseState,
+    text: &str,
+    out: &mut Vec<ViewRow>,
+) {
+    for index in 0..siblings.len() {
+        push(siblings, index, depth, collapse, text, out);
+    }
+}
+
+fn push(
+    siblings: &[Node],
+    index: usize,
+    depth: u32,
+    collapse: &CollapseState,
+    text: &str,
+    out: &mut Vec<ViewRow>,
+) {
+    let node = &siblings[index];
     if crate::edit::is_hidden_whitespace(node) {
         return; // W7: no row; always a Leaf, so nothing to recurse into either (M16)
+    }
+    if crate::edit::is_trailing_comment(siblings, index, text) {
+        return; // M17: no row; always a Leaf, so nothing to recurse into either
     }
     let is_element = matches!(node.kind, NodeKind::Element { .. });
     out.push(view_row(node, depth));
     if is_element && !collapse.is_collapsed(node.id, default_collapsed(node)) {
-        for child in &node.children {
-            push(child, depth + 1, collapse, out);
-        }
+        push_siblings(&node.children, depth + 1, collapse, text, out);
     }
 }
 
@@ -138,7 +160,7 @@ mod tests {
             result.error.map(|e| e.message)
         );
         let (nodes, _next_id) = project(&xml::syntax_node(result.green));
-        rows(&nodes, &CollapseState::default())
+        rows(&nodes, &CollapseState::default(), src)
     }
 
     #[test]

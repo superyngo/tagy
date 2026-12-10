@@ -28,8 +28,9 @@ a host.
   alongside the Nodes so `Session::load` can seed its own id allocator.
   `view.rs` flattens that tree into View rows, applying the default collapse rule (W5, W9) and a
   session-only collapse-state override; a hidden-whitespace Node (`edit::is_hidden_whitespace`,
-  W7) produces no row at all (M16) — the `<pre>`/`xml:space="preserve"` exception and Trailing
-  comment stay later work.
+  W7) produces no row at all (M16), neither does a **Trailing comment**
+  (`edit::is_trailing_comment`, M17) — the `<pre>`/`xml:space="preserve"` exception stays later
+  work.
 - `src/edit.rs`: the Edit pipeline mechanism (§Edit pipeline). `apply` splices one or more
   byte-range text replacements into the source, reparses the *whole* document, and projects it
   again, returning the new `(text, nodes)` only if parsing succeeds and the caller's shape check
@@ -83,7 +84,12 @@ a host.
   is the "produces no View row" rule
   (W7: a plain Text Node, whitespace-only, containing a line break) that `Move` uses to find a
   target's "neighbouring sibling"; `view.rs` reuses it to actually hide those rows too (M16; the
-  `<pre>`/`xml:space="preserve"` exception stays later work). `carry_moved_ids` (M11) is not a
+  `<pre>`/`xml:space="preserve"` exception stays later work). `is_trailing_comment` (M17) is the
+  same kind of rule for a **Trailing comment**: a Comment whose nearest real preceding sibling
+  (skipping any `is_hidden_whitespace` Nodes) has no line break before it; `view.rs` hides those
+  rows too, and `Session::trailing_comment` is the new read-only query method a host's Detail
+  panel uses to read one — Extent-awareness for `DeleteNode`/`Cut`/`MoveTo`/`mv` carrying a
+  Trailing comment along stays later work. `carry_moved_ids` (M11) is not a
   `splice` shape: `MoveTo` calls it directly,
   after `apply_structural`'s own plain-insert path has already placed the moved content and
   given it fresh ids, to swap those for the moved content's own old ones (recursively, each
@@ -107,15 +113,17 @@ a host.
   still matches `blank_trim_shape` exactly as `delete_node` does, and `MoveTo`'s insertion stays
   a 0-width splice `splice`'s own default path already handles.
 - `src/session.rs` / `src/snapshot.rs`: the Session seam — the only public surface (`Session::
-  load`, `dispatch`, `snapshot`, `serialize`, `copy`, `cut`) and the Snapshot/View row shapes
-  hosts read. Current scope: one Source format (XML, strict parse). Intents: `SelectNode`/
+  load`, `dispatch`, `snapshot`, `serialize`, `copy`, `cut`, `trailing_comment`) and the
+  Snapshot/View row shapes hosts read. Current scope: one Source format (XML, strict parse).
+  Intents: `SelectNode`/
   `ToggleCollapse` (read-only, M1); `EditText`/`RenameTag`/`SetAttribute`/`RemoveAttribute` (M2);
   `RenameAttribute`/`EditComment`/`EditDeclaration` (M3) — none of which change the tree's shape;
   the Intents that change Node count or order, Node-only except `DeleteNode`, which M9/M10 gave
-  Extent-awareness for **Trailing blank lines** and leading comments (**Trailing comment** stays
-  later work), and `Move`'s own `mv` (Up/Down), which M14 gives Extent-awareness for **Trailing
-  blank lines** and M15 gives it for leading comments too (**Trailing comment** stays later work
-  there too). `Wrap`/`Unwrap`/`Move`
+  Extent-awareness for **Trailing blank lines** and leading comments, and `Move`'s own `mv`
+  (Up/Down), which M14 gives Extent-awareness for **Trailing blank lines** and M15 gives it for
+  leading comments too — none of the four carry a **Trailing comment** along yet (M17 gives it
+  only detection, View-row hiding, and a read-only query method; Extent-awareness for those four
+  stays later work). `Wrap`/`Unwrap`/`Move`
   carry the affected Node(s)' ids across the edit; `Remark`/`Unremark` do not — a `Remark`'d Node
   (or run of adjacent siblings — a hidden-whitespace gap between named targets is tolerated
   since M16, a real-Node gap still refused) becomes a Comment with a fresh id, and `Unremark`
@@ -158,6 +166,9 @@ a host.
   `copy` then the existing `delete_node`, refusing (document untouched) under the same rules
   `delete_node` already does, and inheriting its M9/M10 Trailing-blank-lines-and-leading-comments
   removal on the document side while its own *returned* text stays the target's own text only.
+  `trailing_comment` (M17) is the same kind of plain, read-only method: `target`'s own Trailing
+  comment's content, found via `edit::locate`/`children_at` to reach its sibling list and
+  `edit::is_trailing_comment` to check the Node right after it, or `None`.
   `Paste` needs no new
   mechanism: it is `InsertNode` (M4) under a different name — splicing caller-given text at a
   position and reparsing is exactly what un-Remark and Paste both call "parse a fragment in the
@@ -215,7 +226,14 @@ a host.
   indentation gets no row; a same-line single space and a whitespace-only CDATA both keep their
   own row) plus a `Remark` regression confirming a hidden-whitespace gap between named targets is
   now tolerated — rewriting the prior gap-refusal test (which had relied on exactly that gap) to
-  skip a real sibling Node instead, still refused.
+  skip a real sibling Node instead, still refused. M17 adds cases for `view.rs`'s own
+  Trailing-comment row-hiding and `Session::trailing_comment`: a Comment directly adjacent to a
+  Node and one separated only by a same-line visible space both get no row and resolve through
+  `trailing_comment`; a Comment on its own next line still gets a row and resolves to `None`; a
+  Comment first in its sibling list is never Trailing. Three pre-existing `MoveTo` leading-
+  comment tests were adjusted: a comment carried to sit directly after an unrelated Node with no
+  separator at all is now that Node's own Trailing comment (no row, `copy` still resolves its
+  stable id) — a real interaction this plan's "no separator at all" rule produces, not a bug.
 - `tests/no_fs_gate.rs`: fails if `tagy-core`'s runtime code uses `std::fs`, `std::process`, or
   `std::env`.
 - Unit tests under `src/syntax/xml.rs`, `src/tree/project.rs`, and `src/tree/view.rs` cover parser

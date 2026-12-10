@@ -1743,7 +1743,10 @@ fn move_to_carries_the_moved_nodes_one_leading_comment_keeping_its_own_id() {
     // The comment goes with m, keeping its own id (§Node identity) —
     // unlike M12's carried Trailing blank-line Text, which gets a fresh
     // id, this is a Node that already existed before the move, only
-    // relocated, not created.
+    // relocated, not created. It now sits directly after y with no
+    // separator at all, so it is y's own Trailing comment (M17) and has
+    // no row of its own any more — `copy` still resolves its id, proving
+    // it was not deleted and recreated.
     assert_eq!(
         session.serialize(),
         "<root><p></p><q><y/><!-- c -->\n  <m/></q></root>"
@@ -1751,7 +1754,8 @@ fn move_to_carries_the_moved_nodes_one_leading_comment_keeping_its_own_id() {
     assert_eq!(row_id(&session, "root"), root_id);
     assert_eq!(row_id(&session, "p"), p_id);
     assert_eq!(row_id(&session, "q"), q_id);
-    assert_eq!(row_id(&session, " c "), c_id);
+    assert_eq!(session.copy(c_id).unwrap(), "<!-- c -->");
+    assert_eq!(session.trailing_comment(y_id), Some(" c ".to_string()));
     assert_eq!(row_id(&session, "m"), m_id);
     assert_eq!(row_id(&session, "y"), y_id);
 }
@@ -1769,11 +1773,16 @@ fn move_to_carries_a_stack_of_two_leading_comments_keeping_both_their_own_ids() 
         .dispatch(Intent::MoveTo(m_id, y_id, InsertPosition::After))
         .unwrap();
 
+    // c1 now sits directly after y with no separator, so it is y's own
+    // Trailing comment (M17) and has no row of its own any more; c2 still
+    // has the "\n  " separator before it (between c1 and c2), so it keeps
+    // its own row unaffected.
     assert_eq!(
         session.serialize(),
         "<root><p></p><q><y/><!-- c1 -->\n  <!-- c2 -->\n  <m/></q></root>"
     );
-    assert_eq!(row_id(&session, " c1 "), c1_id);
+    assert_eq!(session.copy(c1_id).unwrap(), "<!-- c1 -->");
+    assert_eq!(session.trailing_comment(y_id), Some(" c1 ".to_string()));
     assert_eq!(row_id(&session, " c2 "), c2_id);
     assert_eq!(row_id(&session, "m"), m_id);
     assert_eq!(row_id(&session, "y"), y_id);
@@ -1796,12 +1805,15 @@ fn move_to_carries_both_a_leading_comment_and_a_trailing_blank_run_together() {
     // blank-line run (best-effort carried, M12 — no collision here, y is
     // q's only child) both travel with m to the new site; n is left
     // behind in p with its own separator correctly shortened, same as
-    // M9's own delete test already locks in.
+    // M9's own delete test already locks in. The comment now sits
+    // directly after y with no separator, so it is y's own Trailing
+    // comment (M17) and has no row of its own any more.
     assert_eq!(
         session.serialize(),
         "<root><p>\n  <n/></p><q><y/><!-- c -->\n  <m/>\n\n</q></root>"
     );
-    assert_eq!(row_id(&session, " c "), c_id);
+    assert_eq!(session.copy(c_id).unwrap(), "<!-- c -->");
+    assert_eq!(session.trailing_comment(y_id), Some(" c ".to_string()));
     assert_eq!(row_id(&session, "m"), m_id);
     assert_eq!(row_id(&session, "n"), n_id);
     assert_eq!(row_id(&session, "y"), y_id);
@@ -2127,4 +2139,75 @@ fn whitespace_only_cdata_keeps_its_own_row() {
             .any(|r| matches!(r.kind, ViewRowKind::Text { cdata: true }) && r.text == "   "),
         "whitespace-only CDATA should keep its own row"
     );
+}
+
+// --- View rows / query surface: Trailing comment (M17, §Extent) -----------
+
+#[test]
+fn trailing_comment_directly_after_a_node_gets_no_row() {
+    let text = "<root><a/><!--c--></root>".to_string();
+    let session = Session::load(&text, "x.xml").unwrap();
+    let a_id = row_id(&session, "a");
+    let snapshot = session.snapshot(0..usize::MAX);
+
+    // root, a: the comment right after a, same line, no row of its own.
+    assert_eq!(snapshot.total_rows, 2);
+    assert!(
+        !snapshot.rows.iter().any(|r| r.kind == ViewRowKind::Comment),
+        "a same-line Trailing comment should produce no row"
+    );
+    assert_eq!(session.trailing_comment(a_id), Some("c".to_string()));
+}
+
+#[test]
+fn comment_on_its_own_next_line_still_gets_a_row() {
+    let text = "<root><a/>\n<!--c--></root>".to_string();
+    let session = Session::load(&text, "x.xml").unwrap();
+    let a_id = row_id(&session, "a");
+    let snapshot = session.snapshot(0..usize::MAX);
+
+    // root, a, c: a line break between a and the comment means it is an
+    // ordinary (standalone) comment, not a Trailing comment.
+    assert_eq!(snapshot.total_rows, 3);
+    assert!(snapshot.rows.iter().any(|r| r.kind == ViewRowKind::Comment));
+    assert_eq!(session.trailing_comment(a_id), None);
+}
+
+#[test]
+fn comment_after_a_same_line_visible_separator_is_still_trailing() {
+    let text = "<root><a/> <!--c--></root>".to_string();
+    let session = Session::load(&text, "x.xml").unwrap();
+    let space_id = row_id(&session, " ");
+    let snapshot = session.snapshot(0..usize::MAX);
+
+    // root, a, " ": the single same-line space keeps its own row (W7's
+    // visible-whitespace case), and the comment right after it, still the
+    // same line, is that space Text Node's own Trailing comment.
+    assert_eq!(snapshot.total_rows, 3);
+    assert!(
+        !snapshot.rows.iter().any(|r| r.kind == ViewRowKind::Comment),
+        "a same-line Trailing comment should produce no row"
+    );
+    assert_eq!(session.trailing_comment(space_id), Some("c".to_string()));
+}
+
+#[test]
+fn a_comment_first_in_its_sibling_list_is_never_trailing() {
+    let text = "<root><!--c--><a/></root>".to_string();
+    let session = Session::load(&text, "x.xml").unwrap();
+    let snapshot = session.snapshot(0..usize::MAX);
+
+    // root, c, a: nothing precedes the comment in its own sibling list, so
+    // there is nothing for it to trail — it keeps its own row.
+    assert_eq!(snapshot.total_rows, 3);
+    assert!(snapshot.rows.iter().any(|r| r.kind == ViewRowKind::Comment));
+}
+
+#[test]
+fn trailing_comment_is_none_for_a_node_with_no_comment_after_it() {
+    let text = "<root><a/><b/></root>".to_string();
+    let session = Session::load(&text, "x.xml").unwrap();
+    let a_id = row_id(&session, "a");
+
+    assert_eq!(session.trailing_comment(a_id), None);
 }
