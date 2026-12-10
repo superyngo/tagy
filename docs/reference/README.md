@@ -5,6 +5,7 @@ investigation — lives in `../spec/`, `../plan/`, `../debug/`, or `../audit/`, 
 
 - **[glossary.md](glossary.md)** — canonical vocabulary; read first.
 - **[ARCHITECTURE.md](ARCHITECTURE.md)** — workspace and `tagy-core` module layout.
+- **[development.md](development.md)** — build, test, lint and format commands.
 
 Machine-checked: `cargo test -p tagy-core` (unit + Session-seam integration tests) and
 `cargo check -p tagy-core --target wasm32-unknown-unknown`, run locally — no CI workflow yet.
