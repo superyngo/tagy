@@ -92,7 +92,8 @@ a host.
   `widen_for_trailing_blank`, one sibling slot forward: `delete_node`'s own removal widens past
   the target's own Trailing comment too, when `is_trailing_comment` says it has one, before the
   existing Trailing-blank-lines widen runs again starting from that swallowed comment's own
-  index — `MoveTo`'s and `mv`'s own Extent-awareness for it stay later work.
+  index — `move_to`'s own removal step reuses it unchanged too (M19), chained the same way;
+  `mv`'s own Extent-awareness for it stays later work.
   `carry_moved_ids` (M11) is not a
   `splice` shape: `MoveTo` calls it directly,
   after `apply_structural`'s own plain-insert path has already placed the moved content and
@@ -124,10 +125,11 @@ a host.
   `RenameAttribute`/`EditComment`/`EditDeclaration` (M3) — none of which change the tree's shape;
   the Intents that change Node count or order, Node-only except `DeleteNode`, which M9/M10 gave
   Extent-awareness for **Trailing blank lines** and leading comments, and M18 gives it for
-  **Trailing comment** too, and `Move`'s own `mv`
+  **Trailing comment** too; `MoveTo`, which M12/M13 give the same for **Trailing blank lines**
+  and leading comments, and M19 gives it for **Trailing comment** too; and `Move`'s own `mv`
   (Up/Down), which M14 gives Extent-awareness for **Trailing blank lines** and M15 gives it for
-  leading comments too — `mv` and `MoveTo` don't yet carry a **Trailing comment** along (M17
-  gives it detection, View-row hiding, and a read-only query method; their own
+  leading comments too — `mv` alone doesn't yet carry a **Trailing comment** along (M17
+  gives it detection, View-row hiding, and a read-only query method; its own
   Extent-awareness for it stays later work). `Wrap`/`Unwrap`/`Move`
   carry the affected Node(s)' ids across the edit; `Remark`/`Unremark` do not — a `Remark`'d Node
   (or run of adjacent siblings — a hidden-whitespace gap between named targets is tolerated
@@ -150,21 +152,25 @@ a host.
   both chains travel through the new `move_leading_comments_shape` (see the M15 plan, "Why this
   isn't M14's finding repeated").
   `MoveTo` (M11; M12 grows its own best-effort
-  Trailing-blank-lines carry; M13 grows its own always-carried leading-comments carry)
+  Trailing-blank-lines carry; M13 grows its own always-carried leading-comments carry; M19
+  grows its own always-carried Trailing-comment carry)
   repositions a Node before, after, or inside any target Node, anywhere in the tree: two
-  sequential internal edits — `delete_node`'s own removal, widened by both
-  `edit::widen_for_leading_comments` (backward, M13) and `edit::widen_for_trailing_blank`
-  (forward, M12) the same way `delete_node` widens itself, then `insert_position` (extracted
-  from `InsertNode`'s own position-match logic, so both Intents share it) against the
-  post-removal tree, re-located by the target's id so a same-parent move to a non-adjacent
+  sequential internal edits — `delete_node`'s own removal, widened by
+  `edit::widen_for_leading_comments` (backward, M13), then `edit::widen_for_trailing_comment`
+  (forward, M19) and `edit::widen_for_trailing_blank` (forward again, chained from the
+  comment-widened index, M12) the same way `delete_node` chains them — then `insert_position`
+  (extracted from `InsertNode`'s own position-match logic, so both Intents share it) against
+  the post-removal tree, re-located by the target's id so a same-parent move to a non-adjacent
   position falls out for free — followed by `edit::carry_moved_ids` to give the relocated
-  content back its own old ids. The captured leading comments (plus their own separators) are
-  always prepended to the inserted text, unconditionally — a Comment's own markup delimiter
-  never risks the plain-Text-to-Text merge a trailing run can. Before inserting the trailing
-  run, `move_to` checks whether the destination's insert point is already followed by hidden
-  whitespace; if so it inserts the moved Node's bare text only (M11's own behavior, Trailing
-  blank line dropped, not refused), otherwise the widened text (Trailing blank line carried).
-  Only on both steps' success are `self.text`/`self.nodes` updated. `copy`/`cut` (M8) are
+  content back its own old ids, now reaching one slot further when a Trailing comment was
+  carried too. The captured leading comments (plus their own separators) and the moved Node's
+  own Trailing comment, if any, are always carried, unconditionally — a Comment's own markup
+  delimiter never risks the plain-Text-to-Text merge a trailing *blank-line* run can. Before
+  appending that blank-line run, `move_to` checks whether the destination's insert point is
+  already followed by hidden whitespace; if so it inserts the moved Node (plus its own always-
+  carried Trailing comment) only, otherwise the widened text (the blank-line run carried too).
+  Only on both steps' success are `self.text`/`self.nodes` updated.
+  `copy`/`cut` (M8) are
   plain `Session` methods, not Intents — `dispatch`'s `Result<(), Refusal>` has nowhere to carry
   returned text — `copy` slices the target's own `Node.span` out of `self.text` (read-only,
   Node-only, no Extent — unchanged by M9/M10/M18: §Extent has copy act on the Node alone), `cut`
@@ -248,6 +254,13 @@ a host.
   after a deleted target, no separator) was renamed and its expectation flipped: that comment is
   now the target's own Trailing comment and goes with it, a real interaction this plan's sweep
   produces, not a bug.
+  M19 adds `MoveTo` tests for its own always-carried Trailing-comment carry, mirroring M18's
+  `delete_node` sweep and M13's leading-comments shape: `Before`/`After`/`Inside` into another
+  parent, carrying a direct Trailing comment; the comment plus a Trailing-blank-lines run right
+  after it carried together, in Extent's own order; the comment kept while only the blank-line
+  run is dropped (not refusing the move) when `After` a target whose own next sibling is already
+  hidden whitespace; and a no-Trailing-comment regression confirming
+  `widen_for_trailing_comment` leaves a plain Text next sibling untouched.
 - `tests/no_fs_gate.rs`: fails if `tagy-core`'s runtime code uses `std::fs`, `std::process`, or
   `std::env`.
 - Unit tests under `src/syntax/xml.rs`, `src/tree/project.rs`, and `src/tree/view.rs` cover parser

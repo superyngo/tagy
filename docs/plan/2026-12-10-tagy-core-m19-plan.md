@@ -1,6 +1,6 @@
 # tagy-core M19: Extent — Trailing comment for MoveTo
 
-Status: Draft
+Status: Done
 
 **Goal:** give `MoveTo` (M11) **Extent**-awareness for **Trailing comment** too — the one Extent
 piece M12 (Trailing blank lines) and M13 (leading comments) deliberately left for `MoveTo`, now
@@ -116,3 +116,19 @@ text-assembly change, then tests, then the same gate-and-paperwork close every m
 - Confirm the Trailing blank-line run right after a carried comment keeps M12's own best-effort
   drop-on-collision behavior unchanged, now simply chained after the comment instead of after the
   moved Node directly.
+
+## Landed
+
+All three questions above approved as drafted and implemented without change. One finding worth
+recording, not a bug: an already-hidden Trailing comment (zero-gap adjacency to its owner, the
+only shape `widen_for_trailing_comment` catches) never has a row of its own on either side of a
+move, so these tests check it travels correctly via `serialize`/`trailing_comment` rather than
+re-deriving an id `row_id` cannot reach — unlike M13's leading-comment tests, which could capture
+a pre-move id because a leading comment is never hidden. `tests/intents.rs` gained six cases
+(`// --- MoveTo Extent: Trailing comment (M19) ---`): `Before`/`After`/`Inside` carrying a direct
+Trailing comment; the comment plus a Trailing blank-line run right after it carried together,
+Extent's own order; the comment kept while only the blank-line run drops on the M12 collision
+case; a no-Trailing-comment regression. Verification: `cargo test -p tagy-core` 124 passed (118
+before this plan); `-- --ignored` passed; `cargo fmt --check` clean; `cargo clippy --all-targets
+-- -D warnings` clean; `cargo check --target wasm32-unknown-unknown` clean.
+

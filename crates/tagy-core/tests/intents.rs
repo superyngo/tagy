@@ -1871,6 +1871,166 @@ fn move_to_with_no_leading_comment_behaves_exactly_as_m12() {
     assert_eq!(row_id(&session, "y"), y_id);
 }
 
+// --- MoveTo Extent: Trailing comment (M19) ---------------------------------
+//
+// A comment `widen_for_trailing_comment` can swallow must already sit
+// with zero gap right after its owner, which makes it that owner's own
+// Trailing comment (M17) before the move too. Unlike M13's leading
+// comments, it never has a row of its own to capture an id from on
+// either side of the move, so these tests check it travels correctly
+// (`serialize`, `trailing_comment` on the new owner) rather than
+// re-deriving an id `row_id` cannot reach.
+
+#[test]
+fn move_to_after_carries_the_moved_nodes_direct_trailing_comment() {
+    let text = "<root><p><m/><!-- c --></p><q><y/></q></root>".to_string();
+    let mut session = Session::load(&text, "x.xml").unwrap();
+    let p_id = row_id(&session, "p");
+    let q_id = row_id(&session, "q");
+    let m_id = row_id(&session, "m");
+    let y_id = row_id(&session, "y");
+
+    session
+        .dispatch(Intent::MoveTo(m_id, y_id, InsertPosition::After))
+        .unwrap();
+
+    // m's own Trailing comment, directly after it with no separator,
+    // goes with it — same reasoning M13 already uses for leading
+    // comments, mirrored on the trailing side: a Comment's own markup
+    // delimiter can't merge with adjacent Text, so it is always carried.
+    assert_eq!(
+        session.serialize(),
+        "<root><p></p><q><y/><m/><!-- c --></q></root>"
+    );
+    assert_eq!(row_id(&session, "p"), p_id);
+    assert_eq!(row_id(&session, "q"), q_id);
+    assert_eq!(row_id(&session, "m"), m_id);
+    assert_eq!(session.trailing_comment(m_id), Some(" c ".to_string()));
+    assert_eq!(row_id(&session, "y"), y_id);
+}
+
+#[test]
+fn move_to_before_carries_the_moved_nodes_direct_trailing_comment() {
+    let text = "<root><p><m/><!-- c --></p><q><y/></q></root>".to_string();
+    let mut session = Session::load(&text, "x.xml").unwrap();
+    let m_id = row_id(&session, "m");
+    let y_id = row_id(&session, "y");
+
+    session
+        .dispatch(Intent::MoveTo(m_id, y_id, InsertPosition::Before))
+        .unwrap();
+
+    assert_eq!(
+        session.serialize(),
+        "<root><p></p><q><m/><!-- c --><y/></q></root>"
+    );
+    assert_eq!(row_id(&session, "m"), m_id);
+    assert_eq!(session.trailing_comment(m_id), Some(" c ".to_string()));
+    assert_eq!(row_id(&session, "y"), y_id);
+}
+
+#[test]
+fn move_to_inside_carries_the_moved_nodes_direct_trailing_comment() {
+    let text = "<root><p><m/><!-- c --></p><q><y><z/></y></q></root>".to_string();
+    let mut session = Session::load(&text, "x.xml").unwrap();
+    let m_id = row_id(&session, "m");
+    let y_id = row_id(&session, "y");
+    let z_id = row_id(&session, "z");
+
+    session
+        .dispatch(Intent::MoveTo(m_id, y_id, InsertPosition::Inside))
+        .unwrap();
+
+    assert_eq!(
+        session.serialize(),
+        "<root><p></p><q><y><z/><m/><!-- c --></y></q></root>"
+    );
+    assert_eq!(row_id(&session, "m"), m_id);
+    assert_eq!(session.trailing_comment(m_id), Some(" c ".to_string()));
+    assert_eq!(row_id(&session, "y"), y_id);
+    assert_eq!(row_id(&session, "z"), z_id);
+}
+
+#[test]
+fn move_to_carries_a_trailing_comment_and_a_trailing_blank_run_after_it_together() {
+    let text = "<root><p><m/><!-- c -->\n\n\n  <n/></p><q><y/></q></root>".to_string();
+    let mut session = Session::load(&text, "x.xml").unwrap();
+    let m_id = row_id(&session, "m");
+    let n_id = row_id(&session, "n");
+    let y_id = row_id(&session, "y");
+
+    session
+        .dispatch(Intent::MoveTo(m_id, y_id, InsertPosition::After))
+        .unwrap();
+
+    // The Trailing comment (always carried, M19) and the blank-line run
+    // right after it (best-effort carried, M12 — no collision here, y is
+    // q's only child) both travel with m, in Extent's own order (Node,
+    // Trailing comment, Trailing blank lines) — mirroring M18's
+    // `delete_node` composition on the MoveTo side.
+    assert_eq!(
+        session.serialize(),
+        "<root><p>\n  <n/></p><q><y/><m/><!-- c -->\n\n</q></root>"
+    );
+    assert_eq!(session.trailing_comment(m_id), Some(" c ".to_string()));
+    assert_eq!(row_id(&session, "m"), m_id);
+    assert_eq!(row_id(&session, "n"), n_id);
+    assert_eq!(row_id(&session, "y"), y_id);
+}
+
+#[test]
+fn move_to_after_keeps_the_trailing_comment_but_drops_the_blank_run_on_collision() {
+    let text = "<root><p><m/><!-- c -->\n\n\n  <n/></p><q><y/>\n  <z/></q></root>".to_string();
+    let mut session = Session::load(&text, "x.xml").unwrap();
+    let m_id = row_id(&session, "m");
+    let n_id = row_id(&session, "n");
+    let y_id = row_id(&session, "y");
+    let z_id = row_id(&session, "z");
+
+    session
+        .dispatch(Intent::MoveTo(m_id, y_id, InsertPosition::After))
+        .unwrap();
+
+    // The destination already has its own hidden-whitespace separator
+    // right after y (before z) — carrying m's blank-line run there would
+    // merge the two on reparse, so (same M12 convention) only the run is
+    // dropped; the always-carried Trailing comment, markup-delimited and
+    // never at merge risk, is untouched.
+    assert_eq!(
+        session.serialize(),
+        "<root><p>\n  <n/></p><q><y/><m/><!-- c -->\n  <z/></q></root>"
+    );
+    assert_eq!(session.trailing_comment(m_id), Some(" c ".to_string()));
+    assert_eq!(row_id(&session, "m"), m_id);
+    assert_eq!(row_id(&session, "n"), n_id);
+    assert_eq!(row_id(&session, "y"), y_id);
+    assert_eq!(row_id(&session, "z"), z_id);
+}
+
+#[test]
+fn move_to_with_no_trailing_comment_behaves_exactly_as_m12() {
+    let text = "<root><p><m/>\n\n\n  <n/></p><q><y/></q></root>".to_string();
+    let mut session = Session::load(&text, "x.xml").unwrap();
+    let m_id = row_id(&session, "m");
+    let n_id = row_id(&session, "n");
+    let y_id = row_id(&session, "y");
+
+    session
+        .dispatch(Intent::MoveTo(m_id, y_id, InsertPosition::After))
+        .unwrap();
+
+    // m's next sibling is Text (the blank-line run), not a Comment —
+    // `widen_for_trailing_comment` swallows nothing, same as if M19 were
+    // never added: only the blank-line run is carried, same as M12.
+    assert_eq!(
+        session.serialize(),
+        "<root><p>\n  <n/></p><q><y/><m/>\n\n</q></root>"
+    );
+    assert_eq!(row_id(&session, "m"), m_id);
+    assert_eq!(row_id(&session, "n"), n_id);
+    assert_eq!(row_id(&session, "y"), y_id);
+}
+
 // --- Move Extent: Trailing blank lines (M14) --------------------------------
 
 #[test]

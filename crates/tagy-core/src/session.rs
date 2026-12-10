@@ -944,21 +944,33 @@ impl Session {
 
         let siblings = children_at(&self.nodes, &src_parent_path);
         let leading_start = edit::widen_for_leading_comments(siblings, &self.text, src_index);
-        let (widened_end, old_range_end) =
-            edit::widen_for_trailing_blank(siblings, &self.text, src_index, moved_node.span.end);
+
+        // M19: sweep forward over the moved Node's own Trailing comment,
+        // if any, before M12's own Trailing-blank-lines sweep below — so
+        // that sweep, when it runs, starts from the swallowed comment's
+        // own index instead (mirrors M18's `delete_node` composition).
+        let (comment_end, after_comment_index) =
+            edit::widen_for_trailing_comment(siblings, &self.text, src_index, moved_node.span.end);
+        let (widened_end, old_range_end) = edit::widen_for_trailing_blank(
+            siblings,
+            &self.text,
+            after_comment_index - 1,
+            comment_end,
+        );
         let splice_start = siblings[leading_start].span.start;
 
-        // Leading comments (§Extent's leading comments, M13): always
-        // carried, prepended ahead of the moved Node's own text — a
+        // Leading comments (§Extent's leading comments, M13) and the
+        // moved Node's own Trailing comment (M19): always carried — a
         // Comment's own markup delimiter can't merge with adjacent Text,
         // so (unlike the Trailing blank-line run below) no collision is
-        // possible and no drop path is needed.
-        let mut carried_old: Vec<Node> = siblings[leading_start..src_index].to_vec();
-        carried_old.push(moved_node.clone());
+        // possible and no drop path is needed. `carried_old` therefore
+        // reaches `after_comment_index`, one slot past the moved Node
+        // when a Trailing comment was swallowed above.
+        let carried_old: Vec<Node> = siblings[leading_start..after_comment_index].to_vec();
         let leading_text = self.text[splice_start..moved_node.span.start].to_string();
-        let moved_text = self.text[moved_node.span.clone()].to_string();
-        let widened_text = (widened_end > moved_node.span.end)
-            .then(|| self.text[moved_node.span.start..widened_end].to_string());
+        let moved_plus_comment_text = self.text[moved_node.span.start..comment_end].to_string();
+        let widened_text =
+            (widened_end > comment_end).then(|| self.text[comment_end..widened_end].to_string());
 
         let old_nodes = self.nodes.clone();
         let (after_removal_text, after_removal_nodes) = edit::apply_structural(
@@ -981,20 +993,26 @@ impl Session {
 
         // Best-effort Extent carry (§Extent's Trailing blank lines, M12):
         // a run was swallowed from the source above; reproduce it right
-        // after the moved Node at the destination too, unless that would
-        // collide with hidden whitespace already sitting there (the
-        // common `After` case where the target isn't the last child) — a
-        // collision is dropped, not refused, same convention M7/M11 use
-        // for their own hidden-whitespace edge cases.
+        // after the moved Node (and its own Trailing comment, M19) at
+        // the destination too, unless that would collide with hidden
+        // whitespace already sitting there (the common `After` case
+        // where the target isn't the last child) — a collision is
+        // dropped, not refused, same convention M7/M11 use for their own
+        // hidden-whitespace edge cases. The comment itself, if any, is
+        // always part of `moved_plus_comment_text` in both branches —
+        // only the blank-line run is ever at risk.
         let dest_siblings = children_at(&after_removal_nodes, &dest_parent_path);
         let collides = matches!(
             dest_siblings.get(dest_old_range.end),
             Some(ws) if edit::is_hidden_whitespace(ws)
         );
         let tail_text = if collides {
-            moved_text
+            moved_plus_comment_text
         } else {
-            widened_text.unwrap_or(moved_text)
+            format!(
+                "{moved_plus_comment_text}{}",
+                widened_text.unwrap_or_default()
+            )
         };
         let insert_text = format!("{leading_text}{tail_text}");
 
