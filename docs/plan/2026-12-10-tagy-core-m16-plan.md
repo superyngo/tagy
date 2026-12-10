@@ -1,6 +1,6 @@
 # tagy-core M16: View rows hide whitespace-only line-break Text nodes (W7)
 
-Status: Draft
+Status: Done
 
 **Goal:** wire up `view.rs`'s own row-hiding for a hidden-whitespace Text Node (W7), the one
 piece `edit::is_hidden_whitespace`'s own doc comment has flagged as owed since M7: "`Move` skips
@@ -70,10 +70,10 @@ crates/tagy-core/tests/
 
 **Files:** `crates/tagy-core/src/tree/view.rs`
 
-- [ ] In `push`, check `crate::edit::is_hidden_whitespace(node)` first; if true, return without
+- [x] In `push`, check `crate::edit::is_hidden_whitespace(node)` first; if true, return without
       pushing a row (a hidden-whitespace Node is always `NodeKind::Leaf(LeafKind::Text { .. })`,
       so there are no children to recurse into either way).
-- [ ] Update the module doc comment / `rows`'s own doc comment to say so (today's comment, "W5
+- [x] Update the module doc comment / `rows`'s own doc comment to say so (today's comment, "W5
       provisional, W8, W9", does not mention whitespace-row-hiding at all).
 
 **Acceptance:** every M1-M15 `view.rs` unit test (`mixed_content_element_collapses_by_default`,
@@ -85,12 +85,12 @@ perspective.
 
 **Files:** `crates/tagy-core/tests/intents.rs`
 
-- [ ] A fixture with ordinary pretty-printed indentation (a line-break whitespace Text Node
+- [x] A fixture with ordinary pretty-printed indentation (a line-break whitespace Text Node
       between two sibling Elements): `Session::snapshot`'s rows no longer include a row for it;
       `total_rows` drops by exactly the hidden count versus counting every Node.
-- [ ] A same-line case (`<b>a</b> <i>b</i>`, a single space with no line break between): the
+- [x] A same-line case (`<b>a</b> <i>b</i>`, a single space with no line break between): the
       space still gets its own `ViewRowKind::Text` row.
-- [ ] A whitespace-only **CDATA** Text Node (`<![CDATA[   ]]>`): still gets its own row — a
+- [x] A whitespace-only **CDATA** Text Node (`<![CDATA[   ]]>`): still gets its own row — a
       regression guard on `is_hidden_whitespace`'s existing CDATA exclusion, not new behavior.
 
 **Acceptance:** `cargo test -p tagy-core` green; `cargo test -p tagy-core -- --ignored` (corpus
@@ -103,12 +103,12 @@ still pass unchanged.
 **Files:** `CHANGELOG.md`, `docs/plan/BACKLOG.md` (open and close this plan's row),
 `docs/reference/ARCHITECTURE.md`, `docs/plan/README.md`
 
-- [ ] `docs/reference/ARCHITECTURE.md`: note that `view.rs` now hides a hidden-whitespace Node's
+- [x] `docs/reference/ARCHITECTURE.md`: note that `view.rs` now hides a hidden-whitespace Node's
       row (W7), and that the `<pre>`/`xml:space="preserve"` exception and Trailing comment stay
       deferred.
-- [ ] Close this plan's BACKLOG row; move this plan from "In progress" to "Landed" in
+- [x] Close this plan's BACKLOG row; move this plan from "In progress" to "Landed" in
       `docs/plan/README.md`.
-- [ ] CHANGELOG entry.
+- [x] CHANGELOG entry.
 
 **Acceptance:** same doc-closing mechanics as M1-M15's closing tasks.
 

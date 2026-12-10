@@ -27,7 +27,9 @@ a host.
   depth-first in source order, capturing those spans, and returning the next never-yet-used id
   alongside the Nodes so `Session::load` can seed its own id allocator.
   `view.rs` flattens that tree into View rows, applying the default collapse rule (W5, W9) and a
-  session-only collapse-state override.
+  session-only collapse-state override; a hidden-whitespace Node (`edit::is_hidden_whitespace`,
+  W7) produces no row at all (M16) — the `<pre>`/`xml:space="preserve"` exception and Trailing
+  comment stay later work.
 - `src/edit.rs`: the Edit pipeline mechanism (§Edit pipeline). `apply` splices one or more
   byte-range text replacements into the source, reparses the *whole* document, and projects it
   again, returning the new `(text, nodes)` only if parsing succeeds and the caller's shape check
@@ -80,8 +82,9 @@ a host.
   repeated"). `is_hidden_whitespace` (also M7)
   is the "produces no View row" rule
   (W7: a plain Text Node, whitespace-only, containing a line break) that `Move` uses to find a
-  target's "neighbouring sibling", ahead of `view.rs` actually hiding those rows (not wired up
-  yet, M1-M13). `carry_moved_ids` (M11) is not a `splice` shape: `MoveTo` calls it directly,
+  target's "neighbouring sibling"; `view.rs` reuses it to actually hide those rows too (M16; the
+  `<pre>`/`xml:space="preserve"` exception stays later work). `carry_moved_ids` (M11) is not a
+  `splice` shape: `MoveTo` calls it directly,
   after `apply_structural`'s own plain-insert path has already placed the moved content and
   given it fresh ids, to swap those for the moved content's own old ones (recursively, each
   Node's own whole subtree) onto a known sibling range — reusing `carry_ids` rather than
@@ -114,7 +117,9 @@ a host.
   blank lines** and M15 gives it for leading comments too (**Trailing comment** stays later work
   there too). `Wrap`/`Unwrap`/`Move`
   carry the affected Node(s)' ids across the edit; `Remark`/`Unremark` do not — a `Remark`'d Node
-  (or run of adjacent siblings) becomes a Comment with a fresh id, and `Unremark` gives every
+  (or run of adjacent siblings — a hidden-whitespace gap between named targets is tolerated
+  since M16, a real-Node gap still refused) becomes a Comment with a fresh id, and `Unremark`
+  gives every
   restored Node a fresh id too (§Node identity). `Remark` targets `Vec<NodeId>`, the first
   multi-target Intent: refused unless every id exists, shares one parent, and the set's indices
   (sorted) are a contiguous, gap-free, repeat-free run. `Move` takes a `MoveDirection` (`Up`/
@@ -205,7 +210,12 @@ a host.
   target's own leading comment (carrying it along instead); `Down` no longer detaching a
   different Node's own leading comment from its real, forward-attached owner; a standalone
   comment with a blank line on both sides still swapping as an ordinary visible sibling, same as
-  before M15; and a no-comment regression confirming this is byte-for-byte M14's own swap.
+  before M15; and a no-comment regression confirming this is byte-for-byte M14's own swap. M16
+  adds `tests/intents.rs` cases for `view.rs`'s own hidden-whitespace row-hiding (line-break
+  indentation gets no row; a same-line single space and a whitespace-only CDATA both keep their
+  own row) plus a `Remark` regression confirming a hidden-whitespace gap between named targets is
+  now tolerated — rewriting the prior gap-refusal test (which had relied on exactly that gap) to
+  skip a real sibling Node instead, still refused.
 - `tests/no_fs_gate.rs`: fails if `tagy-core`'s runtime code uses `std::fs`, `std::process`, or
   `std::env`.
 - Unit tests under `src/syntax/xml.rs`, `src/tree/project.rs`, and `src/tree/view.rs` cover parser

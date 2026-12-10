@@ -58,7 +58,8 @@ pub(crate) fn default_collapsed(node: &Node) -> bool {
 }
 
 /// Flattens the Document tree's top-level Nodes into View rows, honoring
-/// `collapse`.
+/// `collapse`. A hidden-whitespace Node (`edit::is_hidden_whitespace`, W7)
+/// produces no row (M16).
 pub fn rows(nodes: &[Node], collapse: &CollapseState) -> Vec<ViewRow> {
     let mut out = Vec::new();
     for node in nodes {
@@ -68,6 +69,9 @@ pub fn rows(nodes: &[Node], collapse: &CollapseState) -> Vec<ViewRow> {
 }
 
 fn push(node: &Node, depth: u32, collapse: &CollapseState, out: &mut Vec<ViewRow>) {
+    if crate::edit::is_hidden_whitespace(node) {
+        return; // W7: no row; always a Leaf, so nothing to recurse into either (M16)
+    }
     let is_element = matches!(node.kind, NodeKind::Element { .. });
     out.push(view_row(node, depth));
     if is_element && !collapse.is_collapsed(node.id, default_collapsed(node)) {

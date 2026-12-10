@@ -650,9 +650,11 @@ impl Session {
     /// source text + `-->`. Runs through the structural-replace mechanism:
     /// the new Comment gets a fresh id; the replaced Node(s)' own ids are
     /// not reused (§Node identity, M6). Refused when `targets` is empty,
-    /// any id does not exist, the targets do not all share one parent,
-    /// their indices (sorted) are not a contiguous, gap-free, repeat-free
-    /// run, or the range is a top-level document's only root Element.
+    /// any id does not exist, the targets do not all share one parent, or
+    /// their indices (sorted) are not a contiguous run once any unnamed
+    /// hidden-whitespace sibling (W7) between them is tolerated — a host
+    /// can never name one, since it has no View row (M16) — or the range
+    /// is a top-level document's only root Element.
     fn remark(&mut self, targets: Vec<NodeId>) -> Result<(), Refusal> {
         if targets.is_empty() {
             return Err(refusal("Remark needs at least one target"));
@@ -678,8 +680,23 @@ impl Session {
         entries.sort_by_key(|(index, _, _)| *index);
         let min_index = entries[0].0;
         let max_index = entries.last().expect("entries is non-empty").0;
-        if max_index - min_index + 1 != entries.len() {
-            return Err(refusal("Remark targets must be adjacent siblings"));
+        // A hidden-whitespace sibling (W7) left unnamed between two named
+        // targets is tolerated, not a gap: View rows cannot show it (M16),
+        // so a host can never name it — it travels along anyway, since
+        // `apply_structural` below is given the whole `min_index..=
+        // max_index` range regardless of which indices in it were named.
+        let siblings = children_at(&self.nodes, &parent_path);
+        let named: std::collections::HashSet<usize> =
+            entries.iter().map(|(index, _, _)| *index).collect();
+        for (index, sibling) in siblings
+            .iter()
+            .enumerate()
+            .take(max_index + 1)
+            .skip(min_index)
+        {
+            if !named.contains(&index) && !edit::is_hidden_whitespace(sibling) {
+                return Err(refusal("Remark targets must be adjacent siblings"));
+            }
         }
 
         if parent_path.is_empty() && entries.iter().any(|(_, _, is_element)| *is_element) {

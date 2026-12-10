@@ -912,9 +912,9 @@ fn remark_adjacent_siblings_into_one_comment() {
     let rows = session.snapshot(0..usize::MAX).rows;
     let title_pos = rows.iter().position(|r| r.id == title_id).unwrap();
     let price_pos = rows.iter().position(|r| r.id == price_id).unwrap();
-    // Includes the whitespace Text Node sitting between "title" and
-    // "price" — a real sibling, so it must be named too (see the "gap"
-    // refusal below for what happens when it is left out).
+    // The hidden-whitespace Text Node sitting between "title" and "price"
+    // (W7) has no row, so it is never in `targets` — tolerated as a gap
+    // since it travels along with the range regardless (M16).
     let targets: Vec<_> = rows[title_pos..=price_pos].iter().map(|r| r.id).collect();
     let before_ids = all_ids(&session);
 
@@ -951,13 +951,15 @@ fn remark_refuses_an_empty_target_list() {
 
 #[test]
 fn remark_refuses_targets_with_a_gap_between_them() {
-    let text = fixture("basic.xml");
-    let mut session = Session::load(&text, "basic.xml").unwrap();
-    let title_id = row_id(&session, "title");
-    let price_id = row_id(&session, "price currency=\"USD\"");
+    // No whitespace anywhere, so the gap between a and c is b itself —
+    // a real sibling, unlike a hidden-whitespace one (M16), still refused.
+    let text = "<root><a/><b/><c/></root>".to_string();
+    let mut session = Session::load(&text, "x.xml").unwrap();
+    let a_id = row_id(&session, "a");
+    let c_id = row_id(&session, "c");
 
     let err = session
-        .dispatch(Intent::Remark(vec![title_id, price_id]))
+        .dispatch(Intent::Remark(vec![a_id, c_id]))
         .unwrap_err();
     assert!(!err.message.is_empty());
     assert_eq!(session.serialize(), text);
@@ -2055,4 +2057,74 @@ fn move_with_no_leading_comments_anywhere_behaves_exactly_as_m14() {
     assert_eq!(row_id(&session, "p"), p_id);
     assert_eq!(row_id(&session, "t"), t_id);
     assert_eq!(row_id(&session, "x"), x_id);
+}
+
+#[test]
+fn remark_tolerates_a_hidden_whitespace_gap_no_host_can_name() {
+    // a and b are not adjacent in `targets` (the hidden-whitespace sibling
+    // between them has no row, M16, so a host naming only what it can see
+    // cannot name it either) — still succeeds, unlike a real-Node gap
+    // (`remark_refuses_targets_with_a_gap_between_them`).
+    let text = "<root><a/>\n<b/></root>".to_string();
+    let mut session = Session::load(&text, "x.xml").unwrap();
+    let a_id = row_id(&session, "a");
+    let b_id = row_id(&session, "b");
+
+    session.dispatch(Intent::Remark(vec![a_id, b_id])).unwrap();
+
+    assert_eq!(session.serialize(), "<root><!--<a/>\n<b/>--></root>");
+}
+
+// --- View rows: hidden whitespace (M16, W7) --------------------------------
+
+#[test]
+fn line_break_whitespace_between_siblings_gets_no_row() {
+    let text = "<root><a/>\n<b/></root>".to_string();
+    let session = Session::load(&text, "x.xml").unwrap();
+    let snapshot = session.snapshot(0..usize::MAX);
+
+    // root, a, b: the "\n" indentation between a and b is hidden (W7),
+    // so total_rows drops to 3 instead of 4 and no row's text is it.
+    assert_eq!(snapshot.total_rows, 3);
+    assert!(
+        !snapshot.rows.iter().any(|r| r.text == "\n"),
+        "line-break whitespace should produce no row"
+    );
+}
+
+#[test]
+fn same_line_whitespace_between_siblings_keeps_its_own_row() {
+    let text = "<root><a/> <b/></root>".to_string();
+    let session = Session::load(&text, "x.xml").unwrap();
+    let snapshot = session.snapshot(0..usize::MAX);
+
+    // A single same-line space has no line break, so W7's hidden-
+    // whitespace rule does not apply: it still shows as content.
+    assert_eq!(snapshot.total_rows, 4);
+    assert!(
+        snapshot
+            .rows
+            .iter()
+            .any(|r| matches!(r.kind, ViewRowKind::Text { cdata: false }) && r.text == " "),
+        "same-line whitespace should keep its own row"
+    );
+}
+
+#[test]
+fn whitespace_only_cdata_keeps_its_own_row() {
+    let text = "<root><![CDATA[   ]]></root>".to_string();
+    let session = Session::load(&text, "x.xml").unwrap();
+    let snapshot = session.snapshot(0..usize::MAX);
+
+    // W7's CDATA exception: whitespace-only CDATA is always shown, a
+    // regression guard on `is_hidden_whitespace`'s existing CDATA
+    // exclusion rather than new M16 behavior.
+    assert_eq!(snapshot.total_rows, 2);
+    assert!(
+        snapshot
+            .rows
+            .iter()
+            .any(|r| matches!(r.kind, ViewRowKind::Text { cdata: true }) && r.text == "   "),
+        "whitespace-only CDATA should keep its own row"
+    );
 }
