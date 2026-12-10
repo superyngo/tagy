@@ -62,15 +62,22 @@ a host.
   `Move` (`old_range` is two or more Nodes — the moved Node, its swap partner, and anything
   skipped between them) whose two endpoints swap content while everything between them stays the
   same — `move_shape` (M7) carries every one of their ids onto its new position instead of
-  reassigning fresh ones. `move_trailing_blank_shape` (M14) handles the one case `move_shape`
+  reassigning fresh ones. `move_trailing_blank_shape` (M14) handles one case `move_shape`
   itself never did: when `mv`'s own swap also widens its larger-index endpoint (`hi`, regardless
   of whether that is the Intent's own `target` or its swap partner — see the M14 plan, "Why only
   one side needs widening") forward for its own Trailing blank lines, via `widen_for_trailing_
   blank` (M9/M12, unchanged) — the captured run merges into the untouched separator between the
   swapped pair when one exists (carrying *that* separator's own old id, the same "surviving
   neighbor" convention `blank_trim_shape` already established), or stands alone with a fresh id
-  when the pair is directly adjacent; `lo`'s own side needs no new shape at all, since it already
-  travels correctly inside `move_shape`'s own preserved middle. `is_hidden_whitespace` (also M7)
+  when the pair is directly adjacent. `move_leading_comments_shape` (M15) handles the other case
+  neither of those does: when `mv`'s own swap widens `lo`'s own start backward and `hi`'s own
+  matching ahead, each past its own leading-comment chain (`edit::widen_for_leading_comments`,
+  M10/M13, unchanged) — both endpoints' own chains (independently re-derived from `old_middle`'s
+  content, the same discipline every shape here follows, by `leading_group_len`/
+  `trailing_group_len`) travel with their own core as one relocated block each, reusing
+  `move_trailing_blank_shape`'s own merge-or-stand-alone rule for `hi`'s own trailing run when
+  both Extent pieces are present at once (see the M15 plan, "Why this isn't M14's finding
+  repeated"). `is_hidden_whitespace` (also M7)
   is the "produces no View row" rule
   (W7: a plain Text Node, whitespace-only, containing a line break) that `Move` uses to find a
   target's "neighbouring sibling", ahead of `view.rs` actually hiding those rows (not wired up
@@ -104,8 +111,8 @@ a host.
   the Intents that change Node count or order, Node-only except `DeleteNode`, which M9/M10 gave
   Extent-awareness for **Trailing blank lines** and leading comments (**Trailing comment** stays
   later work), and `Move`'s own `mv` (Up/Down), which M14 gives Extent-awareness for **Trailing
-  blank lines** only (leading comments for `mv` stay later work too — see the M14 plan, "Not in
-  M14"). `Wrap`/`Unwrap`/`Move`
+  blank lines** and M15 gives it for leading comments too (**Trailing comment** stays later work
+  there too). `Wrap`/`Unwrap`/`Move`
   carry the affected Node(s)' ids across the edit; `Remark`/`Unremark` do not — a `Remark`'d Node
   (or run of adjacent siblings) becomes a Comment with a fresh id, and `Unremark` gives every
   restored Node a fresh id too (§Node identity). `Remark` targets `Vec<NodeId>`, the first
@@ -115,11 +122,15 @@ a host.
   `is_hidden_whitespace` — same parent only. M14 widens `mv`'s own swap forward from whichever
   swap endpoint has the larger original sibling index (`hi`, regardless of whether that is the
   Intent's own target or its swap partner), via `edit::widen_for_trailing_blank` (M9/M12,
-  unchanged) — `hi`'s own Trailing blank lines travel with it, through the new
+  unchanged) — `hi`'s own Trailing blank lines travel with it, through
   `move_trailing_blank_shape`; the other endpoint's own side needs no change, since the gap
   strictly between the two swapped Nodes already travels correctly as part of `move_shape`'s own
   preserved middle, unaffected by its content (see the M14 plan, "Why only one side needs
-  widening").
+  widening"). M15 widens both endpoints again, this time backward, each past its own
+  leading-comment chain (`edit::widen_for_leading_comments`, M10/M13, unchanged on `Up`;
+  `edit::widen_for_following_comments` resolving a found comment to its real owner on `Down`) —
+  both chains travel through the new `move_leading_comments_shape` (see the M15 plan, "Why this
+  isn't M14's finding repeated").
   `MoveTo` (M11; M12 grows its own best-effort
   Trailing-blank-lines carry; M13 grows its own always-carried leading-comments carry)
   repositions a Node before, after, or inside any target Node, anywhere in the tree: two
@@ -190,6 +201,11 @@ a host.
   Down move confirming it is always `hi`, not the Intent's own `target`, that carries its own
   run; a blank run sitting strictly *between* the swapped pair staying put, deliberately not
   redistributed; and a no-run regression confirming this is byte-for-byte M7's own plain swap.
+  M15 adds `mv` tests for its own leading-comments carry: `Up` no longer swapping with the
+  target's own leading comment (carrying it along instead); `Down` no longer detaching a
+  different Node's own leading comment from its real, forward-attached owner; a standalone
+  comment with a blank line on both sides still swapping as an ordinary visible sibling, same as
+  before M15; and a no-comment regression confirming this is byte-for-byte M14's own swap.
 - `tests/no_fs_gate.rs`: fails if `tagy-core`'s runtime code uses `std::fs`, `std::process`, or
   `std::env`.
 - Unit tests under `src/syntax/xml.rs`, `src/tree/project.rs`, and `src/tree/view.rs` cover parser

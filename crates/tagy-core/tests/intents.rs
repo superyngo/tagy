@@ -1964,3 +1964,95 @@ fn move_with_no_blank_run_anywhere_behaves_exactly_as_m7() {
     assert_eq!(row_id(&session, "t"), t_id);
     assert_eq!(row_id(&session, "x"), x_id);
 }
+
+// --- Move Extent: leading comments (M15) ------------------------------------
+
+#[test]
+fn move_up_carries_the_targets_own_leading_comment_instead_of_swapping_with_it() {
+    let text = "<root><p/>\n<!--c-->\n<t/></root>".to_string();
+    let mut session = Session::load(&text, "x.xml").unwrap();
+    let p_id = row_id(&session, "p");
+    let c_id = row_id(&session, "c");
+    let t_id = row_id(&session, "t");
+
+    session
+        .dispatch(Intent::Move(t_id, MoveDirection::Up))
+        .unwrap();
+
+    // Before M15, the partner search landed directly on t's own leading
+    // comment (c is "visible" by the search's own rule) and swapped t
+    // with it, stranding c behind t. Widening the search past t's own
+    // leading-comment chain first finds p instead, the Node t actually
+    // belongs ahead of; c travels with t to the front, and the old
+    // p-to-c separator becomes the new t-to-p one.
+    assert_eq!(session.serialize(), "<root><!--c-->\n<t/>\n<p/></root>");
+    assert_eq!(row_id(&session, "p"), p_id);
+    assert_eq!(row_id(&session, "c"), c_id);
+    assert_eq!(row_id(&session, "t"), t_id);
+}
+
+#[test]
+fn move_down_carries_the_partners_leading_comment_instead_of_detaching_it() {
+    let text = "<root><t/>\n<!--c-->\n<e/></root>".to_string();
+    let mut session = Session::load(&text, "x.xml").unwrap();
+    let t_id = row_id(&session, "t");
+    let c_id = row_id(&session, "c");
+    let e_id = row_id(&session, "e");
+
+    session
+        .dispatch(Intent::Move(t_id, MoveDirection::Down))
+        .unwrap();
+
+    // Before M15, the forward search stopped at c itself (the first
+    // non-hidden-whitespace sibling after t) and swapped t with the
+    // comment, detaching c from e, the Node it actually documents.
+    // Resolving the found comment forward to its real, terminal owner
+    // (e) makes e the partner instead; c stays directly above e, and t
+    // ends up last.
+    assert_eq!(session.serialize(), "<root><!--c-->\n<e/>\n<t/></root>");
+    assert_eq!(row_id(&session, "t"), t_id);
+    assert_eq!(row_id(&session, "c"), c_id);
+    assert_eq!(row_id(&session, "e"), e_id);
+}
+
+#[test]
+fn move_swaps_with_an_orphaned_comment_as_its_own_visible_sibling() {
+    let text = "<root><!--c-->\n\n<t/></root>".to_string();
+    let mut session = Session::load(&text, "x.xml").unwrap();
+    let c_id = row_id(&session, "c");
+    let t_id = row_id(&session, "t");
+
+    session
+        .dispatch(Intent::Move(t_id, MoveDirection::Up))
+        .unwrap();
+
+    // A blank line sits between c and t on both sides (c has nothing
+    // attached ahead of it either) — c is not t's own leading comment,
+    // an ordinary standalone comment the search already treated as a
+    // plain visible sibling before M15; it swaps with t directly, same
+    // as M7.
+    assert_eq!(session.serialize(), "<root><t/>\n\n<!--c--></root>");
+    assert_eq!(row_id(&session, "c"), c_id);
+    assert_eq!(row_id(&session, "t"), t_id);
+}
+
+#[test]
+fn move_with_no_leading_comments_anywhere_behaves_exactly_as_m14() {
+    let text = "<root><p/>\n<t/>\n<x/></root>".to_string();
+    let mut session = Session::load(&text, "x.xml").unwrap();
+    let p_id = row_id(&session, "p");
+    let t_id = row_id(&session, "t");
+    let x_id = row_id(&session, "x");
+
+    session
+        .dispatch(Intent::Move(t_id, MoveDirection::Up))
+        .unwrap();
+
+    // No Comment anywhere here — `widen_for_leading_comments` and
+    // `widen_for_following_comments` both return their own input index
+    // unchanged, so this is byte-for-byte M14's own plain swap.
+    assert_eq!(session.serialize(), "<root><t/>\n<p/>\n<x/></root>");
+    assert_eq!(row_id(&session, "p"), p_id);
+    assert_eq!(row_id(&session, "t"), t_id);
+    assert_eq!(row_id(&session, "x"), x_id);
+}

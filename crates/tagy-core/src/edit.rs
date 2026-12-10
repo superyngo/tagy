@@ -261,7 +261,12 @@ fn structural_replace(
 ///   (the swap's larger-index endpoint's) own trailing hidden-whitespace
 ///   sibling too, carrying its own blank-line run along with it instead of
 ///   stranding it with `lo` — [`move_trailing_blank_shape`] detects and
-///   carries it (§Extent's **Trailing blank lines**, M14).
+///   carries it (§Extent's **Trailing blank lines**, M14). `mv`'s own M15
+///   extension further widens `old_range`'s start backward past `lo`'s own
+///   leading-comment chain, and its matching ahead past `hi`'s own, so both
+///   endpoints bring their own chain along too —
+///   [`move_leading_comments_shape`] detects and carries it (§Extent's
+///   **leading comments**, M15).
 fn splice(
     old: &[Node],
     new: &[Node],
@@ -275,6 +280,15 @@ fn splice(
         return Ok(result);
     }
     if let Some(result) = wrap_unwrap_boundary(old, new, &old_range, next_id)? {
+        return Ok(result);
+    }
+    if let Some(result) = move_leading_comments_shape(
+        &old[..old_range.start],
+        &old[old_range.clone()],
+        &old[old_range.end..],
+        new,
+        next_id,
+    )? {
         return Ok(result);
     }
     if let Some(result) = move_trailing_blank_shape(
@@ -505,6 +519,244 @@ fn move_trailing_blank_shape(
     result.push(captured_node);
     result.push(lo_carried);
     result.push(remainder_node);
+    for (o, n) in old_after.iter().zip(new_after.iter()) {
+        result.push(carry_ids(o, n)?);
+    }
+    Ok(Some(result))
+}
+
+/// Length of a leading-comment chain stacked at the very front of
+/// `nodes` — forward mirror of [`widen_for_leading_comments`]'s own
+/// attachment rule, reading each Node's own content directly (no `text`
+/// parameter needed, unlike the splice-time check `mv` runs before
+/// building its replacement) — used by [`move_leading_comments_shape`]'s
+/// own independent re-derivation of `old_middle`'s shape (§Extent's
+/// **leading comments**, M10/M15). Returns 0 when `nodes` doesn't start
+/// with one.
+fn leading_group_len(nodes: &[Node]) -> usize {
+    let mut i = 0;
+    while i + 1 < nodes.len() && is_comment(&nodes[i]) {
+        let separator = &nodes[i + 1];
+        let attached = is_hidden_whitespace(separator)
+            && plain_text_content(&separator.kind).is_some_and(|c| trailing_blank_run_len(c) == 0);
+        if !attached {
+            break;
+        }
+        i += 2;
+    }
+    i
+}
+
+/// Backward mirror of [`leading_group_len`]: how far a leading-comment
+/// chain stacked directly before `nodes[core_index]` extends — `0` when
+/// there is nothing to sweep.
+fn trailing_group_len(nodes: &[Node], core_index: usize) -> usize {
+    let mut start = core_index;
+    while start >= 2 {
+        let separator = &nodes[start - 1];
+        let comment = &nodes[start - 2];
+        let attached = is_comment(comment)
+            && is_hidden_whitespace(separator)
+            && plain_text_content(&separator.kind).is_some_and(|c| trailing_blank_run_len(c) == 0);
+        if !attached {
+            break;
+        }
+        start -= 2;
+    }
+    core_index - start
+}
+
+/// Move-with-leading-comments shape (M15): like [`move_shape`]/
+/// [`move_trailing_blank_shape`], but `old_middle` carries `lo`'s own
+/// leading-comment chain at its very front and/or `hi`'s own
+/// leading-comment chain stacked directly against `hi`'s own core (with
+/// `hi`'s own trailing blank-line run, M14, still immediately after `hi`'s
+/// core when present) — `mv`'s own M15 extension widens `old_range`'s
+/// start backward past `lo`'s own chain, and its matching ahead past
+/// `hi`'s own chain too (§Extent's **leading comments**, M10). Detects
+/// both groups structurally (independently of whatever `mv` itself
+/// computed, the same "re-derive from content" discipline every other
+/// shape here follows), then carries each group's own ids onto `new`'s
+/// reordered front (`hi`'s group first) and back (`lo`'s group last)
+/// position-for-position — every comment (and its own separator) keeps
+/// its own old id, never a fresh one (§Node identity) — reusing
+/// `move_trailing_blank_shape`'s own "merge into the surviving separator,
+/// or stand alone" rule for `hi`'s own trailing-blank run when present.
+/// Returns `Ok(None)` when neither endpoint actually has its own chain
+/// (deferring to `move_trailing_blank_shape`'s/`move_shape`'s own
+/// plain-swap path), `old_middle` is too short, or the content doesn't
+/// line up this way — including the one combination this plan leaves a
+/// Refusal rather than a handled case: `hi`'s own trailing-blank run with
+/// nothing left between the two groups once widened, merging directly
+/// into `lo`'s own core content instead of a dedicated separator Node (see
+/// the M15 plan's "Interaction with M14").
+fn move_leading_comments_shape(
+    old_before: &[Node],
+    old_middle: &[Node],
+    old_after: &[Node],
+    new: &[Node],
+    next_id: &mut u32,
+) -> Result<Option<Vec<Node>>, String> {
+    if old_middle.len() < 2 {
+        return Ok(None);
+    }
+    let lo_chain_len = leading_group_len(old_middle);
+    if lo_chain_len >= old_middle.len() {
+        return Ok(None);
+    }
+    let lo_core_index = lo_chain_len;
+
+    let last = old_middle.last().expect("len >= 2 checked above");
+    let tail_present = old_middle.len() > lo_core_index + 1
+        && is_hidden_whitespace(last)
+        && plain_text_content(&last.kind).is_some_and(|c| trailing_blank_run_len(c) > 0);
+    let hi_core_index = old_middle.len() - 1 - usize::from(tail_present);
+    if hi_core_index <= lo_core_index {
+        return Ok(None);
+    }
+    let hi_chain_start = hi_core_index - trailing_group_len(old_middle, hi_core_index);
+    if hi_chain_start <= lo_core_index {
+        return Ok(None);
+    }
+    if lo_chain_len == 0 && hi_chain_start == hi_core_index {
+        return Ok(None); // neither side has its own chain: defer to the plain shapes
+    }
+
+    let lo_group = &old_middle[..=lo_core_index];
+    let true_middle = &old_middle[lo_core_index + 1..hi_chain_start];
+    let hi_group = &old_middle[hi_chain_start..=hi_core_index];
+    if true_middle.len() > 1
+        || true_middle
+            .first()
+            .is_some_and(|s| !is_hidden_whitespace(s))
+    {
+        return Ok(None); // never happens: adjacent plain Text already merges at parse time
+    }
+
+    let after_len = old_after.len();
+
+    if !tail_present {
+        let new_middle_len = hi_group.len() + true_middle.len() + lo_group.len();
+        if new.len() != old_before.len() + new_middle_len + after_len {
+            return Ok(None);
+        }
+        let new_before = &new[..old_before.len()];
+        let new_middle = &new[old_before.len()..old_before.len() + new_middle_len];
+        let new_after = &new[new.len() - after_len..];
+
+        let mut middle = Vec::with_capacity(new_middle_len);
+        for (o, n) in hi_group
+            .iter()
+            .chain(true_middle.iter())
+            .chain(lo_group.iter())
+            .zip(new_middle.iter())
+        {
+            let Ok(carried) = carry_ids(o, n) else {
+                return Ok(None);
+            };
+            middle.push(carried);
+        }
+
+        let mut result = Vec::with_capacity(new.len());
+        for (o, n) in old_before.iter().zip(new_before.iter()) {
+            result.push(carry_ids(o, n)?);
+        }
+        result.extend(middle);
+        for (o, n) in old_after.iter().zip(new_after.iter()) {
+            result.push(carry_ids(o, n)?);
+        }
+        return Ok(Some(result));
+    }
+
+    // `hi`'s own trailing blank-line run (M14) travels with it too.
+    let hi_ws = last;
+    let hi_ws_content = plain_text_content(&hi_ws.kind).expect("checked by tail_present");
+    let run_len = trailing_blank_run_len(hi_ws_content);
+    let captured = &hi_ws_content[..run_len];
+    let remainder = &hi_ws_content[run_len..];
+
+    let new_middle_len = hi_group.len() + 1 + lo_group.len() + 1;
+    if new.len() != old_before.len() + new_middle_len + after_len {
+        return Ok(None);
+    }
+    let new_before = &new[..old_before.len()];
+    let new_middle = &new[old_before.len()..old_before.len() + new_middle_len];
+    let new_after = &new[new.len() - after_len..];
+
+    let mut middle = Vec::with_capacity(new_middle_len);
+    for (o, n) in hi_group.iter().zip(new_middle[..hi_group.len()].iter()) {
+        let Ok(carried) = carry_ids(o, n) else {
+            return Ok(None);
+        };
+        middle.push(carried);
+    }
+
+    let (captured_node, next_index) = match true_middle.first() {
+        Some(sep) => {
+            let sep_content =
+                plain_text_content(&sep.kind).expect("checked is_hidden_whitespace above");
+            let expected = format!("{captured}{sep_content}");
+            let Some(merged_content) = plain_text_content(&new_middle[hi_group.len()].kind) else {
+                return Ok(None);
+            };
+            if merged_content != expected {
+                return Ok(None);
+            }
+            (
+                Node {
+                    id: sep.id,
+                    kind: new_middle[hi_group.len()].kind.clone(),
+                    children: Vec::new(),
+                    span: new_middle[hi_group.len()].span.clone(),
+                },
+                hi_group.len() + 1,
+            )
+        }
+        None => {
+            let Some(standalone_content) = plain_text_content(&new_middle[hi_group.len()].kind)
+            else {
+                return Ok(None);
+            };
+            if standalone_content != captured {
+                return Ok(None);
+            }
+            (
+                assign_fresh_ids(&new_middle[hi_group.len()], next_id),
+                hi_group.len() + 1,
+            )
+        }
+    };
+    middle.push(captured_node);
+
+    for (o, n) in lo_group
+        .iter()
+        .zip(new_middle[next_index..next_index + lo_group.len()].iter())
+    {
+        let Ok(carried) = carry_ids(o, n) else {
+            return Ok(None);
+        };
+        middle.push(carried);
+    }
+
+    let remainder_index = next_index + lo_group.len();
+    let Some(remainder_content) = plain_text_content(&new_middle[remainder_index].kind) else {
+        return Ok(None);
+    };
+    if remainder_content != remainder {
+        return Ok(None);
+    }
+    middle.push(Node {
+        id: hi_ws.id,
+        kind: new_middle[remainder_index].kind.clone(),
+        children: Vec::new(),
+        span: new_middle[remainder_index].span.clone(),
+    });
+
+    let mut result = Vec::with_capacity(new.len());
+    for (o, n) in old_before.iter().zip(new_before.iter()) {
+        result.push(carry_ids(o, n)?);
+    }
+    result.extend(middle);
     for (o, n) in old_after.iter().zip(new_after.iter()) {
         result.push(carry_ids(o, n)?);
     }
@@ -883,6 +1135,34 @@ pub(crate) fn widen_for_leading_comments(siblings: &[Node], text: &str, index: u
         }
     }
     leading_start
+}
+
+/// Forward mirror of [`widen_for_leading_comments`]: given the index of a
+/// Node a search already picked as "nearest visible sibling", resolves it
+/// to its real, terminal owner when it is itself a leading comment
+/// attached forward to whatever follows it — walking forward through any
+/// stack of comments each attached to the next by an ordinary one-line
+/// separator, the same attachment rule `widen_for_leading_comments` reads
+/// backward (§Extent's **leading comments**, M10). Returns `index` itself
+/// when `siblings[index]` isn't a Comment, or is an orphaned one with
+/// nothing attached forward — used by `mv`'s own M15 `Down`-direction
+/// partner search, so it never lands on a different Node's own leading
+/// comment instead of that Node itself.
+pub(crate) fn widen_for_following_comments(siblings: &[Node], text: &str, index: usize) -> usize {
+    let mut owner = index;
+    while is_comment(&siblings[owner]) {
+        let (Some(separator), Some(_next)) = (siblings.get(owner + 1), siblings.get(owner + 2))
+        else {
+            break;
+        };
+        let attached = is_hidden_whitespace(separator)
+            && trailing_blank_run_len(&text[separator.span.clone()]) == 0;
+        if !attached {
+            break;
+        }
+        owner += 2;
+    }
+    owner
 }
 
 /// A plain (non-CDATA) Text Node's content — CDATA keeps its own

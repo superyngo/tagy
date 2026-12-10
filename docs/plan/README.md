@@ -9,7 +9,6 @@ The living backlog is [BACKLOG.md](BACKLOG.md) — undated, never frozen while w
 
 | Date | Document | Status |
 |---|---|---|
-| 2026-12-09 | [tagy-core M15: Extent — leading comments for Move (Up/Down)](2026-12-09-tagy-core-m15-plan.md) | Draft |
 
 ## Landed
 
@@ -30,3 +29,4 @@ The living backlog is [BACKLOG.md](BACKLOG.md) — undated, never frozen while w
 | 2026-12-09 | [tagy-core M12: Extent — Trailing blank lines for MoveTo](2026-12-09-tagy-core-m12-plan.md) | Done |
 | 2026-12-09 | [tagy-core M13: Extent — leading comments for MoveTo](2026-12-09-tagy-core-m13-plan.md) | Done |
 | 2026-12-09 | [tagy-core M14: Extent — Trailing blank lines for Move (Up/Down)](2026-12-09-tagy-core-m14-plan.md) | Done |
+| 2026-12-09 | [tagy-core M15: Extent — leading comments for Move (Up/Down)](2026-12-09-tagy-core-m15-plan.md) | Done |
