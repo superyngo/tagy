@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+### 2026-12-11
+
+- docs: re-pin to repo-guides 5.0.0 (instructions v7; 5.0.0 changes only the work profile): CONTEXT gains `VCS: git`. Skipped instructions v7 hunks: H1 (work MUST rules in the precedence line), H2/H3 (`VCS: none` readings)
+
 ### 2026-12-10
 - feat: tagy-core M20 — `Move`'s own `mv` (Up/Down) grows **Extent**-awareness for a target's own **Trailing comment** too, the last of the three Extent pieces for `mv`: found two separate bugs, the trailing-side mirror of M15's own leading-comment bugs — `Down`'s own forward search could land directly on `target`'s own Trailing comment, fixed by widening the search's start past it first (reusing M18's `edit::widen_for_trailing_comment`); `Up`'s own backward search could land on, then detach, a different Node's own Trailing comment from its real owner, fixed by a new `edit::widen_for_preceding_comment` (backward mirror of M15's `widen_for_following_comments`); both swap endpoints then bring their own Trailing comment along — `hi`'s own reuses the same outer widening chain M18/M19 already use, `lo`'s own is reordered within the replacement text, both carried by a new `edit.rs` shape, `move_trailing_comments_shape` (forward mirror of M15's `move_leading_comments_shape`); a swap endpoint having both its own leading chain and its own Trailing comment at once stays a Refusal, not a handled case; close O25
 - feat: tagy-core M19 — `MoveTo` grows **Extent**-awareness for a target's own **Trailing comment** too: `move_to`'s own removal step reuses M18's `edit::widen_for_trailing_comment` unchanged, chained ahead of the existing `widen_for_trailing_blank` widen the same way `delete_node` already chains them; the comment, like M13's leading comments, is always carried (a Comment's own markup delimiter can't merge with adjacent Text), keeping its own id via `edit::carry_moved_ids`'s own M13 range generalization, unchanged, just a one-slot-wider captured range; a Trailing blank-line run right after the comment stays M12's own best-effort carry, now chained from the comment's own end instead of the moved Node's; close O24
