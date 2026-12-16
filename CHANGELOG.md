@@ -5,6 +5,7 @@
 ### 2026-12-16
 
 - docs: re-pin to repo-guides 5.1.1 (5.1.0 new SHOULDs docs.backlog-archive/docs.changelog-window/docs.summary-line; 5.1.1 a procedure wording fix): no new MUST, instructions stays v7; BACKLOG Done has ~26 rows (>10, due, not split); changelog oldest day 2026-11-27 within 90 days
+- docs: `docs.backlog-archive` applied — BACKLOG Done kept its 10 most recent rows (O16–O25, by each milestone's closing commit date, which match the table's own chronological order); O1–O15 and W11 moved verbatim, order kept, to [docs/plan/BACKLOG-done.md](docs/plan/BACKLOG-done.md); `docs/plan/README.md` now names it
 
 ### 2026-12-11
 
