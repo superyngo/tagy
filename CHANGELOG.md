@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+### 2026-12-17
+
+- docs: AGENTS.md §This repo points host-crate work at the `rust-crossplatform-app` skill (the core/host split ADR 0001 takes from confy)
+
 ### 2026-12-16
 
 - docs: re-pin to repo-guides 5.1.1 (5.1.0 new SHOULDs docs.backlog-archive/docs.changelog-window/docs.summary-line; 5.1.1 a procedure wording fix): no new MUST, instructions stays v7; BACKLOG Done has ~26 rows (>10, due, not split); changelog oldest day 2026-11-27 within 90 days
