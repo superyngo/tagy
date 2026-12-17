@@ -4,6 +4,7 @@
 
 ### 2026-12-17
 
+- docs: re-pin to repo-guides 5.2.0 (5.1.2 nest-only, 5.1.3 work-only, 5.2.0 new SHOULDs conduct.sync-on-touch/conduct.backup-ledger — none apply here): no new MUST, no template change, instructions stays v7
 - docs: AGENTS.md §This repo points host-crate work at the `rust-crossplatform-app` skill (the core/host split ADR 0001 takes from confy)
 
 ### 2026-12-16
