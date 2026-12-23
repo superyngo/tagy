@@ -465,11 +465,9 @@ the same.
   collapsed into one row; an element-only **Element** is expanded. The user can toggle any
   **Node**; the toggle lasts for the **Session**. Collapse is a view state and never changes the
   document. This rule is provisional (W5) and may be retuned after hands-on use.
-- Collapsing an ancestor of the selected **Node** moves the selection to the collapsed
-  **Element** (2026-12-23).
 - The **Detail panel** for an **Element** lists its **Attributes** as an ordered key-value table;
   for a **Text node** or **Comment**, its full text; for a **Declaration**, its body (raw text in
-  the first wave). The **Trailing comment** of any **Node** kind also shows there (2026-12-23).
+  the first wave). An **Element**'s **Trailing comment** also shows there.
 
 ### Front matter
 
