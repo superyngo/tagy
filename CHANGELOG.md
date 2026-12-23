@@ -4,6 +4,7 @@
 
 ### 2026-12-23
 
+- docs: draft tagy-core M24 plan (fast edits on large files) — an edit parses only the Nodes it touches; a prototype takes 7-9 ms on 10 MB before the Snapshot (O33)
 - feat: finish tagy-tui 2 (edit and save); close O40 — checked in a real terminal; the speed check also times edits (about 0.4 s on 10 MB, O33); a move that would join two texts says so instead of naming an internal check
 - feat: tagy-tui changes the structure — tagy-tui 2, task 3: in the tree, insert (after, inside, before), delete, move, wrap, unwrap, turn into a comment and back, copy (also to the system clipboard) and insert the copy; `?` lists every key
 - feat: tagy-tui edits values and saves — tagy-tui 2, task 2: `enter` edits a tag, text, Comment, Declaration, Attribute or Trailing comment in the Detail panel; Attributes are added, renamed and deleted; `z` and `y` undo and redo; `w` saves without risking the old file; unsaved changes and changes by another program are asked about
