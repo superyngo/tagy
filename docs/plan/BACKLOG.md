@@ -9,7 +9,6 @@ last checked against the tree — not when it was opened.
 
 | ID | Opened | Verified | Pri | Finding | Evidence | Effort | Acceptance |
 |---|---|---|---|---|---|---|---|
-| O30 | 2026-12-23 | 2026-12-23 | P2 | UI step 5: **Raw pane** and **Repair** — core, then TUI | `crates/tagy-core/src/session.rs` `Session::load` returns `LoadError` for a file that does not parse | L | [Draft plan](2026-12-23-raw-pane-repair-plan.md); waits for approval |
 | O31 | 2026-12-23 | 2026-12-23 | P2 | UI step 6: `tagy-ffi` and `web/` from the approved design pages; `Intent` and `Snapshot` become serializable | `crates/tagy-core/Cargo.toml`: `serde` is a dev-dependency only | L | Own plan after O30; design page `04` corrected to show a **Declaration**'s body without `<?` and `?>` (M21 decision) |
 | O32 | 2026-12-23 | 2026-12-23 | P3 | UI step 7: `tagy-tauri` over the web UI | no `tagy-tauri` crate | L | Own plan after O31 |
 | O34 | 2026-12-23 | 2026-12-23 | P2 | The second of two **Comments** on one line is invisible: in `<a/><!--1--><!--2-->` it has no **View row**, and `trailing_comment` returns only the first. Saving still keeps it | `crates/tagy-core/src/edit.rs` `is_trailing_comment` treats the hidden first **Comment** as the second one's owner | S | Diagnosis report and owner approval first; then every **Comment** is reachable from a row or the **Detail panel** |
@@ -20,6 +19,7 @@ last checked against the tree — not when it was opened.
 | O39 | 2026-12-23 | 2026-12-23 | P3 | The UI is English only, and so are the core's messages; no language decision exists | `crates/tagy-tui/src/ui.rs`, `crates/tagy-core/src/edit.rs` `Refusal` | M | One decision for the core and every host, before `web/` strings are written (O31) |
 | O44 | 2026-12-23 | 2026-12-23 | P3 | Editing gaps against the spec: insert inside `<a/>` is refused; `MoveTo` does not re-indent (story 54) and leaves a line of spaces where the **Node** was, and a leading comment moved right after a **Node** becomes that **Node**'s **Trailing comment**; cut then paste loses the **Node**'s comments; **Unwrap** of an empty **Element** leaves an empty line; **Wrap** takes one **Node**, not adjacent siblings (story 35); no automatic **Wrap** (stories 36, 38) | `crates/tagy-core/src/session.rs` `insert_position`, `move_to`, `wrap`, `set_attribute` | M | Each works as its story says, or the owner drops it |
 | O50 | 2026-12-23 | 2026-12-23 | P3 | `Move` guesses the IDs by content first and then corrects them, which caused O49. `mv` knows where every **Node** lands and could set all IDs itself; then several of the `move_*_shape` functions may go | `crates/tagy-core/src/edit.rs` `splice`, `move_shape` and its siblings; `session.rs` `mv` | M | `mv` needs no `move_*_shape`; `moving_among_equal_comments_keeps_every_id` and the random sequences pass |
+| O52 | 2026-12-23 | 2026-12-23 | P3 | On one very long line with wide characters, a key in the **Raw pane** gets slower with the distance from the line's start: 0.26 s at the end of 10 MB, against 17 ms when the line is ASCII. Each key counts the columns before the caret again, twice | `crates/tagy-tui/src/raw.rs` `column_of`, `offset_of`; the speed test in `ui.rs` prints it | S | Under 50 ms there too, or the owner accepts it |
 
 ## Pending verification
 
@@ -30,6 +30,7 @@ Landed, but the check needs a platform or pipeline not available locally.
 | `tagy-tui` read-only in the owner's own terminal | O27 | The owner runs the six steps in [the plan](2026-12-23-tagy-tui-1-plan.md), "Owner's check in a real terminal" | Run in `tmux` 2026-12-23 at 80×24, 50×15 and 15×4, with and without color |
 | `tagy-tui` editing and saving in the owner's own terminal | O40 | The owner runs the six steps in [the plan](2026-12-23-tagy-tui-2-plan.md), "Owner's check in a real terminal" | Run in `tmux` 2026-12-23 at 80×24 and 50×15 |
 | `tagy-tui` search, filter and hidden **Comments** in the owner's own terminal | O29 | The owner searches with an input method, steps with `n`, filters with `f`, and the found letters are easy to see in the terminal's colors | Run in `tmux` 2026-12-23 at 100×20 on 10 MB: search, step, filter, edit, undo, save; the file was the same byte for byte |
+| `tagy-tui` **Raw pane** and **Repair** in the owner's own terminal | O30 | The owner types with an input method, selects with `Shift` + arrows, cuts and pastes, applies and saves; then opens a broken file, and accepts once and declines once | Run in `tmux` 2026-12-23 at 80×14, also on 10 MB: edit, apply, undo, save; accept, decline, fix by hand |
 
 ## Awaiting external
 
@@ -95,3 +96,4 @@ that would promote it to Open, and the date it was last re-read.
 | O29 | Search, filter, and hide **Comments**, in the core and `tagy-tui` | [Search and filter plan](2026-12-23-search-filter-plan.md); `crates/tagy-core/src/tree/search.rs`, `tests/search.rs` |
 | O49 | `Move` among equal **Comments** keeps every ID | `crates/tagy-core/src/session.rs` `mv`; `tests/editing.rs` `moving_among_equal_comments_keeps_every_id` |
 | O51 | Deep nesting crashed `tagy` with a stack overflow | `xml::MAX_DEPTH`: more than 1,000 Elements inside each other is an error with line and column, in files and edits; `crates/tagy-core/tests/nesting.rs`. A wasm stack is smaller: measure it with O31 |
+| O30 | **Raw pane** and **Repair**, in the core and `tagy-tui` | [Raw pane and Repair plan](2026-12-23-raw-pane-repair-plan.md); `crates/tagy-core/src/buffer.rs`, `repair.rs`, `tests/raw.rs`, `tests/repair.rs`; `crates/tagy-tui/src/raw.rs` |

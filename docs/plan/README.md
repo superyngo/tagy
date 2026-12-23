@@ -8,9 +8,7 @@ Older Done rows archive to [BACKLOG-done.md](BACKLOG-done.md).
 
 ## In progress
 
-| Date | Document | Status |
-|---|---|---|
-| 2026-12-23 | [tagy-core M26 and tagy-tui 4: Raw pane and Repair](2026-12-23-raw-pane-repair-plan.md) | In progress |
+None.
 
 ## Landed
 
@@ -44,3 +42,4 @@ Older Done rows archive to [BACKLOG-done.md](BACKLOG-done.md).
 | 2026-12-23 | [tagy-tui 2: edit and save](2026-12-23-tagy-tui-2-plan.md) | Done |
 | 2026-12-23 | [tagy-core M24: fast edits on large files](2026-12-23-tagy-core-m24-plan.md) | Done |
 | 2026-12-23 | [tagy-core M25 and tagy-tui 3: search, filter, hide Comments](2026-12-23-search-filter-plan.md) | Done |
+| 2026-12-23 | [tagy-core M26 and tagy-tui 4: Raw pane and Repair](2026-12-23-raw-pane-repair-plan.md) | Done |

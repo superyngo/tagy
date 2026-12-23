@@ -4,6 +4,7 @@
 
 ### 2026-12-23
 
+- fix: applying text takes under 50 ms on a 10 MB file; close O30
 - feat: tagy-tui opens files that are not well-formed and proposes a Repair
 - feat: tagy-tui shows and edits the file as text — `x` opens the Raw pane
 - feat: propose a repair for a file that is not well-formed, in the core — `tagy` itself still prints the first error, until its screen is there

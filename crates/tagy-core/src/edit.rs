@@ -13,7 +13,7 @@
 //! builds its own replacement(s) and shape check and calls [`apply`] or
 //! [`apply_structural`].
 
-use crate::history::text_change;
+use crate::history::{text_change, Change};
 use crate::syntax::xml;
 use crate::tree::node::{LeafKind, Node, NodeId, NodeKind};
 use crate::tree::project;
@@ -173,7 +173,7 @@ pub(crate) fn apply_text(
     new_text: &str,
     next_id: &mut u32,
 ) -> Result<Option<Edit>, xml::XmlError> {
-    let change = text_change(text, new_text);
+    let change = from_tag(text, text_change(text, new_text));
     if change.old.is_empty() && change.new.is_empty() {
         return Ok(None);
     }
@@ -225,6 +225,28 @@ pub(crate) fn apply_text(
         splices,
         nodes: new,
     }))
+}
+
+/// The same `change` of `text`, starting with a tag if it can. Typing `<a/>`
+/// before `</r>` compares as `a/><` after its `<`, inside the end tag.
+fn from_tag(text: &str, mut change: Change<String>) -> Change<String> {
+    let moved = match (change.old.is_empty(), change.new.is_empty()) {
+        (true, false) => &mut change.new,
+        (false, true) => &mut change.old,
+        _ => return change,
+    };
+    if !moved.starts_with('<') {
+        let same = (text[..change.at].bytes().rev())
+            .zip(moved.bytes().rev())
+            .take_while(|(before, last)| before == last);
+        if let Some(back) = same.map(|(byte, _)| byte).position(|byte| byte == b'<') {
+            let back = back + 1;
+            change.at -= back;
+            let tail = moved.split_off(moved.len() - back);
+            moved.insert_str(0, &tail);
+        }
+    }
+    change
 }
 
 /// The innermost siblings that `changed` touches, as their parent's path and
@@ -1998,6 +2020,27 @@ fn assign_fresh_ids(n: &Node, next_id: &mut u32) -> Node {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Otherwise the whole document is parsed again.
+    #[test]
+    fn a_node_typed_before_an_end_tag_is_a_change_inside_the_parent() {
+        let without = "<r><a>\n</a></r>";
+        for node in ["<n/>", "<n>é</n>", "<!--c-->", "<n/><n/>"] {
+            let with = without.replace("</a>", &format!("{node}</a>"));
+            for (old, new) in [(without, &*with), (&*with, without)] {
+                let nodes = reparse(old).unwrap();
+                let edit = apply_text(old, &nodes, new, &mut 100).ok().unwrap();
+                let edit = edit.expect("a change");
+                assert_eq!(edit.run.parent_path, [0, 0], "{old} to {new}");
+                let [splice] = &edit.splices[..] else {
+                    panic!("one splice");
+                };
+                let mut text = old.to_string();
+                text.replace_range(splice.range.clone(), &splice.text);
+                assert_eq!(text, new);
+            }
+        }
+    }
 
     #[test]
     fn a_wrong_place_or_a_shared_id_does_not_match_the_text() {

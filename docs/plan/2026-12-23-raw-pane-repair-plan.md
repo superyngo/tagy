@@ -1,6 +1,6 @@
 # tagy-core M26 and tagy-tui 4: Raw pane and Repair
 
-Status: In progress. Approved 2026-12-23 with the recommended answer to all three questions
+Status: Done 2026-12-23. Approved with the recommended answer to all three questions
 
 **Goal:** see and edit the file as text, and open a file that is not well-formed: tagy shows each
 error and a proposed change, and nothing is changed before the user accepts. This is step 5 of the
@@ -184,10 +184,30 @@ Each ends in one commit with its docs.
       columns and with `NO_COLOR`.
 - [x] **5. TUI: Repair and broken files.** → verify: accept, decline, fix by hand, save; the file on
       disk does not change before a save; rule 8.
-- [ ] **6. Measure and finish.** The speed test also types, moves and applies in the **Raw pane**,
+- [x] **6. Measure and finish.** The speed test also types, moves and applies in the **Raw pane**,
       and fails at 50 ms. In a terminal on 10 MB: open, edit the text, apply, undo, save, compare
       with the original; the same with a broken file. → `ARCHITECTURE.md`, `README.md`,
       `CHANGELOG.md`; close O30.
+
+## Result
+
+Measured 2026-12-23 on 10 MB (release, macOS arm64):
+
+| What | Time |
+|---|---|
+| typing, moving, undo of typing in the **Raw pane** | under 3 ms |
+| Apply and back to the tree | 29-44 ms |
+| undo of an Apply | 21-36 ms |
+| opening a broken file, up to the **Repair** screen | 0.2-0.3 s, also with 103,092 errors |
+| accepting it | 0.3 s |
+
+- Apply first took 65-84 ms, and 383 ms for a **Node** typed right before an end tag: the comparison
+  put the shared `<` first, so the change seemed to be inside that tag and everything was parsed.
+- A 10 MB file on one line with wide characters needs 0.26 s for a key near its end (BACKLOG O52).
+- In a terminal: edit as text, apply, undo, save gives the original file byte for byte.
+- Different from the plan: moving the caret selects a **Node** but opens the tree around it only when
+  the tree is shown; in text the **Breadcrumb** ends at the text **Node**; an end tag that is nearly
+  the open one's name is corrected instead of taken out.
 
 ## Risks
 

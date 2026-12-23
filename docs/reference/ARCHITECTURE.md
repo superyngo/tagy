@@ -148,7 +148,8 @@ No `tagy-ffi`, `web/`, or `tagy-tauri` yet — each lands with the plan that fir
   `check_applied` refuses edits, `ShowTree` and `Redo` of the document while something is typed.
   `Apply` goes through `edit::apply_text`: the one stretch that differs becomes a `Splice` in the
   smallest run around it, or in the open tag alone, or else the whole document, so it is an ordinary
-  `Part` to undo. `match_ids` keeps the id of a Node with the same text, and of an Element with the
+  `Part` to undo. `from_tag` first moves a typed or deleted Node to where its tag starts; compared as
+  text it can seem to be inside the next end tag. `match_ids` keeps the id of a Node with the same text, and of an Element with the
   same open tag, or tag. `Session::path_at` gives the Node at the caret; its ancestors open only on
   `ShowTree`. The **Snapshot** then has `raw` instead of rows, for the lines in the window.
 - `src/repair.rs`: the **Repair** proposal (M26): every error with its line and column, the text with
@@ -377,4 +378,4 @@ Uses only the public **Session** interface and keeps no copy of document state.
   round-tripping and tree/view-layer behavior below the Session seam.
 - `crates/tagy-tui`: unit tests press keys on an `App` and draw on ratatui's in-memory
   `TestBackend`; `tests/cli.rs` runs the built `tagy` for every message printed before the screen
-  starts. An ignored test times keys on a 10 MB file.
+  starts. Two ignored tests time keys on a 10 MB file, in the tree and in the **Raw pane**.

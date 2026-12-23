@@ -583,15 +583,26 @@ impl Session {
         let path = path.map(|path| self.kept(path));
         let selected = path.map(|path| node_at(&self.nodes, &path).id);
         self.finish(vec![part], true, selected);
-        self.document_changed(caret);
+        self.caret_to(caret);
         Ok(())
     }
 
-    /// Shows the document again in the **Raw pane**, with the caret at
-    /// `caret`, and selects the Node there.
-    fn document_changed(&mut self, caret: usize) {
+    /// Shows the document again in the **Raw pane**.
+    fn reset_raw(&mut self) {
         if let Some(buffer) = &mut self.raw {
             buffer.reset(&self.text);
+        }
+    }
+
+    fn document_changed(&mut self, caret: usize) {
+        self.reset_raw();
+        self.caret_to(caret);
+    }
+
+    /// Puts the caret of the **Raw pane** at `caret` and selects the Node
+    /// there.
+    fn caret_to(&mut self, caret: usize) {
+        if let Some(buffer) = &mut self.raw {
             buffer.move_caret(&self.text, caret);
             self.select_at_caret();
         }
@@ -821,9 +832,7 @@ impl Session {
     /// step, unless neither the text nor any id has `changed`.
     fn finish(&mut self, parts: Vec<Part>, changed: bool, selected: Option<NodeId>) {
         self.check();
-        if let Some(buffer) = &mut self.raw {
-            buffer.reset(&self.text);
-        }
+        self.reset_raw();
         let place = parts[parts.len() - 1].place();
         self.show_selected_comment(place, selected);
         let path = selected.and_then(|id| self.visible(place, id));

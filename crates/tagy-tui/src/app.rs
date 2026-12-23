@@ -344,8 +344,17 @@ impl App {
         } else if self.raw_pane().is_some_and(|pane| pane.changed) {
             self.question = Some(Question::Apply);
         } else {
-            self.edit(Intent::ShowTree);
+            self.show_tree();
         }
+    }
+
+    fn show_tree(&mut self) {
+        match self.session.dispatch(Intent::ShowTree) {
+            // So the next Snapshot is asked for by rows, not lines.
+            Ok(()) => self.snapshot.raw = None,
+            Err(Refusal { message }) => self.notice = Some(message),
+        }
+        self.refresh();
     }
 
     /// Makes the text the document, and goes on.
@@ -408,7 +417,7 @@ impl App {
 
     fn go_on(&mut self, then: Then) {
         match then {
-            Then::ShowTree => self.edit(Intent::ShowTree),
+            Then::ShowTree => self.show_tree(),
             Then::Save { quit } => self.save(false, quit),
         }
     }
@@ -441,7 +450,7 @@ impl App {
             (Some(Question::Apply), KeyCode::Char('a')) => self.apply(Then::ShowTree),
             (Some(Question::Apply), KeyCode::Char('d')) => {
                 self.edit_text(Intent::Cancel);
-                self.edit(Intent::ShowTree);
+                self.show_tree();
             }
             _ => self.question = question,
         }
@@ -936,7 +945,10 @@ impl App {
         };
         if top != self.top {
             self.top = top;
-            self.take_snapshot();
+            let held = self.first..self.first + self.snapshot.rows.len();
+            if top < held.start || held.end < total.min(top + page) {
+                self.take_snapshot();
+            }
         }
 
         let width = self.areas.as_ref().and_then(|areas| areas.detail);

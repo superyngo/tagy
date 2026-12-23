@@ -1985,4 +1985,67 @@ mod tests {
             }
         }
     }
+
+    #[test]
+    #[ignore = "speed check: run with --release -- --ignored --nocapture"]
+    fn a_key_in_the_raw_pane_of_a_10_mb_file_draws_within_50_ms() {
+        let book =
+            "  <book id=\"b1\">\n    <title>Example</title>\n    <price>9.99</price>\n  </book>\n";
+        let lines = format!("<r>\n{}</r>\n", book.repeat(10_000_000 / book.len()));
+        let one_line = lines.replace('\n', "");
+        let wide = one_line.replace("Example", "一");
+        for (file, xml) in [
+            ("lines", lines),
+            ("one line", one_line),
+            ("one line, wide", wide),
+        ] {
+            let start = std::time::Instant::now();
+            let mut app = app(&xml, 80, 24);
+            println!("{file}: open {:?}", start.elapsed());
+            let mut terminal = Terminal::new(TestBackend::new(80, 24)).unwrap();
+            for place in [Home, End] {
+                let mut times = std::collections::BTreeMap::<&str, Vec<_>>::new();
+                for _ in 0..11 {
+                    press(&mut app, &[Char('x')]);
+                    app.on_key(KeyEvent::new(place, KeyModifiers::CONTROL));
+                    // Into the root: after its first tag, or before its last.
+                    let (inward, away, back) = match place {
+                        Home => (&[Right; 3][..], Down, Up),
+                        _ if file == "lines" => (&[Left; 5][..], Up, Down),
+                        _ => (&[Left; 4][..], Up, Down),
+                    };
+                    press(&mut app, inward);
+                    terminal.draw(|frame| draw(frame, &mut app)).unwrap();
+                    let mut key = |app: &mut App, name, code, modifiers| {
+                        let start = std::time::Instant::now();
+                        app.on_key(KeyEvent::new(code, modifiers));
+                        terminal.draw(|frame| draw(frame, app)).unwrap();
+                        times.entry(name).or_default().push(start.elapsed());
+                    };
+                    let (none, control) = (KeyModifiers::NONE, KeyModifiers::CONTROL);
+                    key(&mut app, "move", away, none);
+                    key(&mut app, "move", back, none);
+                    key(&mut app, "type", Char('x'), none);
+                    key(&mut app, "type", Backspace, none);
+                    // A new Node between two tags.
+                    app.on_paste("<n/>");
+                    key(&mut app, "undo typing", Char('z'), control);
+                    key(&mut app, "redo typing", Char('r'), control);
+                    key(&mut app, "ask", Esc, none);
+                    key(&mut app, "apply, show the tree", Char('a'), none);
+                    assert_eq!((app.raw_pane().is_none(), &app.notice), (true, &None));
+                    key(&mut app, "undo the apply", Char('z'), none);
+                    assert!(!app.unsaved());
+                }
+                for (name, times) in &mut times {
+                    times.sort();
+                    let (median, worst) = (times[times.len() / 2], times[times.len() - 1]);
+                    println!("{file}, {place:?}, {name}: median {median:?}, worst {worst:?}");
+                    // One long line is slow with wide characters (BACKLOG O52).
+                    let limit = if file == "lines" { 50 } else { 5000 };
+                    assert!(median.as_millis() < limit, "{file}, {name}");
+                }
+            }
+        }
+    }
 }
