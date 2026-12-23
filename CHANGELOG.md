@@ -4,6 +4,7 @@
 
 ### 2026-12-23
 
+- feat: search and hide Comments in the core — M25, task 1: finds a text in every row and Trailing comment, steps through the Matches, and hides all Comments; an edit searches again only what it changed
 - docs: draft the search and filter plan (tagy-core M25, tagy-tui 3)
 - fix: edit an emptied comment or CDATA text; refuse blank text beside the root — typing into an emptied comment was refused with "expected the root element"; `MoveTo` panicked (O47, O48)
 - perf: remember where the selected Node is; close O33 — an edit, delete or undo on 10 MB shows in 20-39 ms, about 400 ms before; the speed test now fails at 50 ms

@@ -85,6 +85,7 @@ fn element(next_id: &mut u32, node: &SyntaxNode) -> Node {
         }
     }
     Node {
+        found: Default::default(),
         id,
         kind: NodeKind::Element {
             tag,
@@ -103,6 +104,7 @@ fn comment(next_id: &mut u32, node: &SyntaxNode) -> Node {
     let whole = span(node.text_range());
     let (content, content_span) = token_text_and_span(node, COMMENT_TEXT);
     Node {
+        found: Default::default(),
         id,
         kind: NodeKind::Leaf(LeafKind::Comment {
             content,
@@ -137,6 +139,7 @@ fn declaration(next_id: &mut u32, node: &SyntaxNode) -> Node {
         .map(|t| span(t.text_range()).start)
         .unwrap_or(whole.end);
     Node {
+        found: Default::default(),
         id,
         kind: NodeKind::Leaf(LeafKind::Declaration {
             kind: DeclarationKind::Generic,
@@ -153,6 +156,7 @@ fn cdata(next_id: &mut u32, node: &SyntaxNode) -> Node {
     let whole = span(node.text_range());
     let (content, content_span) = token_text_and_span(node, CDATA_TEXT);
     Node {
+        found: Default::default(),
         id,
         kind: NodeKind::Leaf(LeafKind::Text {
             content,
@@ -167,6 +171,7 @@ fn cdata(next_id: &mut u32, node: &SyntaxNode) -> Node {
 fn text(next_id: &mut u32, content: String, content_span: Range<usize>) -> Node {
     let id = next(next_id);
     Node {
+        found: Default::default(),
         id,
         kind: NodeKind::Leaf(LeafKind::Text {
             content,

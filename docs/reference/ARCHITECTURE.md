@@ -33,6 +33,11 @@ No `tagy-ffi`, `web/`, or `tagy-tauri` yet — each lands with the plan that fir
   (`edit::is_trailing_comment`, M17) or the blank before one (M23) — the `<pre>`/`xml:space="preserve"` exception stays later
   work. Its rows borrow their Node and carry a `Fold` (`None` when there is no child row to show);
   `Session::snapshot` builds owned text only for the rows inside the window (M21).
+  `search.rs` finds the **Matches** (M25). Every Node carries whether it is one and how many are
+  inside it (`Found`), so stepping needs no list. `count_all` searches every Node, on a new text;
+  `count_run` only the run an edit replaced, two Nodes on either side, whose row or **Trailing
+  comment** can depend on it, and the sums of the ancestors. `history.rs` calls it for every
+  `Part`, and debug builds compare the result with a new search.
 - `src/edit.rs`: the Edit pipeline mechanism (§Edit pipeline). An edit is worked
   out first and made after (M24). `parse_run` parses only a `Run`: the few siblings the edit touches,
   wrapped in an Element of their own. For a change to an Element's tags that is the tags without the
@@ -220,6 +225,9 @@ No `tagy-ffi`, `web/`, or `tagy-tauri` yet — each lands with the plan that fir
   committed edit. A `Refusal`'s message is shown to the user as it is, so it says what to type
   instead and gives no place in the file: names go through `xml::is_name`, and an insert or
   un-**Remark** through `xml::content_error` on the typed text alone.
+  `Search`, `NextMatch`, `PreviousMatch` and `ToggleComments` (M25) are view state: no undo step.
+  Hidden **Comments** have no row; an edit that ends on one with a row shows them again
+  (`show_selected_comment`).
 - `examples/smoke.rs`: a manual smoke-test binary, not a host — loads a file from argv and prints
   its rows with their fold marks, plus a round-trip check.
 
@@ -250,6 +258,7 @@ Uses only the public **Session** interface and keeps no copy of document state.
 - `tests/roundtrip.rs`: Session-seam integration tests (load, dispatch, snapshot, serialize) —
   the pattern every later test should follow (per the O1 spec's Testing Decisions: "a good test
   drives the Session only").
+- `tests/search.rs`: search, **Filter** and hidden **Comments**, also in a random sequence of edits.
 - `tests/intents.rs`: Session-seam integration tests for M2-M7's fourteen mutating Intents, M8's
   `copy`/`cut` plain methods, and M11's `MoveTo` — one success and one refusal path per
   Intent/method, a hand-rolled "changed only the targeted span" byte-diff check per content-only

@@ -3,6 +3,7 @@
 
 use crate::edit::{self, Edit, Run, Splice};
 use crate::tree::node::{Node, NodeId};
+use crate::tree::search::Search;
 
 /// Where two lists differ: at `at`, `old` was replaced by `new`.
 #[derive(Debug)]
@@ -34,7 +35,7 @@ struct Step {
 
 impl Part {
     /// Makes `edit`.
-    pub fn make(text: &mut String, nodes: &mut Vec<Node>, edit: Edit) -> Self {
+    pub fn make(text: &mut String, nodes: &mut Vec<Node>, search: &Search, edit: Edit) -> Self {
         let Edit {
             run: before,
             splices,
@@ -68,6 +69,7 @@ impl Part {
             ..before.clone()
         };
         edit::put(text, nodes, &before, &redo, new);
+        search.count_run(nodes, text, &after);
         Self {
             undo,
             redo,
@@ -77,21 +79,19 @@ impl Part {
         }
     }
 
-    pub fn undo(&self, text: &mut String, nodes: &mut Vec<Node>) {
+    pub fn undo(&self, text: &mut String, nodes: &mut Vec<Node>, search: &Search) {
         self.replace(
-            text,
-            nodes,
-            &self.after,
+            (text, nodes, search),
+            (&self.after, &self.before),
             &self.undo,
             (&self.ids.new, &self.ids.old),
         );
     }
 
-    pub fn redo(&self, text: &mut String, nodes: &mut Vec<Node>) {
+    pub fn redo(&self, text: &mut String, nodes: &mut Vec<Node>, search: &Search) {
         self.replace(
-            text,
-            nodes,
-            &self.before,
+            (text, nodes, search),
+            (&self.before, &self.after),
             &self.redo,
             (&self.ids.old, &self.ids.new),
         );
@@ -99,9 +99,8 @@ impl Part {
 
     fn replace(
         &self,
-        text: &mut String,
-        nodes: &mut Vec<Node>,
-        run: &Run,
+        (text, nodes, search): (&mut String, &mut Vec<Node>, &Search),
+        (run, after): (&Run, &Run),
         splices: &[Splice],
         (ids_from, ids_to): (&[NodeId], &[NodeId]),
     ) {
@@ -115,6 +114,7 @@ impl Part {
             debug_assert!(assigned, "the same text gives the same number of Nodes");
         }
         edit::put(text, nodes, run, splices, new);
+        search.count_run(nodes, text, after);
     }
 
     /// Whether the text or any id is another one now.
@@ -200,10 +200,11 @@ impl History {
         &mut self,
         text: &mut String,
         nodes: &mut Vec<Node>,
+        search: &Search,
     ) -> Option<(Option<NodeId>, &Run)> {
         let step = &self.steps[self.applied.checked_sub(1)?];
         for part in step.parts.iter().rev() {
-            part.undo(text, nodes);
+            part.undo(text, nodes, search);
         }
         self.applied -= 1;
         Some((step.selected_before, &step.parts[0].before))
@@ -215,10 +216,11 @@ impl History {
         &mut self,
         text: &mut String,
         nodes: &mut Vec<Node>,
+        search: &Search,
     ) -> Option<(Option<NodeId>, &Run)> {
         let step = self.steps.get(self.applied)?;
         for part in &step.parts {
-            part.redo(text, nodes);
+            part.redo(text, nodes, search);
         }
         self.applied += 1;
         Some((step.selected_after, &step.parts[step.parts.len() - 1].after))

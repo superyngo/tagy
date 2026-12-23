@@ -178,6 +178,15 @@ A comment on the same line after a **Node**. Not a **Node** and not a **View row
 **Detail panel**; part of its **Node**'s **Extent** (after confy).
 _Avoid_: Inline comment node.
 
+**Match**:
+A **Node** whose text contains the searched text: its **View row**'s text as shown, or its
+**Trailing comment**. Upper and lower case are the same.
+_Avoid_: Hit, result.
+
+**Filter**:
+A view that shows only **Matches** and their ancestors. Never changes the document.
+_Avoid_: Search (which only finds), hide.
+
 **Remark**:
 The toggle that turns a **Node** (or adjacent siblings) into a **Comment**, and back. Turning
 back succeeds only when the comment text parses as markup in its parent's context; otherwise it

@@ -83,9 +83,40 @@ pub enum DeclarationKind {
     Generic,
 }
 
+/// What the search found (`search.rs`). All zero while there is none.
+///
+/// One number, which fits in the gap beside a [`NodeId`]: every row drawn
+/// walks through the Nodes, and larger ones make that slower.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub(crate) struct Found(u32);
+
+impl Found {
+    const MATCHES: u32 = 1 << 31;
+
+    pub fn new(matches: bool, inside: usize) -> Self {
+        let inside = u32::try_from(inside).expect("no more than there are ids");
+        Self(inside | if matches { Self::MATCHES } else { 0 })
+    }
+
+    /// Whether this Node is a **Match**.
+    pub fn matches(self) -> bool {
+        self.0 & Self::MATCHES != 0
+    }
+
+    /// How many Matches are inside it.
+    pub fn inside(self) -> usize {
+        (self.0 & !Self::MATCHES) as usize
+    }
+
+    pub fn total(self) -> usize {
+        usize::from(self.matches()) + self.inside()
+    }
+}
+
 #[derive(Debug, Clone)]
 pub struct Node {
     pub id: NodeId,
+    pub(crate) found: Found,
     pub kind: NodeKind,
     pub children: Vec<Node>,
     /// The whole Node's own span, delimiters included (an Element's open

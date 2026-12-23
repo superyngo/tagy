@@ -3,4 +3,5 @@
 
 pub mod node;
 pub mod project;
+pub mod search;
 pub mod view;

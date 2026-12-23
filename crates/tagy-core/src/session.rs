@@ -32,11 +32,14 @@
 
 use crate::edit::{self, children_at, node_at, Edit, Refusal, Run, Splice};
 use crate::history::{History, Part};
-use crate::snapshot::{Crumb, Detail, DetailBody, Selection, Snapshot, TrailingComment};
+use crate::snapshot::{
+    Crumb, Detail, DetailBody, SearchState, Selection, Snapshot, TrailingComment, ViewRow,
+};
 use crate::syntax::xml;
 use crate::tree::node::{LeafKind, Node, NodeId, NodeKind};
 use crate::tree::project::{self, AttributeSpans};
-use crate::tree::view::{self, CollapseState};
+use crate::tree::search::{self, Search};
+use crate::tree::view::{self, CollapseState, View};
 use std::ops::Range;
 
 /// Why `Session::load` refused a file.
@@ -133,6 +136,16 @@ pub enum Intent {
     /// Makes the last undone edit again. Refused when there is nothing to
     /// redo.
     Redo,
+    /// Finds this text in every row, open or closed, upper and lower case
+    /// alike. An empty one ends the search. The selection stays.
+    Search(String),
+    /// Selects the next **Match** in document order; after the last comes
+    /// the first. Refused when there is none.
+    NextMatch,
+    PreviousMatch,
+    /// Hides or shows every Comment. A **Trailing comment** stays in the
+    /// Detail panel.
+    ToggleComments,
 }
 
 /// Where `InsertNode` places its new text relative to the target Node.
@@ -164,6 +177,7 @@ pub struct Session {
     text: String,
     nodes: Vec<Node>,
     collapse: CollapseState,
+    search: Search,
     selected: Option<NodeId>,
     /// Where `selected` was last found. Only a first guess: `locate` checks
     /// that it is still there, which saves a walk through a large tree.
@@ -194,6 +208,7 @@ impl Session {
             text: text.to_string(),
             nodes,
             collapse: CollapseState::default(),
+            search: Search::default(),
             selected: None,
             selected_path: Vec::new(),
             next_id,
@@ -244,9 +259,11 @@ impl Session {
             Intent::Undo => {
                 let (selected, place) = self
                     .history
-                    .undo(&mut self.text, &mut self.nodes)
+                    .undo(&mut self.text, &mut self.nodes, &self.search)
                     .ok_or_else(|| refusal("nothing to undo"))?;
-                let path = selected.and_then(|id| edit::locate_near(&self.nodes, place, id));
+                let place = place.clone();
+                self.show_selected_comment(&place, selected);
+                let path = selected.and_then(|id| edit::locate_near(&self.nodes, &place, id));
                 self.check();
                 self.select(selected, path);
                 Ok(())
@@ -254,13 +271,85 @@ impl Session {
             Intent::Redo => {
                 let (selected, place) = self
                     .history
-                    .redo(&mut self.text, &mut self.nodes)
+                    .redo(&mut self.text, &mut self.nodes, &self.search)
                     .ok_or_else(|| refusal("nothing to redo"))?;
-                let path = selected.and_then(|id| edit::locate_near(&self.nodes, place, id));
+                let place = place.clone();
+                self.show_selected_comment(&place, selected);
+                let path = selected.and_then(|id| edit::locate_near(&self.nodes, &place, id));
                 self.check();
                 self.select(selected, path);
                 Ok(())
             }
+            Intent::Search(text) => {
+                self.search.set_text(text);
+                self.search.count_all(&mut self.nodes, &self.text);
+                Ok(())
+            }
+            Intent::NextMatch => self.step(true),
+            Intent::PreviousMatch => self.step(false),
+            Intent::ToggleComments => {
+                self.hide_comments(!self.search.comments_hidden);
+                Ok(())
+            }
+        }
+    }
+
+    /// `NextMatch` and `PreviousMatch`.
+    fn step(&mut self, forward: bool) -> Result<(), Refusal> {
+        let total = search::total(&self.nodes);
+        if total == 0 {
+            return Err(refusal("no match"));
+        }
+        let path = self.selected.and_then(|id| self.locate(id).ok());
+        let number = match (path, forward) {
+            (Some(path), true) => {
+                let on_one = node_at(&self.nodes, &path).found.matches();
+                search::before(&self.nodes, &path) + usize::from(on_one)
+            }
+            (Some(path), false) => search::before(&self.nodes, &path) + total - 1,
+            (None, true) => 0,
+            (None, false) => total - 1,
+        };
+        let path = search::nth(&self.nodes, number % total).expect("one of the total");
+        self.select(Some(node_at(&self.nodes, &path).id), Some(path));
+        Ok(())
+    }
+
+    /// A selected Comment gives the selection to the next sibling with a
+    /// row, else the previous one, else the parent.
+    fn hide_comments(&mut self, hide: bool) {
+        self.search.comments_hidden = hide;
+        if self.search.is_on() {
+            self.search.count_all(&mut self.nodes, &self.text);
+        }
+        let Some(mut path) = self.selected.and_then(|id| self.locate(id).ok()) else {
+            return;
+        };
+        if !hide || !edit::is_comment(node_at(&self.nodes, &path)) {
+            return;
+        }
+        let index = path.pop().expect("path to a Node is never empty");
+        let siblings = children_at(&self.nodes, &path);
+        path.extend(
+            (index..siblings.len())
+                .chain((0..index).rev())
+                .find(|&i| view::has_row(siblings, i, &self.text, true)),
+        );
+        self.select(Some(node_at(&self.nodes, &path).id), Some(path));
+    }
+
+    /// Shows all Comments again when an edit ends on one with a row.
+    fn show_selected_comment(&mut self, place: &Run, selected: Option<NodeId>) {
+        if !self.search.comments_hidden {
+            return;
+        }
+        let path = selected.and_then(|id| edit::locate_near(&self.nodes, place, id));
+        let Some((&index, parent_path)) = path.as_ref().and_then(|path| path.split_last()) else {
+            return;
+        };
+        let siblings = children_at(&self.nodes, parent_path);
+        if edit::is_comment(&siblings[index]) && view::has_row(siblings, index, &self.text, false) {
+            self.hide_comments(false);
         }
     }
 
@@ -274,7 +363,7 @@ impl Session {
     /// Makes `edit` and selects `selected`, or the nearest
     /// Node that has a View row.
     fn commit(&mut self, edit: Edit, selected: Option<NodeId>) {
-        let part = Part::make(&mut self.text, &mut self.nodes, edit);
+        let part = Part::make(&mut self.text, &mut self.nodes, &self.search, edit);
         let changed = part.changes_something();
         self.finish(vec![part], changed, selected);
     }
@@ -284,7 +373,8 @@ impl Session {
     fn finish(&mut self, parts: Vec<Part>, changed: bool, selected: Option<NodeId>) {
         self.check();
         let place = parts[parts.len() - 1].place();
-        let path = selected.and_then(|id| visible(&self.nodes, &self.text, place, id));
+        self.show_selected_comment(place, selected);
+        let path = selected.and_then(|id| self.visible(place, id));
         let selected = path.as_ref().map(|path| node_at(&self.nodes, path).id);
         if changed {
             self.history.record(parts, self.selected, selected);
@@ -292,11 +382,35 @@ impl Session {
         self.select(selected, path);
     }
 
+    /// The path of `id` itself when it gives a View row; for a **Trailing
+    /// comment**, of the Node it belongs to; for hidden whitespace, of the next
+    /// sibling that gives a row, else the previous one, else the parent. `None`
+    /// when there is no such Node. Fastest when `id` is close to `place`.
+    fn visible(&self, place: &Run, id: NodeId) -> Option<Vec<usize>> {
+        let mut path = edit::locate_near(&self.nodes, place, id)?;
+        let index = path.pop()?;
+        let siblings = children_at(&self.nodes, &path);
+        let next = if edit::is_comment(&siblings[index]) {
+            index..index + 1
+        } else {
+            index..siblings.len()
+        };
+        let near = next
+            .chain((0..index).rev())
+            .find(|&i| view::has_row(siblings, i, &self.text, self.search.comments_hidden));
+        path.extend(near);
+        (!path.is_empty()).then_some(path)
+    }
+
     /// After every change, in debug builds only: it takes as long as a load.
     fn check(&self) {
         debug_assert!(
             edit::matches_text(&self.nodes, &self.text),
             "the tree is not what the text parses to"
+        );
+        debug_assert!(
+            self.search.is_counted(&self.nodes, &self.text),
+            "the matches are not those a new search finds"
         );
     }
 
@@ -336,7 +450,7 @@ impl Session {
         }
         (gone.end..siblings.len())
             .chain((0..gone.start).rev())
-            .filter(|&i| view::has_row(siblings, i, &self.text))
+            .filter(|&i| view::has_row(siblings, i, &self.text, self.search.comments_hidden))
             .map(|i| siblings[i].id)
             .find(|&id| stays(id))
             .or_else(|| {
@@ -875,7 +989,7 @@ impl Session {
         )?;
         let children = &children_at(&self.nodes, &parent_path)[index].children;
         let selected = (0..children.len())
-            .filter(|&i| view::has_row(children, i, &self.text))
+            .filter(|&i| view::has_row(children, i, &self.text, self.search.comments_hidden))
             .map(|i| children[i].id)
             .find(|&id| find(&edit.nodes, id).is_some())
             .or_else(|| self.selection_after_removal(&edit, index..index + 1));
@@ -1266,27 +1380,27 @@ impl Session {
             .or_else(|| self.selection_after_removal(&removal, gone));
 
         let text_before = self.text.clone();
-        let removed = Part::make(&mut self.text, &mut self.nodes, removal);
+        let removed = Part::make(&mut self.text, &mut self.nodes, &self.search, removal);
         let placement =
             match self.place_moved(target, position, moved_text, &blank_lines, &carried_old) {
                 Ok(placement) => placement,
                 Err(refusal) => {
-                    removed.undo(&mut self.text, &mut self.nodes);
+                    removed.undo(&mut self.text, &mut self.nodes, &self.search);
                     self.check();
                     return Err(refusal);
                 }
             };
-        let placed = Part::make(&mut self.text, &mut self.nodes, placement);
+        let placed = Part::make(&mut self.text, &mut self.nodes, &self.search, placement);
 
         // Moved to where it was is no step, unless ids changed places.
         let mut changed = true;
         if self.text == text_before {
             let ids = edit::document_order_ids(&self.nodes);
-            placed.undo(&mut self.text, &mut self.nodes);
-            removed.undo(&mut self.text, &mut self.nodes);
+            placed.undo(&mut self.text, &mut self.nodes, &self.search);
+            removed.undo(&mut self.text, &mut self.nodes, &self.search);
             changed = edit::document_order_ids(&self.nodes) != ids;
-            removed.redo(&mut self.text, &mut self.nodes);
-            placed.redo(&mut self.text, &mut self.nodes);
+            removed.redo(&mut self.text, &mut self.nodes, &self.search);
+            placed.redo(&mut self.text, &mut self.nodes, &self.search);
         }
         self.finish(vec![removed, placed], changed, selected);
         Ok(())
@@ -1343,11 +1457,25 @@ impl Session {
     /// Session seam); a strict subset of the spec's full Snapshot, see
     /// `crate::snapshot`.
     pub fn snapshot(&self, range: Range<usize>) -> Snapshot {
-        let all = view::rows(&self.nodes, &self.collapse, &self.text);
+        let view = View {
+            text: &self.text,
+            collapse: &self.collapse,
+            comments_hidden: self.search.comments_hidden,
+        };
+        let all = view::rows(&self.nodes, &view);
         let total_rows = all.len();
         let start = range.start.min(total_rows);
         let end = range.end.min(total_rows).max(start);
-        let rows = all[start..end].iter().map(Into::into).collect();
+        let rows = all[start..end]
+            .iter()
+            .map(|row| {
+                let row = ViewRow::from(row);
+                ViewRow {
+                    matches: self.search.places(&row.text),
+                    ..row
+                }
+            })
+            .collect();
         Snapshot {
             rows,
             total_rows,
@@ -1355,7 +1483,20 @@ impl Session {
             can_undo: self.history.can_undo(),
             can_redo: self.history.can_redo(),
             unsaved: self.history.unsaved(),
+            search: self.search_state(),
+            comments_hidden: self.search.comments_hidden,
         }
+    }
+
+    fn search_state(&self) -> Option<SearchState> {
+        let path = self.selected.and_then(|id| self.locate(id).ok());
+        self.search.is_on().then(|| SearchState {
+            text: self.search.text().to_string(),
+            total: search::total(&self.nodes),
+            current: path
+                .filter(|path| node_at(&self.nodes, path).found.matches())
+                .map(|path| search::before(&self.nodes, &path)),
+        })
     }
 
     /// `None` when nothing is selected, or the selected Node is gone.
@@ -1560,26 +1701,6 @@ fn first_new(edit: &Edit, index: usize, first_new_id: u32) -> Option<NodeId> {
         .iter()
         .find(|n| n.id.is_since(first_new_id) && !edit::is_hidden_whitespace(n))
         .map(|n| n.id)
-}
-
-/// The path of `id` itself when it gives a View row; for a **Trailing
-/// comment**, of the Node it belongs to; for hidden whitespace, of the next
-/// sibling that gives a row, else the previous one, else the parent. `None`
-/// when there is no such Node. Fastest when `id` is close to `place`.
-fn visible(nodes: &[Node], text: &str, place: &Run, id: NodeId) -> Option<Vec<usize>> {
-    let mut path = edit::locate_near(nodes, place, id)?;
-    let index = path.pop()?;
-    let siblings = children_at(nodes, &path);
-    let next = if edit::is_comment(&siblings[index]) {
-        index..index + 1
-    } else {
-        index..siblings.len()
-    };
-    let near = next
-        .chain((0..index).rev())
-        .find(|&i| view::has_row(siblings, i, text));
-    path.extend(near);
-    (!path.is_empty()).then_some(path)
 }
 
 /// The spaces and tabs between the start of `pos`'s line and `pos`, or

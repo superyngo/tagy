@@ -7,8 +7,10 @@
 
 pub use crate::tree::node::{DeclarationKind, NodeId};
 use crate::tree::node::{LeafKind, NodeKind};
+use crate::tree::search;
 use crate::tree::view::Row;
 pub use crate::tree::view::{Fold, ViewRowKind};
+use std::ops::Range;
 
 /// A window of the current View rows, plus how many rows there are in total
 /// (for host-side scrollbar sizing) and what is selected.
@@ -23,6 +25,20 @@ pub struct Snapshot {
     /// The document differs from what was loaded or last saved
     /// (`Session::mark_saved`).
     pub unsaved: bool,
+    /// `None` while nothing is searched for.
+    pub search: Option<SearchState>,
+    pub comments_hidden: bool,
+}
+
+/// The search and what it found.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SearchState {
+    pub text: String,
+    /// How many **Matches** there are.
+    pub total: usize,
+    /// Which of them is selected, from 0; `None` when the selected Node is
+    /// none of them.
+    pub current: Option<usize>,
 }
 
 /// One row of the flattened Document tree. An Element row shows the tag and
@@ -34,6 +50,9 @@ pub struct ViewRow {
     pub depth: u32,
     pub kind: ViewRowKind,
     pub text: String,
+    /// Where in `text` the searched text is. Empty on a **Match** whose
+    /// **Trailing comment** has it.
+    pub matches: Vec<Range<usize>>,
     /// `None` when the row has nothing to open.
     pub fold: Option<Fold>,
 }
@@ -98,38 +117,19 @@ pub enum DetailBody {
 
 impl From<&Row<'_>> for ViewRow {
     fn from(row: &Row<'_>) -> Self {
-        let (kind, text) = match &row.node.kind {
-            NodeKind::Element {
-                tag, attributes, ..
-            } => (ViewRowKind::Element, element_text(tag, attributes)),
-            NodeKind::Leaf(LeafKind::Text { content, cdata, .. }) => {
-                (ViewRowKind::Text { cdata: *cdata }, content.clone())
-            }
-            NodeKind::Leaf(LeafKind::Comment { content, .. }) => {
-                (ViewRowKind::Comment, content.clone())
-            }
-            NodeKind::Leaf(LeafKind::Declaration { kind, content, .. }) => {
-                (ViewRowKind::Declaration(*kind), content.clone())
-            }
+        let kind = match &row.node.kind {
+            NodeKind::Element { .. } => ViewRowKind::Element,
+            NodeKind::Leaf(LeafKind::Text { cdata, .. }) => ViewRowKind::Text { cdata: *cdata },
+            NodeKind::Leaf(LeafKind::Comment { .. }) => ViewRowKind::Comment,
+            NodeKind::Leaf(LeafKind::Declaration { kind, .. }) => ViewRowKind::Declaration(*kind),
         };
         Self {
             id: row.node.id,
             depth: row.depth,
             kind,
-            text,
+            text: search::row_text(row.node),
+            matches: Vec::new(),
             fold: row.fold,
         }
     }
-}
-
-fn element_text(tag: &str, attributes: &[(String, String)]) -> String {
-    let mut text = tag.to_string();
-    for (name, value) in attributes {
-        text.push(' ');
-        text.push_str(name);
-        text.push_str("=\"");
-        text.push_str(value);
-        text.push('"');
-    }
-    text
 }

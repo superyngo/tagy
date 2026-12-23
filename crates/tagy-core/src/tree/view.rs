@@ -64,54 +64,49 @@ pub(crate) fn default_collapsed(node: &Node) -> bool {
     }
 }
 
+/// What decides which Nodes have a row. `text` is the live document text,
+/// needed to tell whether a Comment sits on the same source line as its
+/// preceding sibling.
+pub(crate) struct View<'a> {
+    pub text: &'a str,
+    pub collapse: &'a CollapseState,
+    pub comments_hidden: bool,
+}
+
 /// Flattens the Document tree's top-level Nodes into View rows, honoring
-/// `collapse`. A hidden-whitespace Node (`edit::is_hidden_whitespace`, W7)
+/// `view`. A hidden-whitespace Node (`edit::is_hidden_whitespace`, W7)
 /// produces no row (M16); neither does a **Trailing comment**
-/// (`edit::is_trailing_comment`, §Extent, M17) — `text` is the live
-/// document text, needed to tell whether a Comment sits on the same source
-/// line as its preceding sibling.
-pub(crate) fn rows<'a>(nodes: &'a [Node], collapse: &CollapseState, text: &str) -> Vec<Row<'a>> {
+/// (`edit::is_trailing_comment`, §Extent, M17).
+pub(crate) fn rows<'a>(nodes: &'a [Node], view: &View) -> Vec<Row<'a>> {
     let mut out = Vec::new();
-    push_siblings(nodes, 0, collapse, text, &mut out);
+    push_siblings(nodes, 0, view, &mut out);
     out
 }
 
-fn push_siblings<'a>(
-    siblings: &'a [Node],
-    depth: u32,
-    collapse: &CollapseState,
-    text: &str,
-    out: &mut Vec<Row<'a>>,
-) {
+fn push_siblings<'a>(siblings: &'a [Node], depth: u32, view: &View, out: &mut Vec<Row<'a>>) {
     for index in 0..siblings.len() {
-        push(siblings, index, depth, collapse, text, out);
+        push(siblings, index, depth, view, out);
     }
 }
 
-fn push<'a>(
-    siblings: &'a [Node],
-    index: usize,
-    depth: u32,
-    collapse: &CollapseState,
-    text: &str,
-    out: &mut Vec<Row<'a>>,
-) {
+fn push<'a>(siblings: &'a [Node], index: usize, depth: u32, view: &View, out: &mut Vec<Row<'a>>) {
     let node = &siblings[index];
-    if !has_row(siblings, index, text) {
+    if !has_row(siblings, index, view.text, view.comments_hidden) {
         return; // always a Leaf, so nothing to recurse into either
     }
-    let fold = fold(node, collapse);
+    let fold = fold(node, view);
     out.push(Row { node, depth, fold });
     if fold == Some(Fold::Expanded) {
-        push_siblings(&node.children, depth + 1, collapse, text, out);
+        push_siblings(&node.children, depth + 1, view, out);
     }
 }
 
 /// Whether `siblings[index]` gives a View row, when its parent is open:
 /// hidden whitespace (W7, M16), a **Trailing comment** (M17) and the blank
-/// before one (M23) do not.
-pub(crate) fn has_row(siblings: &[Node], index: usize, text: &str) -> bool {
-    !crate::edit::is_hidden_whitespace(&siblings[index])
+/// before one (M23) do not, nor does any Comment with `comments_hidden`.
+pub(crate) fn has_row(siblings: &[Node], index: usize, text: &str, comments_hidden: bool) -> bool {
+    !(comments_hidden && crate::edit::is_comment(&siblings[index]))
+        && !crate::edit::is_hidden_whitespace(&siblings[index])
         && !crate::edit::is_trailing_comment(siblings, index, text)
         && !(crate::edit::is_blank(&siblings[index])
             && index + 1 < siblings.len()
@@ -119,17 +114,23 @@ pub(crate) fn has_row(siblings: &[Node], index: usize, text: &str) -> bool {
 }
 
 /// `None` when `node` has no child row to show. Checking for hidden
-/// whitespace is enough: the first other child always has a row, since a
-/// **Trailing comment** needs a real sibling before it.
-fn fold(node: &Node, collapse: &CollapseState) -> Option<Fold> {
-    if node.children.iter().all(crate::edit::is_hidden_whitespace) {
+/// whitespace and hidden Comments is enough: the first other child always
+/// has a row, since a **Trailing comment** needs such a sibling before it.
+fn fold(node: &Node, view: &View) -> Option<Fold> {
+    let nothing_to_show = node.children.iter().all(|child| {
+        crate::edit::is_hidden_whitespace(child)
+            || view.comments_hidden && crate::edit::is_comment(child)
+    });
+    if nothing_to_show {
         return None;
     }
-    Some(if collapse.is_collapsed(node.id, default_collapsed(node)) {
-        Fold::Collapsed
-    } else {
-        Fold::Expanded
-    })
+    Some(
+        if view.collapse.is_collapsed(node.id, default_collapsed(node)) {
+            Fold::Collapsed
+        } else {
+            Fold::Expanded
+        },
+    )
 }
 
 #[cfg(test)]
@@ -147,7 +148,12 @@ mod tests {
             result.error.map(|e| e.message)
         );
         let (nodes, _next_id) = project(&xml::syntax_node(result.green));
-        rows(&nodes, &CollapseState::default(), src)
+        let view = View {
+            text: src,
+            collapse: &CollapseState::default(),
+            comments_hidden: false,
+        };
+        rows(&nodes, &view)
             .iter()
             .map(|row| match &row.node.kind {
                 NodeKind::Element { tag, .. } => (tag.clone(), row.depth),

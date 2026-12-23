@@ -1,6 +1,6 @@
 # tagy-core M25 and tagy-tui 3: search, filter, hide Comments
 
-Status: Draft, waiting for the owner
+Status: In progress; approved 2026-12-23, the three questions as recommended
 
 **Goal:** find things in a large file: type a text and step through the **Nodes** that contain it,
 show only those **Nodes** and their ancestors, and hide all **Comments**. This is step 4 of the UI
@@ -109,7 +109,7 @@ No new dependency.
 
 Each ends in one commit with its docs.
 
-- [ ] **1. Core: search and hide Comments.** `Search`, `NextMatch`, `PreviousMatch`,
+- [x] **1. Core: search and hide Comments.** `Search`, `NextMatch`, `PreviousMatch`,
       `ToggleComments`. → verify: tests first, for tag, **Attribute**, text, CDATA, **Comment**,
       **Declaration** and **Trailing comment**; the update after an edit equals a full search in
       the random edit sequence, undo and redo included; nothing changes the text or `unsaved`.

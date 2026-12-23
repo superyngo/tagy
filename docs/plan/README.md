@@ -10,7 +10,7 @@ Older Done rows archive to [BACKLOG-done.md](BACKLOG-done.md).
 
 | Date | Document | Status |
 |---|---|---|
-| 2026-12-23 | [tagy-core M25 and tagy-tui 3: search, filter, hide Comments](2026-12-23-search-filter-plan.md) | Draft |
+| 2026-12-23 | [tagy-core M25 and tagy-tui 3: search, filter, hide Comments](2026-12-23-search-filter-plan.md) | In progress |
 
 ## Landed
 

@@ -734,6 +734,7 @@ fn move_trailing_blank_shape(
             }
             (
                 Node {
+                    found: Default::default(),
                     id: sep.id,
                     kind: new_middle[1].kind.clone(),
                     children: Vec::new(),
@@ -764,6 +765,7 @@ fn move_trailing_blank_shape(
         return Ok(None);
     }
     let remainder_node = Node {
+        found: Default::default(),
         id: hi_ws.id,
         kind: new_middle[next_index + 1].kind.clone(),
         children: Vec::new(),
@@ -963,6 +965,7 @@ fn move_leading_comments_shape(
             }
             (
                 Node {
+                    found: Default::default(),
                     id: sep.id,
                     kind: new_middle[hi_group.len()].kind.clone(),
                     children: Vec::new(),
@@ -1005,6 +1008,7 @@ fn move_leading_comments_shape(
         return Ok(None);
     }
     middle.push(Node {
+        found: Default::default(),
         id: hi_ws.id,
         kind: new_middle[remainder_index].kind.clone(),
         children: Vec::new(),
@@ -1165,6 +1169,7 @@ fn move_trailing_comments_shape(
             }
             (
                 Node {
+                    found: Default::default(),
                     id: sep.id,
                     kind: new_middle[hi_group.len()].kind.clone(),
                     children: Vec::new(),
@@ -1207,6 +1212,7 @@ fn move_trailing_comments_shape(
         return Ok(None);
     }
     middle.push(Node {
+        found: Default::default(),
         id: hi_ws.id,
         kind: new_middle[remainder_index].kind.clone(),
         children: Vec::new(),
@@ -1284,6 +1290,7 @@ fn wrap_shape(
     let id = NodeId::new(*next_id);
     *next_id += 1;
     let middle = Node {
+        found: Default::default(),
         id,
         kind: wrapper.kind.clone(),
         children: vec![carried_child],
@@ -1379,6 +1386,7 @@ fn unwrap_shape(
             return Ok(None);
         }
         result.push(Node {
+            found: Default::default(),
             id: group[0].id,
             kind: n.kind.clone(),
             children: Vec::new(),
@@ -1428,6 +1436,7 @@ fn removal_shape(
             return Ok(None);
         }
         result.push(Node {
+            found: Default::default(),
             id: survivor.expect("joined text came from a neighbor").id,
             ..n.clone()
         });
@@ -1668,6 +1677,7 @@ fn carry_ids(old: &Node, new: &Node) -> Result<Node, String> {
         .map(|(o, n)| carry_ids(o, n))
         .collect::<Result<Vec<_>, _>>()?;
     Ok(Node {
+        found: Default::default(),
         id: old.id,
         kind: new.kind.clone(),
         children,
@@ -1697,6 +1707,7 @@ fn assign_fresh_ids(n: &Node, next_id: &mut u32) -> Node {
     let id = NodeId::new(*next_id);
     *next_id += 1;
     Node {
+        found: Default::default(),
         id,
         kind: n.kind.clone(),
         children: n
