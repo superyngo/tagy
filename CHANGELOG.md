@@ -4,6 +4,7 @@
 
 ### 2026-12-23
 
+- perf: remember where the selected Node is; close O33 — an edit, delete or undo on 10 MB shows in 20-39 ms, about 400 ms before; the speed test now fails at 50 ms
 - perf: parse only the edited part for structural edits — insert, delete, move, wrap, unwrap, remark and their undo; a child of the root no longer costs the whole file (O33)
 - perf: parse only the edited part for content edits — text, comments, declarations, tags and Attributes, and their undo; an edit changes the tree in place (O33). Records that an empty comment cannot be edited (O48)
 - test: check the tree against its text after every edit — debug builds only; and a test of every small list of siblings, which found a panic in `MoveTo` (O47)

@@ -1,6 +1,6 @@
 # tagy-core M24: fast edits on large files
 
-Status: Approved 2026-12-23, both questions as recommended; in progress
+Status: Done
 
 **Goal:** on a 10 MB XML file, an edit, undo or redo shows within 50 ms instead of about 0.4 s
 (BACKLOG O33). Nothing else changes for the user: same results, same refusals, same bytes saved.
@@ -96,7 +96,7 @@ One commit each.
       text and CRLF before and inside the edit; a refused edit leaves text, tree and undo as they were.
 - [x] **3. Structural edits on a run.** → verify: all tests pass unchanged; the first, last and only
       child; text on both sides; a refused `MoveTo` leaves everything as it was.
-- [ ] **4. Measure and close.** The speed test in `crates/tagy-tui/src/ui.rs` fails when an edit, a
+- [x] **4. Measure and close.** The speed test in `crates/tagy-tui/src/ui.rs` fails when an edit, a
       delete or an undo in view takes 50 ms or more, at the start and end of the file. Run `tagy` in a
       terminal on 10 MB: edit, delete, undo, save, and compare with the original. → verify: those
       medians under 50 ms and no slower keys than before; `ARCHITECTURE.md`, `CHANGELOG.md`, plan
@@ -107,11 +107,37 @@ One commit each.
 - A faster **Snapshot** or faster loading. Both meet their targets.
 - Speed in the browser, which cannot be measured before `web/` exists (O31).
 
-## Questions for the owner
+## Owner decisions (2026-12-23)
 
-Each has a recommended answer, used in this plan.
+The owner accepted both recommendations.
 
 1. **Parse the run instead of the smallest Element the spec names?** Recommended: yes. Otherwise
    inserting, deleting or moving a child of the root stays at about 0.4 s.
 2. **Leave the edits under "What stays slow" as they are?** Recommended: yes. They are rare, and no
    slower than today. The alternative is more code for the part of the file outside the root.
+
+## Result
+
+2026-12-23. From key to drawn frame on 10 MB, medians of 11 (release, macOS arm64):
+
+| | First child of the root | Last |
+|---|---|---|
+| Edit a tag | 29 ms | 20 ms |
+| Delete | 29 ms | 39 ms |
+| Undo, redo | 29 ms | 39 ms |
+
+- In `tagy` in a terminal, an edit, delete or undo took 26-39 ms. The saved file differed from the
+  original only in the two edited lines, and was the same again after undoing both.
+- Other keys take as long as before, measured side by side.
+- About 220,000 operations, on small lists of siblings and in random sequences, gave the same text,
+  IDs, selection and refusals as the version before M24.
+- All tests of both crates pass, with clippy, format and wasm clean. One exception on the way: the
+  commit of task 2 had a clippy complaint in a test, fixed in the commit of task 3.
+
+Beyond the plan: the Session also remembers where the selected **Node** is. Without that, a delete at
+the end of the file took 61 ms, since the view scrolls and `tagy` takes two **Snapshots**.
+
+Two older bugs came up, are recorded, and are not fixed here: `MoveTo` panics on a blank moved beside
+the root (O47), and an empty **Comment** or CDATA text cannot be edited (O48). One result is no
+longer the same because of O48: typing only spaces into such a **Comment** used to put them at the
+start of the file, and is refused now.

@@ -1150,18 +1150,34 @@ mod tests {
             println!("{name}: median {:?}, worst {:?}", times[5], times[10]);
             assert!(times[5].as_millis() < 50, "{name}");
         }
-        // Edits have no target yet: O33.
-        press(&mut app, &[Home, Right, Down]);
-        for (name, keys) in [
-            ("edit a tag", &[Enter, Char('x'), Enter][..]),
-            ("delete a Node", &[Char('d')]),
-            ("undo", &[Char('z')]),
-        ] {
-            let start = std::time::Instant::now();
-            press(&mut app, keys);
-            terminal.draw(|frame| draw(frame, &mut app)).unwrap();
-            println!("{name}: {:?}", start.elapsed());
-            assert_eq!(app.notice, None);
+        // Edits in view, on the first and the last child of the root.
+        for (place, to_place) in [("first", &[Home, Right, Down][..]), ("last", &[End, Up])] {
+            press(&mut app, to_place);
+            let edits = [
+                ("edit a tag", &[Enter][..], &[Char('x'), Enter][..]),
+                ("delete a Node", &[], &[Char('d')]),
+                ("undo", &[], &[Char('z')]),
+                ("redo", &[], &[Char('y')]),
+            ];
+            let mut times = [const { Vec::new() }; 4];
+            for _ in 0..11 {
+                for (times, (name, before, keys)) in times.iter_mut().zip(edits) {
+                    press(&mut app, before);
+                    let start = std::time::Instant::now();
+                    press(&mut app, keys);
+                    terminal.draw(|frame| draw(frame, &mut app)).unwrap();
+                    times.push(start.elapsed());
+                    assert_eq!(app.notice, None, "{name}");
+                }
+            }
+            for (times, (name, ..)) in times.iter_mut().zip(edits) {
+                times.sort();
+                println!(
+                    "{name}, {place}: median {:?}, worst {:?}",
+                    times[5], times[10]
+                );
+                assert!(times[5].as_millis() < 50, "{name}, {place}");
+            }
         }
     }
 }

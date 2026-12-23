@@ -10,7 +10,6 @@ Older Done rows archive to [BACKLOG-done.md](BACKLOG-done.md).
 
 | Date | Document | Status |
 |---|---|---|
-| 2026-12-23 | [tagy-core M24: fast edits on large files](2026-12-23-tagy-core-m24-plan.md) | In progress |
 
 ## Landed
 
@@ -42,3 +41,4 @@ Older Done rows archive to [BACKLOG-done.md](BACKLOG-done.md).
 | 2026-12-23 | [tagy-core M22: undo, redo, and edits that are safe to save](2026-12-23-tagy-core-m22-plan.md) | Done |
 | 2026-12-23 | [tagy-core M23: a Trailing comment after a space](2026-12-23-tagy-core-m23-plan.md) | Done |
 | 2026-12-23 | [tagy-tui 2: edit and save](2026-12-23-tagy-tui-2-plan.md) | Done |
+| 2026-12-23 | [tagy-core M24: fast edits on large files](2026-12-23-tagy-core-m24-plan.md) | Done |

@@ -374,6 +374,17 @@ pub(crate) fn locate(nodes: &[Node], id: NodeId) -> Option<Vec<usize>> {
     None
 }
 
+/// Whether the Node `id` is at `path`, which may lead nowhere.
+pub(crate) fn is_at(nodes: &[Node], path: &[usize], id: NodeId) -> bool {
+    match path {
+        [] => false,
+        [index] => nodes.get(*index).is_some_and(|n| n.id == id),
+        [index, rest @ ..] => nodes
+            .get(*index)
+            .is_some_and(|n| is_at(&n.children, rest, id)),
+    }
+}
+
 /// Like [`locate`], but looks in and beside `run` first: that is where an
 /// edit usually leaves the selection.
 pub(crate) fn locate_near(nodes: &[Node], run: &Run, id: NodeId) -> Option<Vec<usize>> {

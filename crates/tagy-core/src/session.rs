@@ -164,6 +164,9 @@ pub struct Session {
     nodes: Vec<Node>,
     collapse: CollapseState,
     selected: Option<NodeId>,
+    /// Where `selected` was last found. Only a first guess: `locate` checks
+    /// that it is still there, which saves a walk through a large tree.
+    selected_path: Vec<usize>,
     /// Next never-yet-used Node id (§Node identity): seeded from
     /// `project`'s Node count at `load`, only ever incremented — by the
     /// structural-replace mechanism (`InsertNode`/`DeleteNode`/`Wrap`/
@@ -191,6 +194,7 @@ impl Session {
             nodes,
             collapse: CollapseState::default(),
             selected: None,
+            selected_path: Vec::new(),
             next_id,
             history: History::new(),
         })
@@ -199,6 +203,7 @@ impl Session {
     pub fn dispatch(&mut self, intent: Intent) -> Result<(), Refusal> {
         match intent {
             Intent::SelectNode(id) => {
+                self.selected_path = self.locate(id).unwrap_or_default();
                 self.selected = Some(id);
                 Ok(())
             }
@@ -212,6 +217,7 @@ impl Session {
                             .selected
                             .is_some_and(|selected| find(&node.children, selected).is_some());
                     if hides_selection {
+                        self.selected_path = self.locate(id).unwrap_or_default();
                         self.selected = Some(id);
                     }
                 }
@@ -297,9 +303,9 @@ impl Session {
     /// around it.
     fn select(&mut self, id: Option<NodeId>, path: Option<Vec<usize>>) {
         self.selected = id;
-        let path = path.unwrap_or_default();
-        for depth in 1..path.len() {
-            let ancestor = node_at(&self.nodes, &path[..depth]);
+        self.selected_path = path.unwrap_or_default();
+        for depth in 1..self.selected_path.len() {
+            let ancestor = node_at(&self.nodes, &self.selected_path[..depth]);
             let default = view::default_collapsed(ancestor);
             if self.collapse.is_collapsed(ancestor.id, default) {
                 self.collapse.toggle(ancestor.id, default);
@@ -307,8 +313,11 @@ impl Session {
         }
     }
 
-    /// Where `id` is, for an Intent that names it.
+    /// Where `id` is; found at once when it is the selected Node.
     fn locate(&self, id: NodeId) -> Result<Vec<usize>, Refusal> {
+        if edit::is_at(&self.nodes, &self.selected_path, id) {
+            return Ok(self.selected_path.clone());
+        }
         edit::locate(&self.nodes, id).ok_or_else(|| refusal("no such Node"))
     }
 
@@ -1344,7 +1353,7 @@ impl Session {
     /// `None` when nothing is selected, or the selected Node is gone.
     fn selection(&self, rows: &[view::Row]) -> Option<Selection> {
         let id = self.selected?;
-        let path = edit::locate(&self.nodes, id)?;
+        let path = self.locate(id).ok()?;
         let mut breadcrumb = Vec::with_capacity(path.len());
         for (depth, &index) in path.iter().enumerate() {
             let node = &children_at(&self.nodes, &path[..depth])[index];
