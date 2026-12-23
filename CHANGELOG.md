@@ -4,6 +4,7 @@
 
 ### 2026-12-23
 
+- docs: draft the web plan (tagy-core M27, tagy-ffi, web 1)
 - fix: applying text takes under 50 ms on a 10 MB file; close O30
 - feat: tagy-tui opens files that are not well-formed and proposes a Repair
 - feat: tagy-tui shows and edits the file as text — `x` opens the Raw pane

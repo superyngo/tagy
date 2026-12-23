@@ -8,7 +8,9 @@ Older Done rows archive to [BACKLOG-done.md](BACKLOG-done.md).
 
 ## In progress
 
-None.
+| Date | Document | Status |
+|---|---|---|
+| 2026-12-23 | [tagy-core M27, tagy-ffi and web 1: tagy in the browser](2026-12-23-web-plan.md) | Draft, waits for approval |
 
 ## Landed
 
