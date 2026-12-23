@@ -4,15 +4,22 @@
 use super::node::{DeclarationKind, LeafKind, Node, NodeId, NodeKind};
 use std::collections::HashMap;
 
-/// One row of the flattened tree. An Element row shows the tag and
-/// Attributes on one line; the host truncates to its width (§View rows and
-/// collapse) — `text` here is untruncated.
-#[derive(Debug, Clone)]
-pub struct ViewRow {
-    pub id: NodeId,
+/// One row of the flattened tree, borrowing its Node: building the row's
+/// text is left to `Session::snapshot`, which does it only for the rows
+/// inside the host's window.
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct Row<'a> {
+    pub node: &'a Node,
     pub depth: u32,
-    pub kind: ViewRowKind,
-    pub text: String,
+    pub fold: Option<Fold>,
+}
+
+/// Whether a row's children are shown. Only a row that has child rows to
+/// show or hide has one.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Fold {
+    Expanded,
+    Collapsed,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -63,31 +70,31 @@ pub(crate) fn default_collapsed(node: &Node) -> bool {
 /// (`edit::is_trailing_comment`, §Extent, M17) — `text` is the live
 /// document text, needed to tell whether a Comment sits on the same source
 /// line as its preceding sibling.
-pub fn rows(nodes: &[Node], collapse: &CollapseState, text: &str) -> Vec<ViewRow> {
+pub(crate) fn rows<'a>(nodes: &'a [Node], collapse: &CollapseState, text: &str) -> Vec<Row<'a>> {
     let mut out = Vec::new();
     push_siblings(nodes, 0, collapse, text, &mut out);
     out
 }
 
-fn push_siblings(
-    siblings: &[Node],
+fn push_siblings<'a>(
+    siblings: &'a [Node],
     depth: u32,
     collapse: &CollapseState,
     text: &str,
-    out: &mut Vec<ViewRow>,
+    out: &mut Vec<Row<'a>>,
 ) {
     for index in 0..siblings.len() {
         push(siblings, index, depth, collapse, text, out);
     }
 }
 
-fn push(
-    siblings: &[Node],
+fn push<'a>(
+    siblings: &'a [Node],
     index: usize,
     depth: u32,
     collapse: &CollapseState,
     text: &str,
-    out: &mut Vec<ViewRow>,
+    out: &mut Vec<Row<'a>>,
 ) {
     let node = &siblings[index];
     if crate::edit::is_hidden_whitespace(node) {
@@ -96,54 +103,25 @@ fn push(
     if crate::edit::is_trailing_comment(siblings, index, text) {
         return; // M17: no row; always a Leaf, so nothing to recurse into either
     }
-    let is_element = matches!(node.kind, NodeKind::Element { .. });
-    out.push(view_row(node, depth));
-    if is_element && !collapse.is_collapsed(node.id, default_collapsed(node)) {
+    let fold = fold(node, collapse);
+    out.push(Row { node, depth, fold });
+    if fold == Some(Fold::Expanded) {
         push_siblings(&node.children, depth + 1, collapse, text, out);
     }
 }
 
-fn view_row(node: &Node, depth: u32) -> ViewRow {
-    match &node.kind {
-        NodeKind::Element {
-            tag, attributes, ..
-        } => ViewRow {
-            id: node.id,
-            depth,
-            kind: ViewRowKind::Element,
-            text: element_text(tag, attributes),
-        },
-        NodeKind::Leaf(LeafKind::Text { content, cdata, .. }) => ViewRow {
-            id: node.id,
-            depth,
-            kind: ViewRowKind::Text { cdata: *cdata },
-            text: content.clone(),
-        },
-        NodeKind::Leaf(LeafKind::Comment { content, .. }) => ViewRow {
-            id: node.id,
-            depth,
-            kind: ViewRowKind::Comment,
-            text: content.clone(),
-        },
-        NodeKind::Leaf(LeafKind::Declaration { kind, content, .. }) => ViewRow {
-            id: node.id,
-            depth,
-            kind: ViewRowKind::Declaration(*kind),
-            text: content.clone(),
-        },
+/// `None` when `node` has no child row to show. Checking for hidden
+/// whitespace is enough: the first other child always has a row, since a
+/// **Trailing comment** needs a real sibling before it.
+fn fold(node: &Node, collapse: &CollapseState) -> Option<Fold> {
+    if node.children.iter().all(crate::edit::is_hidden_whitespace) {
+        return None;
     }
-}
-
-fn element_text(tag: &str, attributes: &[(String, String)]) -> String {
-    let mut text = tag.to_string();
-    for (name, value) in attributes {
-        text.push(' ');
-        text.push_str(name);
-        text.push_str("=\"");
-        text.push_str(value);
-        text.push('"');
-    }
-    text
+    Some(if collapse.is_collapsed(node.id, default_collapsed(node)) {
+        Fold::Collapsed
+    } else {
+        Fold::Expanded
+    })
 }
 
 #[cfg(test)]
@@ -152,7 +130,8 @@ mod tests {
     use crate::syntax::xml;
     use crate::tree::project::project;
 
-    fn rows_for(src: &str) -> Vec<ViewRow> {
+    /// `(tag, depth)` per row; the tag is empty for a Leaf node.
+    fn rows_for(src: &str) -> Vec<(String, u32)> {
         let result = xml::parse(src);
         assert!(
             result.error.is_none(),
@@ -161,6 +140,12 @@ mod tests {
         );
         let (nodes, _next_id) = project(&xml::syntax_node(result.green));
         rows(&nodes, &CollapseState::default(), src)
+            .iter()
+            .map(|row| match &row.node.kind {
+                NodeKind::Element { tag, .. } => (tag.clone(), row.depth),
+                NodeKind::Leaf(_) => (String::new(), row.depth),
+            })
+            .collect()
     }
 
     #[test]
@@ -168,12 +153,12 @@ mod tests {
         let all = rows_for(include_str!("../../tests/fixtures/basic.xml"));
         let title_idx = all
             .iter()
-            .position(|r| r.kind == ViewRowKind::Element && r.text == "title")
+            .position(|(tag, _)| tag == "title")
             .expect("title row");
         // Collapsed: no row for its Text child follows at a deeper depth.
         if let Some(next) = all.get(title_idx + 1) {
             assert!(
-                next.depth <= all[title_idx].depth,
+                next.1 <= all[title_idx].1,
                 "title's Text child should not have its own row"
             );
         }
@@ -184,12 +169,12 @@ mod tests {
         let all = rows_for(include_str!("../../tests/fixtures/basic.xml"));
         let book_idx = all
             .iter()
-            .position(|r| r.kind == ViewRowKind::Element && r.text.starts_with("book "))
+            .position(|(tag, _)| tag == "book")
             .expect("book row");
         let next = &all[book_idx + 1];
         assert_eq!(
-            next.depth,
-            all[book_idx].depth + 1,
+            next.1,
+            all[book_idx].1 + 1,
             "book is element-only, expected to expand"
         );
     }

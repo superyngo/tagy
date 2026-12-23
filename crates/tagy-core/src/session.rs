@@ -29,7 +29,7 @@
 //! `docs/plan/2026-12-07-tagy-core-m1-plan.md`, "Not in M1").
 
 use crate::edit::{self, Refusal};
-use crate::snapshot::Snapshot;
+use crate::snapshot::{Crumb, Detail, DetailBody, Selection, Snapshot};
 use crate::syntax::xml;
 use crate::tree::node::{LeafKind, Node, NodeId, NodeKind};
 use crate::tree::project;
@@ -194,6 +194,14 @@ impl Session {
                 if let Some(node) = find(&self.nodes, id) {
                     let default = view::default_collapsed(node);
                     self.collapse.toggle(id, default);
+                    // The selection never disappears into a collapsed Element.
+                    let hides_selection = self.collapse.is_collapsed(id, default)
+                        && self
+                            .selected
+                            .is_some_and(|selected| find(&node.children, selected).is_some());
+                    if hides_selection {
+                        self.selected = Some(id);
+                    }
                 }
                 Ok(())
             }
@@ -1068,19 +1076,70 @@ impl Session {
         Ok(())
     }
 
-    pub fn selected(&self) -> Option<NodeId> {
-        self.selected
-    }
-
-    /// Windowed View rows plus the total row count (§The Session seam); a
-    /// strict subset of the spec's full Snapshot, see `crate::snapshot`.
+    /// Windowed View rows, the total row count, and the selection (§The
+    /// Session seam); a strict subset of the spec's full Snapshot, see
+    /// `crate::snapshot`.
     pub fn snapshot(&self, range: Range<usize>) -> Snapshot {
         let all = view::rows(&self.nodes, &self.collapse, &self.text);
         let total_rows = all.len();
         let start = range.start.min(total_rows);
         let end = range.end.min(total_rows).max(start);
         let rows = all[start..end].iter().map(Into::into).collect();
-        Snapshot { rows, total_rows }
+        Snapshot {
+            rows,
+            total_rows,
+            selection: self.selection(&all),
+        }
+    }
+
+    /// `None` when nothing is selected, or the selected Node is gone.
+    fn selection(&self, rows: &[view::Row]) -> Option<Selection> {
+        let id = self.selected?;
+        let path = edit::locate(&self.nodes, id)?;
+        let mut breadcrumb = Vec::with_capacity(path.len());
+        for (depth, &index) in path.iter().enumerate() {
+            let node = &children_at(&self.nodes, &path[..depth])[index];
+            let label = match &node.kind {
+                NodeKind::Element { tag, .. } => tag.as_str(),
+                NodeKind::Leaf(LeafKind::Text { .. }) => "text",
+                NodeKind::Leaf(LeafKind::Comment { .. }) => "comment",
+                NodeKind::Leaf(LeafKind::Declaration { .. }) => "declaration",
+            };
+            breadcrumb.push(Crumb {
+                id: node.id,
+                label: label.to_string(),
+            });
+        }
+        let (&index, parent_path) = path.split_last()?;
+        let siblings = children_at(&self.nodes, parent_path);
+        let body = match &siblings[index].kind {
+            NodeKind::Element {
+                tag, attributes, ..
+            } => DetailBody::Element {
+                tag: tag.clone(),
+                attributes: attributes.clone(),
+            },
+            NodeKind::Leaf(LeafKind::Text { content, cdata, .. }) => DetailBody::Text {
+                content: content.clone(),
+                cdata: *cdata,
+            },
+            NodeKind::Leaf(LeafKind::Comment { content, .. }) => DetailBody::Comment {
+                content: content.clone(),
+            },
+            NodeKind::Leaf(LeafKind::Declaration { kind, span, .. }) => DetailBody::Declaration {
+                kind: *kind,
+                body: self.text[span.clone()].to_string(),
+            },
+        };
+        Some(Selection {
+            id,
+            row: rows.iter().position(|row| row.node.id == id),
+            breadcrumb,
+            detail: Detail {
+                body,
+                trailing_comment: self.trailing_comment_at(siblings, index),
+            },
+        })
     }
 
     /// The live text, reflecting every committed edit (§Lossless round
@@ -1126,7 +1185,10 @@ impl Session {
     pub fn trailing_comment(&self, target: NodeId) -> Option<String> {
         let path = edit::locate(&self.nodes, target)?;
         let (&index, parent_path) = path.split_last()?;
-        let siblings = children_at(&self.nodes, parent_path);
+        self.trailing_comment_at(children_at(&self.nodes, parent_path), index)
+    }
+
+    fn trailing_comment_at(&self, siblings: &[Node], index: usize) -> Option<String> {
         let next = index + 1;
         if next < siblings.len() && edit::is_trailing_comment(siblings, next, &self.text) {
             if let NodeKind::Leaf(LeafKind::Comment { content, .. }) = &siblings[next].kind {

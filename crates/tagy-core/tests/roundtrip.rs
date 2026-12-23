@@ -53,7 +53,8 @@ fn select_and_toggle_collapse_are_read_only_intents() {
     session
         .dispatch(Intent::SelectNode(catalog_row.id))
         .unwrap();
-    assert_eq!(session.selected(), Some(catalog_row.id));
+    let selection = session.snapshot(0..0).selection.expect("a selection");
+    assert_eq!(selection.id, catalog_row.id);
 
     // "title" is mixed-content, so it's collapsed by default (§View rows and
     // collapse); toggling it should reveal its Text child as its own row.

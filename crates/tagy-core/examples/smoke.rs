@@ -7,7 +7,7 @@
 use std::env;
 use std::fs;
 use std::process::ExitCode;
-use tagy_core::Session;
+use tagy_core::{Fold, Session};
 
 fn main() -> ExitCode {
     let Some(path) = env::args().nth(1) else {
@@ -32,8 +32,13 @@ fn main() -> ExitCode {
     let snapshot = session.snapshot(0..usize::MAX);
     println!("{} row(s):", snapshot.total_rows);
     for row in &snapshot.rows {
+        let fold = match row.fold {
+            Some(Fold::Expanded) => '▾',
+            Some(Fold::Collapsed) => '▸',
+            None => ' ',
+        };
         println!(
-            "{}{:?} {}",
+            "{}{fold} {:?} {}",
             "  ".repeat(row.depth as usize),
             row.kind,
             row.text

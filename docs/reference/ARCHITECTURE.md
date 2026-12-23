@@ -30,7 +30,8 @@ a host.
   session-only collapse-state override; a hidden-whitespace Node (`edit::is_hidden_whitespace`,
   W7) produces no row at all (M16), neither does a **Trailing comment**
   (`edit::is_trailing_comment`, M17) — the `<pre>`/`xml:space="preserve"` exception stays later
-  work.
+  work. Its rows borrow their Node and carry a `Fold` (`None` when there is no child row to show);
+  `Session::snapshot` builds owned text only for the rows inside the window (M21).
 - `src/edit.rs`: the Edit pipeline mechanism (§Edit pipeline). `apply` splices one or more
   byte-range text replacements into the source, reparses the *whole* document, and projects it
   again, returning the new `(text, nodes)` only if parsing succeeds and the caller's shape check
@@ -130,7 +131,9 @@ a host.
   a 0-width splice `splice`'s own default path already handles.
 - `src/session.rs` / `src/snapshot.rs`: the Session seam — the only public surface (`Session::
   load`, `dispatch`, `snapshot`, `serialize`, `copy`, `cut`, `trailing_comment`) and the
-  Snapshot/View row shapes hosts read. Current scope: one Source format (XML, strict parse).
+  Snapshot/View row shapes hosts read. The Snapshot also carries the selection (M21): its index
+  among all rows, the Breadcrumb, and the Detail panel content, for every Node kind;
+  `ToggleCollapse` moves the selection to the collapsed Element when it would hide it. Current scope: one Source format (XML, strict parse).
   Intents: `SelectNode`/
   `ToggleCollapse` (read-only, M1); `EditText`/`RenameTag`/`SetAttribute`/`RemoveAttribute` (M2);
   `RenameAttribute`/`EditComment`/`EditDeclaration` (M3) — none of which change the tree's shape;
@@ -206,7 +209,7 @@ a host.
   `dispatch` returns `Result<(), Refusal>`; `serialize` returns the live text reflecting every
   committed edit.
 - `examples/smoke.rs`: a manual smoke-test binary, not a host — loads a file from argv and prints
-  its rows plus a round-trip check.
+  its rows with their fold marks, plus a round-trip check.
 
 ## Testing
 
@@ -284,6 +287,8 @@ a host.
   detaching a different Node's own Trailing comment from its real, backward-attached owner;
   both swap endpoints carrying their own Trailing comment at once; and a no-comment regression
   confirming this is byte-for-byte M15's own swap.
+- `tests/snapshot.rs`: Session-seam tests for the M21 Snapshot — fold state, selection, Breadcrumb,
+  Detail panel content.
 - `tests/no_fs_gate.rs`: fails if `tagy-core`'s runtime code uses `std::fs`, `std::process`, or
   `std::env`.
 - Unit tests under `src/syntax/xml.rs`, `src/tree/project.rs`, and `src/tree/view.rs` cover parser

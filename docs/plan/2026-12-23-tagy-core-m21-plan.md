@@ -1,6 +1,6 @@
 # tagy-core M21: Snapshot for a tree view
 
-Status: Draft — awaiting owner approval
+Status: Done
 
 **Goal:** `Session::snapshot` returns everything a read-only tree screen draws: which rows open and
 close, the selection, the **Breadcrumb**, and the **Detail panel** content. This is step 1 of the
@@ -113,19 +113,22 @@ crates/tagy-core/tests/
 
 ## Task 1: rows
 
-- [ ] `view::rows` returns light rows; `snapshot` builds owned rows for the window only.
-- [ ] `ViewRow::fold`.
-- [ ] Tests: expanded, collapsed, and no fold for a self-closing **Element**, an empty one, one
+- [x] `view::rows` returns light rows; `snapshot` builds owned rows for the window only.
+- [x] `ViewRow::fold`.
+- [x] Tests: expanded, collapsed, and no fold for a self-closing **Element**, an empty one, one
       holding only a line break, and every **Leaf node**; `fold` flips after `ToggleCollapse`.
 
 **Verify:** existing tests pass; view unit tests are adjusted only for the new row type. Re-run the
 10 MB measurement above and record the new number here.
 
+Result 2026-12-23, same file and machine, median of 11: 13 ms with nothing selected (was 25 ms),
+20 ms with the last row selected, the slowest case. What remains is walking the whole tree.
+
 ## Task 2: selection, Breadcrumb, Detail panel
 
-- [ ] `Snapshot::selection`; remove `Session::selected`.
-- [ ] `ToggleCollapse` moves the selection when it hides the selected **Node**.
-- [ ] Tests: nothing selected; each **Node** kind's `detail`; **Attributes** in source order;
+- [x] `Snapshot::selection`; remove `Session::selected`.
+- [x] `ToggleCollapse` moves the selection when it hides the selected **Node**.
+- [x] Tests: nothing selected; each **Node** kind's `detail`; **Attributes** in source order;
       `trailing_comment` on an **Element** and on a **Text node**; **Breadcrumb** labels and ids
       down to a **Leaf node**; `row` counts all rows, not the window; collapse moves the selection;
       a deleted **Node** gives `None`; an unrelated edit keeps the selection (story 76).
@@ -134,18 +137,16 @@ crates/tagy-core/tests/
 
 ## Task 3: docs and commit
 
-- [ ] `examples/smoke.rs` prints the fold mark, so the result can be checked on a real file.
-- [ ] `docs/reference/ARCHITECTURE.md`, `CHANGELOG.md`, `docs/plan/README.md`; close O26.
-- [ ] All commands in `docs/reference/development.md` pass, clippy clean.
+- [x] `examples/smoke.rs` prints the fold mark, so the result can be checked on a real file.
+- [x] `docs/reference/ARCHITECTURE.md`, `CHANGELOG.md`, `docs/plan/README.md`; close O26.
+- [x] All commands in `docs/reference/development.md` pass, clippy clean.
 
 **Verify:** run `smoke` on `tests/fixtures/basic.xml` and on one real XML file, and read the output.
 
-## Open questions for the owner
+## Owner decisions (2026-12-23)
 
-1. **Collapse hides the selection:** move it to the collapsed **Element** (recommended), or keep
-   the selected **Node**'s row visible inside the collapsed **Element**, which the `tui-components`
-   tree spec does? Moving is simpler and makes "collapsed" always mean collapsed.
-2. **Declaration in the Detail panel:** body only (recommended; matches the spec text and
-   `EditDeclaration`), or with `<?` and `?>` as design page `04` draws it? With body only, page
-   `04` gets a one-line correction when the web host starts.
-3. **`trailing_comment` for every Node kind**, beyond the spec's **Element** only: approve?
+1. **Collapse hides the selection:** it moves to the collapsed **Element**. Not taken: keeping the
+   selected row visible, as the `tui-components` tree spec does.
+2. **Declaration in the Detail panel:** body only. Design page `04` draws `<?` and `?>`; it is
+   corrected when the web host starts (BACKLOG O31).
+3. **`trailing_comment`** is given for every **Node** kind; the spec now says so.

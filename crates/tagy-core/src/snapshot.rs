@@ -1,38 +1,123 @@
 //! The public `Snapshot` shape handed back by `Session::snapshot`.
 //!
 //! This is a strict subset of the spec's full Snapshot (§The Session seam):
-//! windowed View rows plus a total count only. Detail panel, Breadcrumb,
-//! Problems, and Resource-request fields are later work — see
-//! `docs/plan/2026-12-07-tagy-core-m1-plan.md`, "Not in M1".
+//! windowed View rows, the total count, and the selection with its
+//! Breadcrumb and Detail panel content. Raw pane, Problems, and
+//! Resource-request fields are later work.
 
 pub use crate::tree::node::{DeclarationKind, NodeId};
-pub use crate::tree::view::ViewRowKind;
+use crate::tree::node::{LeafKind, NodeKind};
+use crate::tree::view::Row;
+pub use crate::tree::view::{Fold, ViewRowKind};
 
 /// A window of the current View rows, plus how many rows there are in total
-/// (for host-side scrollbar sizing).
+/// (for host-side scrollbar sizing) and what is selected.
 #[derive(Debug, Clone)]
 pub struct Snapshot {
     pub rows: Vec<ViewRow>,
     pub total_rows: usize,
+    /// `None` when nothing is selected, or the selected Node is gone.
+    pub selection: Option<Selection>,
 }
 
-/// One row of the flattened Document tree. See `crate::tree::view::ViewRow`
-/// for field meaning; this is its public-facing copy.
+/// One row of the flattened Document tree. An Element row shows the tag and
+/// Attributes on one line; the host truncates to its width (§View rows and
+/// collapse) — `text` here is untruncated.
 #[derive(Debug, Clone)]
 pub struct ViewRow {
     pub id: NodeId,
     pub depth: u32,
     pub kind: ViewRowKind,
     pub text: String,
+    /// `None` when the row has nothing to open.
+    pub fold: Option<Fold>,
 }
 
-impl From<&crate::tree::view::ViewRow> for ViewRow {
-    fn from(row: &crate::tree::view::ViewRow) -> Self {
+/// The selected Node, independent of the window the host asked for.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Selection {
+    pub id: NodeId,
+    /// Index among all View rows, not within the window. `None` while the
+    /// Node has no row, e.g. inside a collapsed Element.
+    pub row: Option<usize>,
+    /// Root first, the selected Node last.
+    pub breadcrumb: Vec<Crumb>,
+    pub detail: Detail,
+}
+
+/// One Breadcrumb segment: the tag for an Element; `text`, `comment` or
+/// `declaration` for a Leaf node.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Crumb {
+    pub id: NodeId,
+    pub label: String,
+}
+
+/// What the Detail panel shows for the selected Node.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Detail {
+    pub body: DetailBody,
+    /// Given for every Node kind: a Trailing comment has no row, so this is
+    /// the only place it shows.
+    pub trailing_comment: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum DetailBody {
+    /// Attributes in source order.
+    Element {
+        tag: String,
+        attributes: Vec<(String, String)>,
+    },
+    Text {
+        content: String,
+        cdata: bool,
+    },
+    Comment {
+        content: String,
+    },
+    /// `body` excludes the delimiters: exactly what `EditDeclaration`
+    /// replaces.
+    Declaration {
+        kind: DeclarationKind,
+        body: String,
+    },
+}
+
+impl From<&Row<'_>> for ViewRow {
+    fn from(row: &Row<'_>) -> Self {
+        let (kind, text) = match &row.node.kind {
+            NodeKind::Element {
+                tag, attributes, ..
+            } => (ViewRowKind::Element, element_text(tag, attributes)),
+            NodeKind::Leaf(LeafKind::Text { content, cdata, .. }) => {
+                (ViewRowKind::Text { cdata: *cdata }, content.clone())
+            }
+            NodeKind::Leaf(LeafKind::Comment { content, .. }) => {
+                (ViewRowKind::Comment, content.clone())
+            }
+            NodeKind::Leaf(LeafKind::Declaration { kind, content, .. }) => {
+                (ViewRowKind::Declaration(*kind), content.clone())
+            }
+        };
         Self {
-            id: row.id,
+            id: row.node.id,
             depth: row.depth,
-            kind: row.kind,
-            text: row.text.clone(),
+            kind,
+            text,
+            fold: row.fold,
         }
     }
+}
+
+fn element_text(tag: &str, attributes: &[(String, String)]) -> String {
+    let mut text = tag.to_string();
+    for (name, value) in attributes {
+        text.push(' ');
+        text.push_str(name);
+        text.push_str("=\"");
+        text.push_str(value);
+        text.push('"');
+    }
+    text
 }

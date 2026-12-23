@@ -6,4 +6,7 @@ mod tree;
 
 pub use edit::Refusal;
 pub use session::{InsertPosition, Intent, LoadError, MoveDirection, Session};
-pub use snapshot::{DeclarationKind, NodeId, Snapshot, ViewRow, ViewRowKind};
+pub use snapshot::{
+    Crumb, DeclarationKind, Detail, DetailBody, Fold, NodeId, Selection, Snapshot, ViewRow,
+    ViewRowKind,
+};
