@@ -884,7 +884,7 @@ impl Session {
         text: String,
     ) -> Result<(), Refusal> {
         let (offset, parent_path, index, text) = self.placed_insert(target, position, text)?;
-        if let Some(message) = xml::content_error(&text) {
+        if let Some(message) = xml::content_error(&text, parent_path.len()) {
             return Err(refusal(message));
         }
         let first_new_id = self.next_id;
@@ -1238,11 +1238,10 @@ impl Session {
         let (span, content_span) = (node.span.clone(), content.clone());
         let inner = self.text[content_span].to_string();
         let markup = inner.contains('<');
-        if let Some(message) = xml::content_error(&inner) {
+        let index = parent_path.pop().expect("path to a Node is never empty");
+        if let Some(message) = xml::content_error(&inner, parent_path.len()) {
             return Err(refusal(message));
         }
-
-        let index = parent_path.pop().expect("path to a Node is never empty");
 
         let first_new_id = self.next_id;
         let edit = edit::apply_structural(

@@ -1,6 +1,6 @@
 # tagy-core M26 and tagy-tui 4: Raw pane and Repair
 
-Status: Draft, waiting for the owner's approval and the three answers below
+Status: In progress. Approved 2026-12-23 with the recommended answer to all three questions
 
 **Goal:** see and edit the file as text, and open a file that is not well-formed: tagy shows each
 error and a proposed change, and nothing is changed before the user accepts. This is step 5 of the
@@ -169,7 +169,7 @@ characters. `ratatui` already brings it in.
 
 Each ends in one commit with its docs.
 
-- [ ] **1. Fix O51.** → verify: first reproduce both crashes on the built `tagy`; then both files
+- [x] **1. Fix O51.** → verify: first reproduce both crashes on the built `tagy`; then both files
       give an error with line and column; 1,000 levels load, edit, undo and search in a debug build
       on a 2 MB stack.
 - [ ] **2. Core: Raw pane.** Rules 1-6; text that does not parse is refused with its error. →

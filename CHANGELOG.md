@@ -4,6 +4,7 @@
 
 ### 2026-12-23
 
+- fix: refuse nesting deeper than 1000 levels instead of crashing; close O51 — a very deep file, or one with many unclosed tags, overflowed the stack
 - docs: draft the Raw pane and Repair plan (tagy-core M26, tagy-tui 4) — records a crash on deep nesting (O51)
 - fix: moving among equal comments keeps every ID; close O49 — two hidden whitespace Nodes could get the same ID, and a debug build stopped; the text was right. Records that `Move` could set all IDs itself (O50)
 - feat: finish search, filter and hidden Comments; close O29 — task 4: checked in a real terminal; the speed test covers typing, stepping, filtering, and edits during a search, all under 50 ms on 10 MB

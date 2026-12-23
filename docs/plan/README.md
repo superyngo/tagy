@@ -10,7 +10,7 @@ Older Done rows archive to [BACKLOG-done.md](BACKLOG-done.md).
 
 | Date | Document | Status |
 |---|---|---|
-| 2026-12-23 | [tagy-core M26 and tagy-tui 4: Raw pane and Repair](2026-12-23-raw-pane-repair-plan.md) | Draft |
+| 2026-12-23 | [tagy-core M26 and tagy-tui 4: Raw pane and Repair](2026-12-23-raw-pane-repair-plan.md) | In progress |
 
 ## Landed
 

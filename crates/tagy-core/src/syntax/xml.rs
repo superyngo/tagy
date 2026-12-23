@@ -26,7 +26,12 @@ pub struct ParseResult {
 }
 
 pub fn parse(src: &str) -> ParseResult {
-    let mut p = Parser::new(src);
+    parse_within(src, MAX_DEPTH)
+}
+
+/// Like [`parse`], for a part of a document: up to `max_depth` levels.
+pub fn parse_within(src: &str, max_depth: usize) -> ParseResult {
+    let mut p = Parser::new(src, max_depth);
     p.builder.start_node(DOCUMENT.into());
     p.document();
     p.builder.finish_node();
@@ -36,9 +41,9 @@ pub fn parse(src: &str) -> ParseResult {
     }
 }
 
-/// Why `src` cannot stand inside an Element, or `None` when it can.
-pub fn content_error(src: &str) -> Option<String> {
-    let mut p = Parser::new(src);
+/// Why `src` cannot stand inside `depth` Elements, or `None` when it can.
+pub fn content_error(src: &str, depth: usize) -> Option<String> {
+    let mut p = Parser::new(src, MAX_DEPTH.saturating_sub(depth));
     p.builder.start_node(DOCUMENT.into());
     while !p.eof() {
         if p.starts_with("</") {
@@ -62,6 +67,11 @@ pub fn syntax_node(green: GreenNode) -> SyntaxNode {
     SyntaxNode::new_root(green)
 }
 
+/// How many Elements can be inside each other. The parser and the walks over
+/// the tree call themselves for each level; without a limit a file, or a
+/// paste, could use up the stack.
+pub const MAX_DEPTH: usize = 1000;
+
 type R = Result<(), ()>;
 
 struct Parser<'a> {
@@ -71,6 +81,7 @@ struct Parser<'a> {
     error: Option<XmlError>,
     /// Stack of open element names, for end-tag matching.
     open: Vec<String>,
+    max_depth: usize,
 }
 
 fn is_name_start(c: char) -> bool {
@@ -88,13 +99,14 @@ fn is_xml_char(c: char) -> bool {
 }
 
 impl<'a> Parser<'a> {
-    fn new(src: &'a str) -> Self {
+    fn new(src: &'a str, max_depth: usize) -> Self {
         Self {
             src,
             pos: 0,
             builder: GreenNodeBuilder::new(),
             error: None,
             open: Vec::new(),
+            max_depth,
         }
     }
 
@@ -505,6 +517,10 @@ impl<'a> Parser<'a> {
     }
 
     fn element(&mut self) -> R {
+        if self.open.len() >= self.max_depth {
+            self.error(format!("more than {MAX_DEPTH} Elements inside each other"));
+            return Err(());
+        }
         let checkpoint = self.builder.checkpoint();
         self.bump_literal(L_ANGLE, "<");
         let name_start = self.pos;

@@ -18,7 +18,9 @@ No `tagy-ffi`, `web/`, or `tagy-tauri` yet — each lands with the plan that fir
 - `src/syntax/`: the rowan syntax layer. `mod.rs` holds the `SyntaxKind` vocabulary and the
   `rowan::Language` impl (one vocabulary per Source format; XML-only so far). `xml.rs` is a
   hand-written strict-mode XML lexer/parser, ported from `spike/parse/src/xml.rs`'s strict
-  profile — well-formedness only, no DTD validation, no lenient/Repair healing yet.
+  profile — well-formedness only, no DTD validation, no lenient/Repair healing yet. More than
+  `MAX_DEPTH` (1,000) Elements inside each other is an error: the parser and the walks over the
+  tree recurse, and a part parsed for an edit counts the levels around it.
 - `src/tree/`: the Document tree. `node.rs` defines `Node`/`NodeId`/`NodeKind` (W8, §Document
   tree), plus a source span per editable span (a Leaf's content span — a Declaration's is its body
   only, delimiters excluded — an Element's open/close tag-name spans and whole open-tag span), and

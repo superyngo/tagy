@@ -134,7 +134,10 @@ pub(crate) fn parse_run(
     let inside = splices
         .iter()
         .all(|splice| within(&first, splice) || within(&second, splice));
-    let parsed = inside.then(|| reparse(&source).ok()).flatten();
+    // `<_>` takes the place of the Element at `parent_path`.
+    let max_depth = xml::MAX_DEPTH + 1 - run.parent_path.len();
+    let parsed = inside.then(|| reparse_within(&source, max_depth).ok());
+    let parsed = parsed.flatten();
     let Some(mut parsed) = parsed else {
         return Err(whole().err().unwrap_or_else(joins_texts));
     };
@@ -225,7 +228,11 @@ pub(crate) fn put(
 /// Parses and projects `text`; the ids are only placeholders. The refusal
 /// leaves out the place: the user typed a part, not this whole text.
 pub(crate) fn reparse(text: &str) -> Result<Vec<Node>, Refusal> {
-    let result = xml::parse(text);
+    reparse_within(text, xml::MAX_DEPTH)
+}
+
+fn reparse_within(text: &str, max_depth: usize) -> Result<Vec<Node>, Refusal> {
+    let result = xml::parse_within(text, max_depth);
     if let Some(err) = result.error {
         return Err(Refusal {
             message: err.message,
