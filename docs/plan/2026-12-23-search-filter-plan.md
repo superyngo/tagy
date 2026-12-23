@@ -116,7 +116,7 @@ Each ends in one commit with its docs.
 - [x] **2. Core: filter.** `ToggleFilter` and rules 4-6. → verify: every shown row is a **Match**,
       an ancestor, inside an opened **Match**, or edited; ending it restores rows and folds; the
       random edit sequence runs with the filter and hidden **Comments** switched at random.
-- [ ] **3. TUI.** Bar, keys, title row, found letters. → verify: key tests on the drawn screen,
+- [x] **3. TUI.** Bar, keys, title row, found letters. → verify: key tests on the drawn screen,
       also under 60 columns and with `NO_COLOR`.
 - [ ] **4. Measure and finish.** The speed test also types in the bar, steps, filters, and edits
       while a search is on; it fails at 50 ms. In a terminal on 10 MB: search, step, filter, edit,

@@ -5,7 +5,7 @@
 use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyEventKind, KeyModifiers};
 use ratatui::layout::Size;
 use tagy_core::{check_name, DetailBody, Fold, InsertPosition, Intent, MoveDirection, NodeId};
-use tagy_core::{Refusal, Selection, Session, Snapshot, ViewRow};
+use tagy_core::{Refusal, SearchState, Selection, Session, Snapshot, ViewRow};
 
 use crate::field::{Field, Outcome, Target};
 use crate::file::{File, SaveError};
@@ -125,9 +125,11 @@ impl App {
         self.areas.as_ref().map_or(0, |areas| areas.page)
     }
 
-    /// The field is in the Detail panel, wherever it was opened from.
+    /// The field is in the Detail panel, wherever it was opened from; only
+    /// the search bar is in the tree.
     pub fn shown_focus(&self) -> Focus {
-        match self.field {
+        match &self.field {
+            Some(field) if field.target == Target::Search => Focus::Tree,
             Some(_) => Focus::Detail,
             None => self.focus,
         }
@@ -135,6 +137,21 @@ impl App {
 
     pub fn unsaved(&self) -> bool {
         self.snapshot.unsaved
+    }
+
+    /// `None` while there is neither a search nor a **Filter**.
+    pub fn search(&self) -> Option<&SearchState> {
+        self.snapshot.search.as_ref()
+    }
+
+    pub fn comments_hidden(&self) -> bool {
+        self.snapshot.comments_hidden
+    }
+
+    /// Whether the selected Node has a row: not when the **Filter** found
+    /// nothing.
+    fn sees_selection(&self) -> bool {
+        self.selection().is_some_and(|s| s.row.is_some())
     }
 
     pub fn can_undo(&self) -> bool {
@@ -183,7 +200,8 @@ impl App {
             KeyCode::Char('w') => self.save(false, false),
             KeyCode::Char('z') => self.edit(Intent::Undo),
             KeyCode::Char('y') => self.edit(Intent::Redo),
-            KeyCode::Char('e') | KeyCode::Enter => {
+            KeyCode::Char('/') => self.open_search(),
+            KeyCode::Char('e') | KeyCode::Enter if self.sees_selection() => {
                 let part = match self.focus {
                     Focus::Tree => 0,
                     Focus::Detail => self.part,
@@ -201,6 +219,7 @@ impl App {
         self.notice = None;
         if let Some(field) = &mut self.field {
             field.paste(text);
+            self.search_typed();
         }
     }
 
@@ -305,11 +324,72 @@ impl App {
             field.error = None;
             return;
         }
+        if field.target == Target::Search {
+            self.on_search_key(key);
+            return;
+        }
         match field.on_key(key) {
             Outcome::Open => {}
             Outcome::Cancel => self.close_field(),
             Outcome::Submit => self.submit(),
         }
+    }
+
+    /// The bar over the tree, with the text of the search that is on.
+    fn open_search(&mut self) {
+        let Some(id) = self.selection().map(|selection| selection.id) else {
+            return;
+        };
+        let text = self.search().map_or(String::new(), |s| s.text.clone());
+        self.focus = Focus::Tree;
+        self.open_field(Target::Search, id, &text);
+    }
+
+    fn on_search_key(&mut self, key: KeyEvent) {
+        let Some(field) = &mut self.field else {
+            return;
+        };
+        if key.code == KeyCode::Tab {
+            self.edit(Intent::ToggleFilter);
+            return;
+        }
+        match field.on_key(key) {
+            Outcome::Open => self.search_typed(),
+            Outcome::Cancel => self.end_search(),
+            Outcome::Submit => match self.search() {
+                Some(search) if !search.text.is_empty() => {
+                    if search.total > 0 {
+                        let on_one = search.current.is_some();
+                        self.field = None;
+                        if on_one {
+                            self.refresh();
+                        } else {
+                            self.edit(Intent::NextMatch);
+                        }
+                    }
+                }
+                _ => self.end_search(),
+            },
+        }
+    }
+
+    /// Searches at once for what the bar holds.
+    fn search_typed(&mut self) {
+        if let Some(field) = &self.field {
+            let searched = self.search().map_or("", |s| s.text.as_str());
+            if field.target == Target::Search && field.text() != searched {
+                self.edit(field.intent());
+            }
+        }
+    }
+
+    /// Ends the search and the **Filter**, and closes the bar.
+    fn end_search(&mut self) {
+        self.field = None;
+        if self.search().is_some_and(|search| search.filter) {
+            let _ = self.session.dispatch(Intent::ToggleFilter);
+        }
+        self.edit(Intent::Search(String::new()));
     }
 
     fn close_field(&mut self) {
@@ -386,7 +466,7 @@ impl App {
             .and_then(|selection| selection.row)
             .unwrap_or(0);
         match code {
-            KeyCode::Tab => {
+            KeyCode::Tab if self.sees_selection() => {
                 self.focus = Focus::Detail;
                 self.show_detail = true;
                 self.refresh();
@@ -402,6 +482,20 @@ impl App {
             },
             KeyCode::Char(' ') if self.fold().is_some() => self.toggle(),
             KeyCode::Backspace => self.select_parent(),
+            KeyCode::Char('n' | 'N') if self.search().is_none() => {
+                self.notice = Some("nothing searched for yet: / searches".into());
+            }
+            KeyCode::Char('n') => self.edit(Intent::NextMatch),
+            KeyCode::Char('N') => self.edit(Intent::PreviousMatch),
+            KeyCode::Char('f') => {
+                let first = self.search().is_none();
+                self.edit(Intent::ToggleFilter);
+                if first {
+                    self.open_search();
+                }
+            }
+            KeyCode::Char('C') => self.edit(Intent::ToggleComments),
+            KeyCode::Esc if self.search().is_some() => self.end_search(),
             _ if self.on_node_key(code) => {}
             _ => {
                 let last = self.snapshot.total_rows.saturating_sub(1);
@@ -414,7 +508,7 @@ impl App {
 
     /// The keys that change the selected Node as a whole.
     fn on_node_key(&mut self, code: KeyCode) -> bool {
-        let Some(selection) = self.selection() else {
+        let Some(selection) = self.selection().filter(|s| s.row.is_some()) else {
             return false;
         };
         let id = selection.id;
@@ -539,7 +633,7 @@ impl App {
     }
 
     fn select_parent(&mut self) {
-        if let Some(id) = self.parent() {
+        if let Some(id) = self.parent().filter(|_| self.sees_selection()) {
             self.select(id);
         }
     }
@@ -570,16 +664,19 @@ impl App {
     /// panel's lines again.
     fn refresh(&mut self) {
         let shown = self.shown_focus();
-        self.areas = ui::areas(self.size, shown, self.show_detail || self.field.is_some());
+        let detail = self.show_detail || shown == Focus::Detail;
+        self.areas = ui::areas(self.size, shown, detail);
         let before = self.selection().map(|selection| selection.id);
         let page = self.page();
         self.take_snapshot();
-        if let Some(row) = self.selection().and_then(|selection| selection.row) {
-            let top = keep_visible(self.top, row, page, self.snapshot.total_rows);
-            if top != self.top {
-                self.top = top;
-                self.take_snapshot();
-            }
+        let total = self.snapshot.total_rows;
+        let top = match self.selection().and_then(|selection| selection.row) {
+            Some(row) => keep_visible(self.top, row, page, total),
+            None => self.top.min(total.saturating_sub(page)),
+        };
+        if top != self.top {
+            self.top = top;
+            self.take_snapshot();
         }
 
         let width = self.areas.as_ref().and_then(|areas| areas.detail);
@@ -1188,6 +1285,152 @@ pub mod tests {
         press(&mut app, &[Enter]);
         type_text(&mut app, "?");
         assert_eq!(app.keys_top, None, "in a field it is text");
+    }
+
+    // --- Search, filter, hidden Comments -------------------------------------
+
+    const FRUIT: &str =
+        "<r>\n  <fig/>\n  <a>pear</a>\n  <!--fig-->\n  <b><pear/></b>\n  <c/>\n</r>";
+
+    fn found(app: &App) -> Option<(Option<usize>, usize, bool)> {
+        let search = app.search()?;
+        Some((search.current, search.total, search.filter))
+    }
+
+    #[test]
+    fn typing_counts_and_enter_goes_to_a_match() {
+        let mut app = app(FRUIT, 80, 24);
+        press(&mut app, &[Char('/')]);
+        type_text(&mut app, "pear");
+        assert_eq!(found(&app), Some((None, 2, false)));
+        assert_eq!(label(&app), "r", "the selection stays");
+        press(&mut app, &[Enter]);
+        assert!(app.field.is_none());
+        assert_eq!((label(&app), found(&app).unwrap().0), ("text", Some(0)));
+        press(&mut app, &[Char('n')]);
+        assert_eq!(label(&app), "pear");
+        press(&mut app, &[Char('n')]);
+        assert_eq!(label(&app), "text", "around the end");
+        press(&mut app, &[Char('N')]);
+        assert_eq!(label(&app), "pear");
+        // On a Match already: stays.
+        press(&mut app, &[Char('/'), Backspace, Enter]);
+        assert_eq!((label(&app), found(&app).unwrap().0), ("pear", Some(1)));
+        press(&mut app, &[Esc]);
+        assert_eq!((label(&app), found(&app)), ("pear", None));
+        assert!(!app.quit && !app.unsaved() && !app.can_undo());
+    }
+
+    #[test]
+    fn enter_without_a_match_keeps_the_bar_open() {
+        let mut app = app(FRUIT, 80, 24);
+        press(&mut app, &[Char('/'), Char('z'), Enter]);
+        assert!(app.field.is_some());
+        press(&mut app, &[Backspace, Enter]);
+        assert!(app.field.is_none(), "nothing typed: nothing to search for");
+        assert_eq!(found(&app), None);
+        control(&mut app, 'c');
+        assert!(app.quit);
+        let mut app = self::app(FRUIT, 80, 24);
+        press(&mut app, &[Char('/'), Char('f'), Tab]);
+        control(&mut app, 'c');
+        assert_eq!((app.quit, found(&app)), (false, None), "in the bar: ends");
+    }
+
+    #[test]
+    fn a_pasted_text_is_searched_for_too() {
+        let mut app = app(FRUIT, 80, 24);
+        press(&mut app, &[Char('/')]);
+        app.on_paste("fig");
+        assert_eq!(found(&app), Some((None, 2, false)));
+        app.on_paste("a\nb");
+        assert_eq!(error(&app), Some("one line only"));
+        assert_eq!(found(&app), Some((None, 2, false)));
+    }
+
+    #[test]
+    fn the_filter_goes_on_and_off_in_the_bar_and_the_tree() {
+        let texts =
+            |app: &App| -> Vec<String> { app.visible_rows().map(|row| row.text.clone()).collect() };
+        let mut app = app(FRUIT, 80, 24);
+        let all = texts(&app);
+        press(&mut app, &[Char('f')]);
+        assert!(app.field.is_some(), "asks for a text first");
+        assert_eq!(texts(&app), all);
+        type_text(&mut app, "pe");
+        let pears = ["r", "a", "pear", "b", "pear"];
+        assert_eq!(texts(&app), pears);
+        press(&mut app, &[Tab]);
+        assert_eq!(texts(&app), all);
+        press(&mut app, &[Tab, Enter]);
+        assert_eq!(texts(&app), pears);
+        press(&mut app, &[Char('K')]);
+        let reason = "end the filter first: this could pass Nodes it hides";
+        assert_eq!(app.notice.as_deref(), Some(reason));
+        press(&mut app, &[Char('f')]);
+        assert_eq!(found(&app), Some((Some(0), 2, false)));
+        press(&mut app, &[Char('f'), Char('d')]);
+        assert_eq!(texts(&app), ["r", "b", "pear"]);
+        assert_eq!(label(&app), "pear");
+        press(&mut app, &[Esc]);
+        assert_eq!(found(&app), None);
+        assert_eq!(texts(&app), ["r", "fig", "a", "fig", "b", "pear", "c"]);
+    }
+
+    #[test]
+    fn an_empty_filter_leaves_nothing_to_change() {
+        let mut app = app(FRUIT, 80, 24);
+        press(&mut app, &[Char('/'), Char('f'), Enter, Char('/')]);
+        type_text(&mut app, "zz");
+        // Not reachable by keys: leaves the bar with nothing found.
+        app.field = None;
+        press(&mut app, &[Char('f')]);
+        assert_eq!(app.visible_rows().count(), 0);
+        for key in ['e', 'd', 'a', 't', 'T', 'r', 'c', 'v', 'j', 'l', ' '] {
+            press(&mut app, &[Char(key), Tab, Enter, Backspace]);
+            assert!(app.field.is_none() && app.focus == Focus::Tree, "{key}");
+        }
+        assert_eq!(app.session.serialize(), FRUIT);
+        press(&mut app, &[Esc]);
+        assert_eq!((label(&app), row(&app)), ("fig", 1));
+    }
+
+    #[test]
+    fn a_smaller_tree_is_scrolled_into_view() {
+        let mut app = app(TEN, 80, 8);
+        press(&mut app, &[End, Char('/')]);
+        press(&mut app, &[Char('a'), Tab]);
+        assert_eq!(app.top, 0);
+        press(&mut app, &[Enter, Esc]);
+        assert_eq!((label(&app), row(&app)), ("a", 1));
+        // Only typing, so the selected row is not among the few.
+        let mut app = self::app(TEN, 80, 8);
+        press(&mut app, &[End, Char('f'), Char('a')]);
+        assert_eq!((app.top, app.visible_rows().count()), (0, 2));
+        assert_eq!(app.selection().unwrap().row, None);
+        press(&mut app, &[Esc]);
+        assert_eq!((label(&app), row(&app), app.top), ("i", 9, 6));
+    }
+
+    #[test]
+    fn comments_are_hidden_until_an_edit_ends_on_one() {
+        let mut app = app(FRUIT, 80, 24);
+        press(&mut app, &[Down, Down, Down]);
+        assert_eq!(label(&app), "comment");
+        press(&mut app, &[Char('C')]);
+        assert_eq!((app.comments_hidden(), label(&app)), (true, "b"));
+        press(&mut app, &[Char('r')]);
+        assert_eq!((app.comments_hidden(), label(&app)), (false, "comment"));
+    }
+
+    #[test]
+    fn n_without_a_search_says_what_searches() {
+        let mut app = app(FRUIT, 80, 24);
+        press(&mut app, &[Char('n')]);
+        assert_eq!(
+            app.notice.as_deref(),
+            Some("nothing searched for yet: / searches")
+        );
     }
 
     // --- Saving and leaving -------------------------------------------------

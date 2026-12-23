@@ -248,6 +248,7 @@ Uses only the public **Session** interface and keeps no copy of document state.
   is refused, and a file another program changed is `SaveError::Changed`.
 - `src/field.rs`: `Field` — the box the user types in, around `ratatui-textarea`: a `Target` (what the
   text becomes), the keys, line endings, and the **Intent** to send. A refusal leaves it open.
+  `Target::Search` is the search bar: the only one in the tree's title row, sent on every key.
 - `src/app.rs`: `App` — the **Session**, its last **Snapshot**, scroll offsets, focus, panel shown,
   the chosen line of the **Detail panel**, what was copied, and the open `Field`, `Question` or
   list of keys — and `on_key`. Every
@@ -255,7 +256,8 @@ Uses only the public **Session** interface and keeps no copy of document state.
   to a page needs one new **Snapshot**.
 - `src/ui.rs`: `areas` (layout from the window size, `None` when too small), `detail_view` (the
   **Detail panel** as wrapped lines, and which `Part` each belongs to), drawing, cutting and
-  wrapping by display width, and the screen's fixed strings.
+  wrapping by display width, and the screen's fixed strings. `fit_places` also tells where the found
+  letters are after cutting.
 
 ## Testing
 

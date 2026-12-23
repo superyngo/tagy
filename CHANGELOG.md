@@ -4,6 +4,7 @@
 
 ### 2026-12-23
 
+- feat: tagy-tui searches, filters and hides Comments — task 3: `/` opens a search bar in the tree's title row, `n` and `N` step through the matches, `f` filters, `C` hides or shows all Comments, `esc` ends the search
 - feat: filter the tree in the core — M25, task 2: only Matches and their ancestors; a Match opens to everything in it, edited Nodes stay shown, and ending it gives the tree back; records that moving equal comments can repeat a hidden ID (O49)
 - feat: search and hide Comments in the core — M25, task 1: finds a text in every row and Trailing comment, steps through the Matches, and hides all Comments; an edit searches again only what it changed
 - docs: draft the search and filter plan (tagy-core M25, tagy-tui 3)

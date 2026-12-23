@@ -27,6 +27,10 @@ Opens an XML file in the terminal to browse and edit. The file changes only when
 | `a` | insert markup; `Tab` changes the place: after, inside, before | add an Attribute |
 | `d` or `Del` | delete the Node | delete the Attribute or Trailing comment |
 | `n` | | rename the Attribute |
+| `/` | search tags, Attributes, text and Comments | same, in the tree |
+| `n`, `N` | next, previous match | `n` renames, as above |
+| `f` | filter: show only matches and their ancestors, or all | |
+| `C` | hide or show all Comments | |
 | `K` `J` | move the Node up, down among its siblings | |
 | `t`, `T` | wrap in a tag; unwrap | |
 | `r` | turn into a comment, or back | |
@@ -35,10 +39,13 @@ Opens an XML file in the terminal to browse and edit. The file changes only when
 | `w` or `Ctrl+S` | save | same |
 | `?` | list of all keys | same |
 | `i` | hide or show the Detail panel (60 columns and wider) | same |
-| `Esc` | | back to the tree |
+| `Esc` | end the search and the filter | back to the tree |
 | `q`, `Ctrl+C` | quit; asks when there are unsaved changes | same |
 
-While typing, `Enter` saves, `Ctrl+J` starts a new line and `Esc` cancels. Text is written as typed,
+In the search bar, `Enter` goes to a match, `Tab` turns the filter on or off and `Esc` ends the
+search. Searching and hiding never change the file.
+
+While typing a change, `Enter` saves, `Ctrl+J` starts a new line and `Esc` cancels. Text is written as typed,
 so `<` and `&` are `&lt;` and `&amp;`.
 
 `NO_COLOR` is respected.

@@ -25,6 +25,8 @@ pub enum Target {
     Insert(InsertPosition),
     /// The tag to wrap the Node in.
     Wrap,
+    /// What to search the tree for.
+    Search,
 }
 
 pub struct Field {
@@ -74,7 +76,7 @@ impl Field {
     pub fn one_line(&self) -> bool {
         matches!(
             self.target,
-            Target::Tag | Target::Name(_) | Target::NewName | Target::Wrap
+            Target::Tag | Target::Name(_) | Target::NewName | Target::Wrap | Target::Search
         )
     }
 
@@ -98,6 +100,7 @@ impl Field {
             Target::Value(name) => Intent::SetAttribute(id, name.clone(), text),
             Target::Insert(position) => Intent::InsertNode(id, *position, text),
             Target::Wrap => Intent::Wrap(id, text),
+            Target::Search => Intent::Search(text),
             Target::Name(name) => Intent::RenameAttribute(id, name.clone(), text),
             // Its value comes first; `App` never sends this one.
             Target::NewName => Intent::SetAttribute(id, text, String::new()),
@@ -140,7 +143,11 @@ impl Field {
         let text = text.replace("\r\n", "\n").replace('\r', "\n");
         self.error = None;
         if self.one_line() && text.contains('\n') {
-            self.error = Some("a name is one line".into());
+            let what = match self.target {
+                Target::Search => "one line only",
+                _ => "a name is one line",
+            };
+            self.error = Some(what.into());
         } else {
             self.area.insert_str(text);
         }

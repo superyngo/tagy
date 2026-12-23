@@ -22,7 +22,7 @@ const TREE_TITLE: &str = "DOCUMENT TREE";
 const DETAIL_TITLE: &str = "DETAIL PANEL";
 const TOO_SMALL: &str = "too small";
 const KEYS_TITLE: &str = "KEYS";
-const KEYS: [(&str, &str); 24] = [
+const KEYS: [(&str, &str); 29] = [
     ("↑ ↓  k j", "move; in the Detail panel, choose a line"),
     ("PgUp PgDn  Home End  g G", "a page up, down; first, last"),
     ("→ l", "open; if open, go to the first child"),
@@ -34,6 +34,11 @@ const KEYS: [(&str, &str); 24] = [
     ("enter  e", "edit"),
     ("a", "insert a Node; in the Detail panel, add an Attribute"),
     ("d  del", "delete"),
+    ("/", "search the tree; again to change the text"),
+    ("n  N", "next, previous match"),
+    ("f", "show only matches and their ancestors, or all"),
+    ("esc", "end the search"),
+    ("C", "hide or show all comments"),
     ("n", "in the Detail panel, rename the Attribute"),
     ("K  J", "move the Node up, down"),
     ("t  T", "wrap in a tag; unwrap"),
@@ -76,6 +81,19 @@ impl Palette {
     fn weak(&self) -> Style {
         self.accent()
             .add_modifier(Modifier::BOLD | Modifier::UNDERLINED)
+    }
+
+    /// Letters the search found: in a row of its own style, the selected one,
+    /// they are the other way round.
+    fn found(&self, row: Option<Style>) -> Style {
+        let marked = Modifier::BOLD | Modifier::UNDERLINED;
+        let reversed = row.is_some_and(|row| !row.add_modifier.contains(Modifier::REVERSED));
+        let style = self.accent().add_modifier(marked);
+        if reversed {
+            style.add_modifier(Modifier::REVERSED)
+        } else {
+            style
+        }
     }
 
     fn dim(&self) -> Style {
@@ -163,8 +181,8 @@ pub fn draw(frame: &mut Frame, app: &mut App) {
     }
     if let Some(area) = areas.detail {
         match &app.field {
-            Some(field) => draw_field(frame, app, field, area),
-            None => draw_detail(frame, app, area),
+            Some(field) if field.target != Target::Search => draw_field(frame, app, field, area),
+            _ => draw_detail(frame, app, area),
         }
         if area.x > 0 {
             let divider = Rect::new(area.x - 1, area.y, 1, area.height);
@@ -308,7 +326,7 @@ fn draw_field(frame: &mut Frame, app: &App, field: &Field, area: Rect) {
         Target::Name(name) => ("name", attribute(name)),
         Target::Value(name) => (name.as_str(), attribute(name)),
         Target::NewName => ("name", find(&|p| p == Part::Add)),
-        Target::Insert(_) => ("", None),
+        Target::Insert(_) | Target::Search => ("", None),
         Target::Wrap => ("tag", None),
         Target::Comment if app.selection().is_some_and(|s| s.id != field.id) => {
             ("", find(&|p| p == Part::Comment))
@@ -401,35 +419,86 @@ fn draw_tree(frame: &mut Frame, app: &App, area: Rect) {
     let width = usize::from(area.width);
     let mut lines = vec![region_title(app, Focus::Tree, area.width)];
     for row in app.visible_rows() {
-        let line = tree_row(row, width, &app.palette);
-        lines.push(if Some(row.id) != selected {
-            line
-        } else {
-            // One style for the whole row, up to its right edge.
-            let style = match app.shown_focus() {
-                Focus::Tree => app.palette.strong(),
-                Focus::Detail => app.palette.weak(),
-            };
-            Line::styled(filled(&line.to_string(), width), style)
+        let style = (Some(row.id) == selected).then(|| match app.shown_focus() {
+            Focus::Tree => app.palette.strong(),
+            Focus::Detail => app.palette.weak(),
         });
+        lines.push(tree_row(row, width, &app.palette, style));
     }
     frame.render_widget(Paragraph::new(lines), area);
+    match &app.field {
+        Some(field) if field.target == Target::Search => draw_search(frame, app, field, area),
+        _ => {}
+    }
+}
+
+/// The search bar, in the title row of the tree.
+fn draw_search(frame: &mut Frame, app: &App, field: &Field, area: Rect) {
+    const SLASH: &str = " /";
+    const LEAST: usize = 8;
+    let width = usize::from(area.width);
+    let status = field.error.clone().unwrap_or_else(|| search_status(app));
+    let status = fit(&status, width - SLASH.len() - LEAST - 2);
+    let row = Rect { height: 1, ..area };
+    let line = Line::styled(ends(&SLASH[1..], &status, area.width), app.palette.accent());
+    frame.render_widget(line, row);
+    let place = Rect {
+        x: area.x + SLASH.len() as u16,
+        width: (width - SLASH.len() - status.width() - 2) as u16,
+        ..row
+    };
+    let cursor = field.render(place, frame.buffer_mut());
+    frame.set_cursor_position(cursor);
+}
+
+/// Which **Match** is selected, how many there are, and the **Filter**.
+fn search_status(app: &App) -> String {
+    let Some(search) = app.search() else {
+        return String::new();
+    };
+    let count = match (search.total, search.current) {
+        _ if search.text.is_empty() => String::new(),
+        (0, _) => "no match".into(),
+        (total, None) => format!("-/{total}"),
+        (total, Some(current)) => format!("{}/{total}", current + 1),
+    };
+    let filter = if search.filter { "  filter" } else { "" };
+    format!("{count}{filter}")
 }
 
 fn region_title(app: &App, region: Focus, width: u16) -> Line<'static> {
-    let title = match region {
-        Focus::Tree => TREE_TITLE,
-        Focus::Detail => DETAIL_TITLE,
+    let title = match (region, app.search()) {
+        (Focus::Tree, Some(search)) => {
+            ends(&format!("/{}", search.text), &search_status(app), width)
+        }
+        (Focus::Tree, None) if app.comments_hidden() => {
+            format!(
+                " {}",
+                fit(
+                    &format!("{TREE_TITLE}   comments hidden"),
+                    usize::from(width) - 1
+                )
+            )
+        }
+        (Focus::Tree, None) => format!(" {TREE_TITLE}"),
+        (Focus::Detail, _) => format!(" {DETAIL_TITLE}"),
     };
     let style = if app.shown_focus() == region {
         app.palette.strong()
     } else {
         app.palette.dim()
     };
-    Line::styled(filled(&format!(" {title}"), usize::from(width)), style)
+    Line::styled(filled(&title, usize::from(width)), style)
 }
 
-fn tree_row(row: &ViewRow, width: usize, palette: &Palette) -> Line<'static> {
+/// `selected` is the one style for the whole row, up to its right edge. The
+/// found letters stand out from it.
+fn tree_row(
+    row: &ViewRow,
+    width: usize,
+    palette: &Palette,
+    selected: Option<Style>,
+) -> Line<'static> {
     let marker = match row.fold {
         Some(Fold::Expanded) => '▾',
         Some(Fold::Collapsed) => '▸',
@@ -438,22 +507,53 @@ fn tree_row(row: &ViewRow, width: usize, palette: &Palette) -> Line<'static> {
     // Deep rows stop moving right, so their text stays readable.
     let indent = (row.depth as usize * 2).min(width / 2);
     let mut spans = vec![Span::raw(format!(" {:indent$}{marker} ", ""))];
+    let mut before = 0;
     let (text, style) = match row.kind {
-        ViewRowKind::Element => (format!("<{}>", row.text), Style::new()),
+        ViewRowKind::Element => {
+            before = "<".len();
+            (format!("<{}>", row.text), Style::new())
+        }
         ViewRowKind::Text { cdata } => {
             if cdata {
                 spans.push(Span::styled("CDATA ", palette.dim()));
             }
             (row.text.clone(), Style::new())
         }
-        ViewRowKind::Comment => (
-            format!("<!--{}-->", row.text),
-            palette.dim().add_modifier(Modifier::ITALIC),
-        ),
+        ViewRowKind::Comment => {
+            before = "<!--".len();
+            (
+                format!("<!--{}-->", row.text),
+                palette.dim().add_modifier(Modifier::ITALIC),
+            )
+        }
         ViewRowKind::Declaration(_) => (row.text.clone(), palette.dim()),
     };
     let used: usize = spans.iter().map(Span::width).sum();
-    spans.push(Span::styled(fit(&text, width.saturating_sub(used)), style));
+    let places: Vec<Range<usize>> = row
+        .matches
+        .iter()
+        .map(|place| place.start + before..place.end + before)
+        .collect();
+    let (text, places) = fit_places(&text, width.saturating_sub(used), &places);
+    let mut from = 0;
+    let found = palette.found(selected);
+    let mut found_spans = Vec::new();
+    for place in places {
+        spans.push(Span::styled(text[from..place.start].to_string(), style));
+        found_spans.push(spans.len());
+        spans.push(Span::styled(text[place.clone()].to_string(), found));
+        from = place.end;
+    }
+    spans.push(Span::styled(text[from..].to_string(), style));
+    if let Some(selected) = selected {
+        let used: usize = spans.iter().map(Span::width).sum();
+        spans.push(Span::raw(" ".repeat(width.saturating_sub(used))));
+        for (index, span) in spans.iter_mut().enumerate() {
+            if !found_spans.contains(&index) {
+                span.style = selected;
+            }
+        }
+    }
     Line::from(spans)
 }
 
@@ -581,7 +681,16 @@ fn breadcrumb(labels: &[&str], width: usize) -> String {
 /// do not all fit.
 fn hints(app: &App, width: usize) -> String {
     let mut hints: Vec<(u8, &str)> = Vec::new();
+    let filter = match app.search() {
+        Some(search) if search.filter => "filter off",
+        _ => "filter on",
+    };
+    let (tab_filter, f_filter) = (format!("tab {filter}"), format!("f {filter}"));
     if let Some(field) = &app.field {
+        if field.target == Target::Search {
+            hints = vec![(0, "enter go to match"), (2, &tab_filter), (1, "esc clear")];
+            return fitting(hints, width);
+        }
         hints.push((
             0,
             match field.target {
@@ -600,6 +709,11 @@ fn hints(app: &App, width: usize) -> String {
     }
     match app.focus {
         Focus::Tree => {
+            if app.search().is_some() {
+                hints.push((2, "n N next, previous"));
+                hints.push((2, &f_filter));
+                hints.push((1, "esc clear"));
+            }
             let folds = app.fold().is_some();
             let parent = app.parent().is_some();
             hints.push((2, "↑↓ move"));
@@ -616,6 +730,9 @@ fn hints(app: &App, width: usize) -> String {
             hints.push((6, "a insert"));
             hints.push((7, "d delete"));
             hints.push((4, "tab detail"));
+            if app.search().is_none() {
+                hints.push((8, "/ search"));
+            }
         }
         Focus::Detail => {
             if app.detail.parts.len() > 1 {
@@ -682,10 +799,18 @@ fn fitting(mut hints: Vec<(u8, &str)>, width: usize) -> String {
 /// Whitespace holding a line break or a tab becomes one space, or nothing at
 /// either end.
 fn fit(text: &str, width: usize) -> String {
+    fit_places(text, width, &[]).0
+}
+
+/// [`fit`], and where the `places` in `text`, given in order, are in it.
+fn fit_places(text: &str, width: usize, places: &[Range<usize>]) -> (String, Vec<Range<usize>>) {
+    let mut found: Vec<Range<usize>> = Vec::new();
+    let mut next = places.iter().peekable();
     let mut out = String::new();
     let mut used = 0;
     let mut rest = text;
     while let Some(first) = rest.chars().next() {
+        let start = text.len() - rest.len();
         let piece;
         let mut buffer = [0; 4];
         if first.is_whitespace() {
@@ -706,19 +831,34 @@ fn fit(text: &str, width: usize) -> String {
             piece = first.encode_utf8(&mut buffer);
         }
         used += piece.width();
+        let at = out.len();
         out.push_str(piece);
+        while next.next_if(|place| place.end <= start).is_some() {}
+        if next
+            .peek()
+            .is_some_and(|place| place.start < text.len() - rest.len())
+        {
+            match found.last_mut() {
+                Some(last) if last.end == at => last.end = out.len(),
+                _ => found.push(at..out.len()),
+            }
+        }
         if used > width {
             while used + 1 > width {
                 match out.pop() {
                     Some(c) => used -= c.width().unwrap_or(0),
-                    None => return out,
+                    None => return (out, Vec::new()),
                 }
             }
+            for place in &mut found {
+                place.end = place.end.min(out.len());
+            }
+            found.retain(|place| place.start < place.end);
             out.push('…');
-            return out;
+            return (out, found);
         }
     }
-    out
+    (out, found)
 }
 
 /// `text` with spaces up to `width` columns.
@@ -963,11 +1103,11 @@ mod tests {
 
     #[test]
     fn the_list_of_keys_fits_any_window() {
-        let rows = after(BOOKS, &[Char('?')], 80, 30);
+        let rows = after(BOOKS, &[Char('?')], 80, 35);
         assert_eq!(rows[2], " KEYS");
         assert!(rows[3].starts_with(" ↑ ↓  k j "), "{rows:#?}");
-        assert!(rows[26].contains("undo"), "{rows:#?}");
-        assert_eq!(rows[29], " esc close");
+        assert!(rows[31].contains("undo"), "{rows:#?}");
+        assert_eq!(rows[34], " esc close");
         let rows = after(BOOKS, &[Char('?'), End], 30, 10);
         assert_eq!(rows[7..9], [" ctrl+z", "   while typing: undo"]);
         assert!(rows[9].starts_with(" esc close  ↑↓ scr"), "{rows:#?}");
@@ -989,6 +1129,102 @@ mod tests {
             "s save  d discard  esc",
             "also when the window is too small"
         );
+    }
+
+    #[test]
+    fn a_search_shows_its_bar_its_count_and_the_found_letters() {
+        let mut app = app(BOOKS, 80, 14);
+        press(&mut app, &[Char('/')]);
+        assert_eq!(
+            screen(&mut app, 80, 14)[2]
+                .split('│')
+                .next()
+                .unwrap()
+                .trim(),
+            "/"
+        );
+        type_text(&mut app, "book");
+        let tree = |app: &mut App, row: usize| {
+            let row = screen(app, 80, 14).remove(row);
+            row.split('│').next().unwrap().trim_end().to_string()
+        };
+        let bar = tree(&mut app, 2);
+        assert!(bar.starts_with(" /book ") && bar.ends_with(" -/1"), "{bar}");
+        let mut terminal = Terminal::new(TestBackend::new(80, 14)).unwrap();
+        terminal.draw(|frame| draw(frame, &mut app)).unwrap();
+        terminal.backend_mut().assert_cursor_position((6, 2));
+        assert_eq!(
+            screen(&mut app, 80, 14)[13],
+            " enter go to match  tab filter on  esc clear"
+        );
+        press(&mut app, &[Tab]);
+        assert!(tree(&mut app, 2).ends_with(" 1/1  filter"));
+        assert_eq!(tree(&mut app, 3), " ▾ <catalog>");
+        assert_eq!(tree(&mut app, 4), "   ▸ <book id=\"b1\" lang=\"en\">");
+        assert_eq!(tree(&mut app, 5), "");
+        press(&mut app, &[Enter]);
+        assert!(tree(&mut app, 2).ends_with(" 1/1  filter"));
+        let keys = &screen(&mut app, 80, 14)[13];
+        assert!(keys.contains("n N next, previous  f filter off  esc clear"));
+
+        press(&mut app, &[Char('/')]);
+        type_text(&mut app, "x");
+        assert!(tree(&mut app, 2).ends_with(" no match  filter"));
+        press(&mut app, &[Esc, Char('C')]);
+        assert_eq!(tree(&mut app, 2), " DOCUMENT TREE   comments hidden");
+    }
+
+    #[test]
+    fn found_letters_stand_out_without_color_in_every_row() {
+        let mut app = app("<r><ab/><cab/></r>", 80, 10);
+        app.palette.color = false;
+        press(&mut app, &[Char('/'), Char('A'), Char('b'), Enter]);
+        // "   <ab>" is selected on row 4, "   <cab>" is on row 5.
+        for (keys, selected) in [(&[][..], Modifier::REVERSED), (&[Tab], Modifier::BOLD)] {
+            press(&mut app, keys);
+            let shown = buffer(&mut app, 80, 10);
+            let style = |x: u16, y: u16| shown[(x, y)].modifier;
+            assert_eq!(shown[(6, 4)].symbol(), "a");
+            assert!(style(5, 4).contains(selected));
+            assert_ne!(style(5, 4), style(6, 4), "selected");
+            assert_eq!(style(5, 4), style(8, 4));
+            assert_eq!(style(6, 5), Modifier::empty(), "c");
+            assert_eq!(style(7, 5), Modifier::BOLD | Modifier::UNDERLINED);
+            assert_eq!(style(8, 5), style(7, 5));
+            assert_eq!(style(9, 5), Modifier::empty());
+        }
+    }
+
+    #[test]
+    fn found_places_follow_the_text_when_it_is_cut() {
+        let places = |text: &str, width, wanted: &[Range<usize>]| {
+            let (out, places) = fit_places(text, width, wanted);
+            let found = places.iter().map(|p| out[p.clone()].to_string());
+            (out.clone(), found.collect::<Vec<_>>())
+        };
+        let check = |text: &str, width, wanted: &str, out: &str, found: &[&str]| {
+            let wanted: Vec<_> = text
+                .match_indices(wanted)
+                .map(|(at, found)| at..at + found.len())
+                .collect();
+            let found = found.iter().map(|f| f.to_string()).collect();
+            assert_eq!(places(text, width, &wanted), (out.to_string(), found));
+        };
+        check("abcab", 9, "ab", "abcab", &["ab", "ab"]);
+        check("abcabc", 5, "abc", "abca…", &["abca"]);
+        check("abcdef", 3, "ef", "ab…", &[]);
+        check("\n  a\n\tb", 9, "a\n\tb", "a b", &["a b"]);
+        check("一二三", 5, "二三", "一二…", &["二"]);
+    }
+
+    #[test]
+    fn a_narrow_window_searches_in_the_tree() {
+        let rows = after(BOOKS, &[Tab, Char('/'), Char('t')], 40, 10);
+        assert!(
+            rows[2].starts_with(" /t ") && rows[2].ends_with("-/6"),
+            "{rows:#?}"
+        );
+        assert_eq!(rows[9], " enter go to match  esc clear");
     }
 
     #[test]
@@ -1023,7 +1259,7 @@ mod tests {
         assert!(!rows.concat().contains('│'));
         assert_eq!(
             rows[9],
-            " ↑↓ move  enter edit  a insert  d delete  tab detail  ? keys  q quit"
+            " ↑↓ move  enter edit  a insert  d delete  tab detail  / search  ? keys  q quit"
         );
     }
 
@@ -1068,6 +1304,10 @@ mod tests {
             press(&mut app, &[Esc, Tab, End, Enter, Char(' '), Enter]);
             buffer(&mut app, width, height);
             press(&mut app, &[Esc, Esc, Char('a'), Char('<'), Enter]);
+            buffer(&mut app, width, height);
+            press(&mut app, &[Esc, Char('/'), Char('e'), Tab]);
+            buffer(&mut app, width, height);
+            press(&mut app, &[Char('é'), Char('一'), Char('一'), Enter]);
             buffer(&mut app, width, height);
             press(&mut app, &[Esc, Char('?'), End]);
             buffer(&mut app, width, height);
