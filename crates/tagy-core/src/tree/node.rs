@@ -92,10 +92,35 @@ pub(crate) struct Found(u32);
 
 impl Found {
     const MATCHES: u32 = 1 << 31;
+    const SHOWN: u32 = 1 << 30;
+    const SHOWS_INSIDE: u32 = 1 << 29;
+    const INSIDE: u32 = Self::SHOWS_INSIDE - 1;
 
-    pub fn new(matches: bool, inside: usize) -> Self {
-        let inside = u32::try_from(inside).expect("no more than there are ids");
-        Self(inside | if matches { Self::MATCHES } else { 0 })
+    /// For a Node with these children, which are done.
+    pub fn new(matches: bool, shown: bool, children: &[Node]) -> Self {
+        let mut found = 0;
+        for child in children {
+            found += child.found.total() as u32;
+        }
+        debug_assert!(found <= Self::INSIDE, "far more Nodes than fit in memory");
+        for (is_set, flag) in [
+            (matches, Self::MATCHES),
+            (shown, Self::SHOWN),
+            (
+                children.iter().any(|c| c.found.in_filter()),
+                Self::SHOWS_INSIDE,
+            ),
+        ] {
+            if is_set {
+                found |= flag;
+            }
+        }
+        Self(found)
+    }
+
+    /// This one again, after its children changed.
+    pub fn with_children(self, children: &[Node]) -> Self {
+        Self::new(self.matches(), self.0 & Self::SHOWN != 0, children)
     }
 
     /// Whether this Node is a **Match**.
@@ -105,11 +130,22 @@ impl Found {
 
     /// How many Matches are inside it.
     pub fn inside(self) -> usize {
-        (self.0 & !Self::MATCHES) as usize
+        (self.0 & Self::INSIDE) as usize
     }
 
     pub fn total(self) -> usize {
         usize::from(self.matches()) + self.inside()
+    }
+
+    /// Whether the **Filter** shows this Node: for itself, or for one
+    /// inside it.
+    pub fn in_filter(self) -> bool {
+        self.0 & (Self::SHOWN | Self::SHOWS_INSIDE) != 0
+    }
+
+    /// Whether the **Filter** shows a Node inside this one for itself.
+    pub fn shows_inside(self) -> bool {
+        self.0 & Self::SHOWS_INSIDE != 0
     }
 }
 

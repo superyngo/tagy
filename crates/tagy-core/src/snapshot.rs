@@ -25,7 +25,7 @@ pub struct Snapshot {
     /// The document differs from what was loaded or last saved
     /// (`Session::mark_saved`).
     pub unsaved: bool,
-    /// `None` while nothing is searched for.
+    /// `None` while nothing is searched for and the **Filter** is off.
     pub search: Option<SearchState>,
     pub comments_hidden: bool,
 }
@@ -34,6 +34,9 @@ pub struct Snapshot {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SearchState {
     pub text: String,
+    /// Whether only **Matches** and their ancestors are shown. Does nothing
+    /// while `text` is empty.
+    pub filter: bool,
     /// How many **Matches** there are.
     pub total: usize,
     /// Which of them is selected, from 0; `None` when the selected Node is

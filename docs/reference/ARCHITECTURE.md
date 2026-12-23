@@ -227,7 +227,11 @@ No `tagy-ffi`, `web/`, or `tagy-tauri` yet — each lands with the plan that fir
   un-**Remark** through `xml::content_error` on the typed text alone.
   `Search`, `NextMatch`, `PreviousMatch` and `ToggleComments` (M25) are view state: no undo step.
   Hidden **Comments** have no row; an edit that ends on one with a row shows them again
-  (`show_selected_comment`).
+  (`show_selected_comment`). `ToggleFilter` draws from `view::Filter` instead: its own open and
+  closed state, dropped at the end, and the Elements opened to show all their children (`whole`).
+  `Found` also tells whether the **Filter** shows a Node or one inside it. `Search::kept` holds what
+  was edited or added since; `Session::shown_from` moves the selection on to the next **Match** when
+  the **Filter** hides it.
 - `examples/smoke.rs`: a manual smoke-test binary, not a host — loads a file from argv and prints
   its rows with their fold marks, plus a round-trip check.
 

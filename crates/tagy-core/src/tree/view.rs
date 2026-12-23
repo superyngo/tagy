@@ -1,8 +1,8 @@
 //! View rows and the default collapse rule (W5 provisional, W8, W9,
 //! §View rows and collapse).
 
-use super::node::{DeclarationKind, LeafKind, Node, NodeId, NodeKind};
-use std::collections::HashMap;
+use super::node::{DeclarationKind, Found, LeafKind, Node, NodeId, NodeKind};
+use std::collections::{HashMap, HashSet};
 
 /// One row of the flattened tree, borrowing its Node: building the row's
 /// text is left to `Session::snapshot`, which does it only for the rows
@@ -39,9 +39,8 @@ pub struct CollapseState {
 }
 
 impl CollapseState {
-    pub fn toggle(&mut self, id: NodeId, default_collapsed: bool) {
-        let current = self.is_collapsed(id, default_collapsed);
-        self.overrides.insert(id, !current);
+    pub fn set(&mut self, id: NodeId, collapsed: bool) {
+        self.overrides.insert(id, collapsed);
     }
 
     pub fn is_collapsed(&self, id: NodeId, default_collapsed: bool) -> bool {
@@ -52,9 +51,41 @@ impl CollapseState {
     }
 }
 
+/// The view while the **Filter** is on. It has its own open and closed
+/// state, so ending it gives the tree back as it was.
+#[derive(Debug, Default)]
+pub(crate) struct Filter {
+    collapse: CollapseState,
+    /// Opened when nothing inside was shown for itself: these show all
+    /// their children.
+    whole: HashSet<NodeId>,
+}
+
+impl Filter {
+    pub fn set(&mut self, node: (NodeId, Found), collapsed: bool) {
+        let (id, found) = node;
+        self.collapse.set(id, collapsed);
+        if !collapsed && !found.shows_inside() {
+            self.whole.insert(id);
+        }
+    }
+
+    /// Whether the children of `parent` are all shown.
+    pub fn is_whole(&self, parent: &Node) -> bool {
+        self.whole.contains(&parent.id)
+    }
+
+    /// An Element with nothing to show inside is closed; others are open
+    /// until the user closes them.
+    fn is_collapsed(&self, node: &Node) -> bool {
+        !(self.is_whole(node) || node.found.shows_inside())
+            || self.collapse.is_collapsed(node.id, false)
+    }
+}
+
 /// An Element whose children include a non-whitespace Text node collapses
 /// into one row by default; an element-only Element expands.
-pub(crate) fn default_collapsed(node: &Node) -> bool {
+fn default_collapsed(node: &Node) -> bool {
     match &node.kind {
         NodeKind::Element { .. } => node.children.iter().any(|c| match &c.kind {
             NodeKind::Leaf(LeafKind::Text { content, .. }) => !content.trim().is_empty(),
@@ -71,6 +102,16 @@ pub(crate) struct View<'a> {
     pub text: &'a str,
     pub collapse: &'a CollapseState,
     pub comments_hidden: bool,
+    pub filter: Option<&'a Filter>,
+}
+
+impl View<'_> {
+    pub fn is_collapsed(&self, node: &Node) -> bool {
+        match self.filter {
+            Some(filter) => filter.is_collapsed(node),
+            None => self.collapse.is_collapsed(node.id, default_collapsed(node)),
+        }
+    }
 }
 
 /// Flattens the Document tree's top-level Nodes into View rows, honoring
@@ -79,7 +120,10 @@ pub(crate) struct View<'a> {
 /// (`edit::is_trailing_comment`, §Extent, M17).
 pub(crate) fn rows<'a>(nodes: &'a [Node], view: &View) -> Vec<Row<'a>> {
     let mut out = Vec::new();
-    push_siblings(nodes, 0, view, &mut out);
+    match view.filter {
+        Some(filter) => push_filtered(nodes, 0, false, (view, filter), &mut out),
+        None => push_siblings(nodes, 0, view, &mut out),
+    }
     out
 }
 
@@ -98,6 +142,30 @@ fn push<'a>(siblings: &'a [Node], index: usize, depth: u32, view: &View, out: &m
     out.push(Row { node, depth, fold });
     if fold == Some(Fold::Expanded) {
         push_siblings(&node.children, depth + 1, view, out);
+    }
+}
+
+/// Only what the **Filter** shows; every sibling when their parent is
+/// `whole`.
+fn push_filtered<'a>(
+    siblings: &'a [Node],
+    depth: u32,
+    whole: bool,
+    (view, filter): (&View, &Filter),
+    out: &mut Vec<Row<'a>>,
+) {
+    for (index, node) in siblings.iter().enumerate() {
+        if !(whole || node.found.in_filter())
+            || !has_row(siblings, index, view.text, view.comments_hidden)
+        {
+            continue;
+        }
+        let fold = fold(node, view);
+        out.push(Row { node, depth, fold });
+        if fold == Some(Fold::Expanded) {
+            let whole = filter.is_whole(node);
+            push_filtered(&node.children, depth + 1, whole, (view, filter), out);
+        }
     }
 }
 
@@ -124,13 +192,11 @@ fn fold(node: &Node, view: &View) -> Option<Fold> {
     if nothing_to_show {
         return None;
     }
-    Some(
-        if view.collapse.is_collapsed(node.id, default_collapsed(node)) {
-            Fold::Collapsed
-        } else {
-            Fold::Expanded
-        },
-    )
+    Some(if view.is_collapsed(node) {
+        Fold::Collapsed
+    } else {
+        Fold::Expanded
+    })
 }
 
 #[cfg(test)]
@@ -152,6 +218,7 @@ mod tests {
             text: src,
             collapse: &CollapseState::default(),
             comments_hidden: false,
+            filter: None,
         };
         rows(&nodes, &view)
             .iter()

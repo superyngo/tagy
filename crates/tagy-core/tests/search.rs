@@ -260,6 +260,173 @@ fn an_edit_that_ends_on_a_comment_shows_them_all() {
     assert_eq!(selected(&session).text, "<b/>");
 }
 
+// --- Filter -------------------------------------------------------------------
+
+/// `LIBRARY`, `text` searched for, the filter on.
+fn filtered(text: &str) -> Session {
+    let mut session = load(LIBRARY);
+    select(&mut session, "lib");
+    search(&mut session, text);
+    session.dispatch(Intent::ToggleFilter).unwrap();
+    session
+}
+
+const PRICES: [&str; 9] = [
+    "Price list",
+    "lib",
+    "book id=\"b1\"",
+    "price cur=\"USD\"",
+    "note",
+    "a <price>",
+    "no price here",
+    "book id=\"b2\"",
+    "title",
+];
+
+#[test]
+fn the_filter_shows_matches_and_their_ancestors() {
+    let session = filtered("price");
+    assert_eq!(texts(&session)[..9], PRICES);
+    assert_eq!(texts(&session)[9..], ["Cheap PRICES"]);
+    assert!(session.snapshot(0..0).search.unwrap().filter);
+    assert_eq!(texts(&filtered("shop")), ["lib", "shop"]);
+}
+
+#[test]
+fn ending_the_filter_gives_the_tree_back() {
+    let mut session = load(LIBRARY);
+    let b1 = id(&session, "book id=\"b1\"");
+    session.dispatch(Intent::ToggleCollapse(b1)).unwrap();
+    select(&mut session, "lib");
+    let before = texts(&session);
+    for end in [Intent::ToggleFilter, Intent::Search(String::new())] {
+        search(&mut session, "price");
+        session.dispatch(Intent::ToggleFilter).unwrap();
+        // Closing something while filtered is forgotten too.
+        let title = id(&session, "title");
+        session.dispatch(Intent::ToggleCollapse(title)).unwrap();
+        assert_ne!(texts(&session), before);
+        session.dispatch(end.clone()).unwrap();
+        assert_eq!(texts(&session), before);
+        if matches!(end, Intent::Search(_)) {
+            let state = session.snapshot(0..0).search.expect("the filter waits");
+            assert!(state.filter && state.total == 0);
+        }
+    }
+    // Only what is around the selection opens.
+    search(&mut session, "price");
+    select(&mut session, "lib");
+    session.dispatch(Intent::NextMatch).unwrap();
+    assert_eq!(selected(&session).text, "price cur=\"USD\"");
+    session.dispatch(Intent::ToggleFilter).unwrap();
+    assert_eq!(selected(&session).text, "price cur=\"USD\"");
+}
+
+#[test]
+fn a_match_opens_to_everything_in_it() {
+    let mut session = filtered("book");
+    let books = ["lib", "book id=\"b1\"", "book id=\"b2\""];
+    assert_eq!(texts(&session), books);
+    let b1 = id(&session, books[1]);
+    assert_eq!(all(&session).rows[1].fold, Some(tagy_core::Fold::Collapsed));
+    session.dispatch(Intent::ToggleCollapse(b1)).unwrap();
+    let open = [books[0], books[1], "price cur=\"USD\"", "note", books[2]];
+    assert_eq!(texts(&session), open);
+    // An edit in there leaves the rest in place.
+    select(&mut session, "price cur=\"USD\"");
+    let price = selected(&session).id;
+    session
+        .dispatch(Intent::RenameTag(price, "cost".into()))
+        .unwrap();
+    assert_eq!(texts(&session)[2..4], ["cost cur=\"USD\"", "note"]);
+    session.dispatch(Intent::DeleteNode(price)).unwrap();
+    assert_eq!(selected(&session).text, "note", "the next one in there");
+}
+
+#[test]
+fn turning_the_filter_on_selects_the_next_match_when_it_hides_the_selection() {
+    for (text, from, expected) in [
+        ("price", "shop", "Price list"),
+        ("price", "book id=\"b2\"", "book id=\"b2\""),
+        ("title", "book id=\"b1\"", "title"),
+    ] {
+        let mut session = load(LIBRARY);
+        select(&mut session, from);
+        search(&mut session, text);
+        session.dispatch(Intent::ToggleFilter).unwrap();
+        assert_eq!(selected(&session).text, expected, "{from}");
+    }
+    let session = filtered("nowhere");
+    let snapshot = all(&session);
+    assert!(snapshot.rows.is_empty());
+    assert_eq!(snapshot.selection.unwrap().row, None);
+}
+
+#[test]
+fn an_edited_or_new_node_stays_shown_until_the_search_changes() {
+    let mut session = filtered("shop");
+    let shop = id(&session, "shop");
+    select(&mut session, "shop");
+    session
+        .dispatch(Intent::RenameTag(shop, "store".into()))
+        .unwrap();
+    assert_eq!(texts(&session), ["lib", "store"]);
+    assert_eq!(count(&session), (None, 0));
+    let insert = Intent::InsertNode(shop, After, "<x/><y/>".into());
+    session.dispatch(insert).unwrap();
+    assert_eq!(texts(&session), ["lib", "store", "x", "y"]);
+    assert_eq!(selected(&session).text, "x");
+    session.dispatch(Intent::Undo).unwrap();
+    session.dispatch(Intent::Undo).unwrap();
+    assert_eq!(texts(&session), ["lib", "shop"]);
+    session.dispatch(Intent::Redo).unwrap();
+    assert_eq!(selected(&session).text, "store");
+    search(&mut session, "sho");
+    assert!(texts(&session).is_empty());
+}
+
+#[test]
+fn deleting_in_the_filter_goes_to_the_next_match() {
+    let mut session = filtered("price");
+    let price = "price cur=\"USD\"";
+    for (row, expected) in [
+        (price, "note"),           // the next row beside it
+        ("note", "no price here"), // <book> goes too: nothing left inside
+        ("no price here", "book id=\"b2\""),
+        ("title", "Price list"), // none after it
+    ] {
+        select(&mut session, row);
+        let id = selected(&session).id;
+        session.dispatch(Intent::DeleteNode(id)).unwrap();
+        assert_eq!(selected(&session).text, expected, "after {row}");
+    }
+}
+
+#[test]
+fn deleting_the_last_match_still_selects_something() {
+    let mut session = load("<!--a-->\n<r/>");
+    select(&mut session, "a");
+    let a = selected(&session).id;
+    search(&mut session, "a");
+    session.dispatch(Intent::ToggleFilter).unwrap();
+    session.dispatch(Intent::DeleteNode(a)).unwrap();
+    assert_eq!(texts(&session), ["r"]);
+    assert_eq!(selected(&session).text, "r");
+}
+
+#[test]
+fn a_move_that_could_pass_hidden_nodes_is_refused() {
+    let mut session = filtered("price");
+    let id = id(&session, "note");
+    let up = Intent::Move(id, MoveDirection::Up);
+    assert_eq!(
+        session.dispatch(up.clone()).unwrap_err().message,
+        "end the filter first: this could pass Nodes it hides"
+    );
+    session.dispatch(Intent::ToggleFilter).unwrap();
+    session.dispatch(up).unwrap();
+}
+
 // --- View state only -----------------------------------------------------------
 
 #[test]
@@ -269,6 +436,7 @@ fn looking_changes_no_byte_and_is_no_step() {
         Intent::Search("price".into()),
         Intent::NextMatch,
         Intent::PreviousMatch,
+        Intent::ToggleFilter,
         Intent::ToggleComments,
         Intent::ToggleComments,
         Intent::Search(String::new()),
@@ -335,15 +503,20 @@ fn a_long_random_sequence_keeps_the_selection_in_view() {
                     Some(Intent::NextMatch)
                 }
                 1 => Some(Intent::ToggleComments),
+                7 | 8 => Some(Intent::ToggleFilter),
                 2 | 3 => Some(Intent::NextMatch),
                 4 => Some(Intent::PreviousMatch),
                 5 | 6 => {
                     let rows = all(&session).rows;
-                    let row = &rows[random.below(rows.len())];
-                    Some(Intent::ToggleCollapse(row.id))
+                    let row = rows.get(random.below(rows.len().max(1)));
+                    row.map(|row| Intent::ToggleCollapse(row.id))
                 }
                 _ => None,
             };
+            // The filter found nothing: only another view helps.
+            if all(&session).rows.is_empty() {
+                session.dispatch(Intent::ToggleFilter).unwrap();
+            }
             let rows = all(&session).rows;
             let row = rows[random.below(rows.len())].id;
             let is_view = view.is_some();
@@ -355,9 +528,15 @@ fn a_long_random_sequence_keeps_the_selection_in_view() {
             let done = session.dispatch(intent.clone()).is_ok();
             assert!(done && !is_view || session.serialize() == before);
             edits += usize::from(done && !is_view);
-            assert!(!selected(&session).text.is_empty(), "{intent:?}");
+            let snapshot = all(&session);
+            let selection = snapshot.selection.expect("a selection");
+            let shown = selection.row.is_some() || snapshot.rows.is_empty();
+            assert!(shown, "seed {seed}: {intent:?}");
         }
-        assert!(edits > 100, "seed {seed}: only {edits} edits");
+        assert!(edits > 50, "seed {seed}: only {edits} edits");
+        if all(&session).search.is_some_and(|search| search.filter) {
+            session.dispatch(Intent::ToggleFilter).unwrap();
+        }
         while session.dispatch(Intent::Undo).is_ok() {
             selected(&session);
         }

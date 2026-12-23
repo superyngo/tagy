@@ -4,6 +4,7 @@
 
 ### 2026-12-23
 
+- feat: filter the tree in the core — M25, task 2: only Matches and their ancestors; a Match opens to everything in it, edited Nodes stay shown, and ending it gives the tree back; records that moving equal comments can repeat a hidden ID (O49)
 - feat: search and hide Comments in the core — M25, task 1: finds a text in every row and Trailing comment, steps through the Matches, and hides all Comments; an edit searches again only what it changed
 - docs: draft the search and filter plan (tagy-core M25, tagy-tui 3)
 - fix: edit an emptied comment or CDATA text; refuse blank text beside the root — typing into an emptied comment was refused with "expected the root element"; `MoveTo` panicked (O47, O48)

@@ -4,9 +4,10 @@
 //! counts only the part it parsed again, and stepping from Match to Match
 //! needs no list of them.
 
-use super::node::{Found, LeafKind, Node, NodeKind};
+use super::node::{Found, LeafKind, Node, NodeId, NodeKind};
 use super::view;
 use crate::edit::{self, Run};
+use std::collections::HashSet;
 use std::ops::Range;
 
 /// What is searched for, and among which rows.
@@ -15,6 +16,9 @@ pub(crate) struct Search {
     text: String,
     lowered: String,
     pub comments_hidden: bool,
+    /// Nodes the **Filter** shows although they are no Match: edited or new
+    /// since it was turned on.
+    pub kept: HashSet<NodeId>,
 }
 
 impl Search {
@@ -69,8 +73,20 @@ impl Search {
         for depth in (1..=run.parent_path.len()).rev() {
             let (&index, path) = run.parent_path[..depth].split_last().expect("not empty");
             let node = &mut children_mut(nodes, path)[index];
-            node.found = Found::new(node.found.matches(), total(&node.children));
+            node.found = node.found.with_children(&node.children);
         }
+    }
+
+    /// Has the **Filter** show the Node at `path`, Match or not.
+    pub fn keep(&mut self, nodes: &mut [Node], source: &str, path: &[usize]) {
+        self.kept.insert(edit::node_at(nodes, path).id);
+        let (&index, parent_path) = path.split_last().expect("path to a Node is never empty");
+        let run = Run {
+            parent_path: parent_path.to_vec(),
+            range: index..index + 1,
+            tags_only: true,
+        };
+        self.count_run(nodes, source, &run);
     }
 
     fn count(&self, siblings: &mut [Node], source: &str, buffers: &mut Buffers) {
@@ -83,7 +99,11 @@ impl Search {
     /// Searches one Node, whose children are done.
     fn find(&self, siblings: &mut [Node], index: usize, source: &str, buffers: &mut Buffers) {
         let matches = self.matches(siblings, index, source, buffers);
-        siblings[index].found = Found::new(matches, total(&siblings[index].children));
+        let node = &siblings[index];
+        let shown = matches
+            || self.kept.contains(&node.id)
+                && view::has_row(siblings, index, source, self.comments_hidden);
+        siblings[index].found = Found::new(matches, shown, &node.children);
     }
 
     /// Whether the row of `siblings[index]` has the text, or its **Trailing

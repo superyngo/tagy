@@ -36,10 +36,10 @@ use crate::snapshot::{
     Crumb, Detail, DetailBody, SearchState, Selection, Snapshot, TrailingComment, ViewRow,
 };
 use crate::syntax::xml;
-use crate::tree::node::{LeafKind, Node, NodeId, NodeKind};
+use crate::tree::node::{Found, LeafKind, Node, NodeId, NodeKind};
 use crate::tree::project::{self, AttributeSpans};
 use crate::tree::search::{self, Search};
-use crate::tree::view::{self, CollapseState, View};
+use crate::tree::view::{self, CollapseState, Filter, View};
 use std::ops::Range;
 
 /// Why `Session::load` refused a file.
@@ -143,6 +143,10 @@ pub enum Intent {
     /// the first. Refused when there is none.
     NextMatch,
     PreviousMatch,
+    /// Shows only **Matches** and their ancestors, or everything again. Does
+    /// nothing until there is a text to search for. When it hides the
+    /// selected Node, the next Match is selected.
+    ToggleFilter,
     /// Hides or shows every Comment. A **Trailing comment** stays in the
     /// Detail panel.
     ToggleComments,
@@ -178,6 +182,8 @@ pub struct Session {
     nodes: Vec<Node>,
     collapse: CollapseState,
     search: Search,
+    /// Waits for a text to search for: see `Session::filter`.
+    filter: Option<Filter>,
     selected: Option<NodeId>,
     /// Where `selected` was last found. Only a first guess: `locate` checks
     /// that it is still there, which saves a walk through a large tree.
@@ -209,6 +215,7 @@ impl Session {
             nodes,
             collapse: CollapseState::default(),
             search: Search::default(),
+            filter: None,
             selected: None,
             selected_path: Vec::new(),
             next_id,
@@ -225,13 +232,14 @@ impl Session {
             }
             Intent::ToggleCollapse(id) => {
                 if let Some(node) = find(&self.nodes, id) {
-                    let default = view::default_collapsed(node);
-                    self.collapse.toggle(id, default);
+                    let collapsed = !self.view().is_collapsed(node);
                     // The selection never disappears into a collapsed Element.
-                    let hides_selection = self.collapse.is_collapsed(id, default)
+                    let hides_selection = collapsed
                         && self
                             .selected
                             .is_some_and(|selected| find(&node.children, selected).is_some());
+                    let node = (id, node.found);
+                    self.set_collapsed(node, collapsed);
                     if hides_selection {
                         self.selected_path = self.locate(id).unwrap_or_default();
                         self.selected = Some(id);
@@ -254,6 +262,9 @@ impl Session {
             Intent::Unwrap(id) => self.unwrap(id),
             Intent::Remark(ids) => self.remark(ids),
             Intent::Unremark(id) => self.unremark(id),
+            Intent::Move(..) if self.filter().is_some() => Err(refusal(
+                "end the filter first: this could pass Nodes it hides",
+            )),
             Intent::Move(id, direction) => self.mv(id, direction),
             Intent::MoveTo(id, target, position) => self.move_to(id, target, position),
             Intent::Undo => {
@@ -263,8 +274,9 @@ impl Session {
                     .ok_or_else(|| refusal("nothing to undo"))?;
                 let place = place.clone();
                 self.show_selected_comment(&place, selected);
-                let path = selected.and_then(|id| edit::locate_near(&self.nodes, &place, id));
                 self.check();
+                let path = selected.and_then(|id| edit::locate_near(&self.nodes, &place, id));
+                let path = path.map(|path| self.kept(path));
                 self.select(selected, path);
                 Ok(())
             }
@@ -275,18 +287,31 @@ impl Session {
                     .ok_or_else(|| refusal("nothing to redo"))?;
                 let place = place.clone();
                 self.show_selected_comment(&place, selected);
-                let path = selected.and_then(|id| edit::locate_near(&self.nodes, &place, id));
                 self.check();
+                let path = selected.and_then(|id| edit::locate_near(&self.nodes, &place, id));
+                let path = path.map(|path| self.kept(path));
                 self.select(selected, path);
                 Ok(())
             }
             Intent::Search(text) => {
-                self.search.set_text(text);
-                self.search.count_all(&mut self.nodes, &self.text);
+                if text != self.search.text() {
+                    let filtered = self.filter().is_some();
+                    self.search.set_text(text);
+                    self.search.kept.clear();
+                    self.search.count_all(&mut self.nodes, &self.text);
+                    self.filter = self.filter.take().map(|_| Filter::default());
+                    if filtered && self.filter().is_none() {
+                        self.select_again();
+                    }
+                }
                 Ok(())
             }
             Intent::NextMatch => self.step(true),
             Intent::PreviousMatch => self.step(false),
+            Intent::ToggleFilter => {
+                self.toggle_filter();
+                Ok(())
+            }
             Intent::ToggleComments => {
                 self.hide_comments(!self.search.comments_hidden);
                 Ok(())
@@ -315,6 +340,80 @@ impl Session {
         Ok(())
     }
 
+    /// The **Filter**, while it is on and there is a text to search for.
+    fn filter(&self) -> Option<&Filter> {
+        self.filter.as_ref().filter(|_| self.search.is_on())
+    }
+
+    fn view(&self) -> View<'_> {
+        View {
+            text: &self.text,
+            collapse: &self.collapse,
+            comments_hidden: self.search.comments_hidden,
+            filter: self.filter(),
+        }
+    }
+
+    fn set_collapsed(&mut self, node: (NodeId, Found), collapsed: bool) {
+        match &mut self.filter {
+            Some(filter) if self.search.is_on() => filter.set(node, collapsed),
+            _ => self.collapse.set(node.0, collapsed),
+        }
+    }
+
+    fn toggle_filter(&mut self) {
+        if self.filter.take().is_none() {
+            self.filter = Some(Filter::default());
+            let path = self.selected.and_then(|id| self.locate(id).ok());
+            if self.search.is_on() && !path.is_some_and(|path| self.is_shown(&path)) {
+                // Without a Match there is nothing to select.
+                let _ = self.step(true);
+            }
+        } else {
+            if !self.search.kept.is_empty() {
+                self.search.kept.clear();
+                self.search.count_all(&mut self.nodes, &self.text);
+            }
+            self.select_again();
+        }
+    }
+
+    /// Opens what is closed around the selected Node.
+    fn select_again(&mut self) {
+        let path = self.selected.and_then(|id| self.locate(id).ok());
+        self.select(self.selected, path);
+    }
+
+    /// Whether the **Filter** leaves the Node at `path` its row.
+    fn is_shown(&self, path: &[usize]) -> bool {
+        let Some(filter) = self.filter() else {
+            return true;
+        };
+        let mut siblings = &self.nodes;
+        let mut whole = false;
+        path.iter().all(|&index| {
+            let node = &siblings[index];
+            let shown = whole || node.found.in_filter();
+            (siblings, whole) = (&node.children, filter.is_whole(node));
+            shown
+        })
+    }
+
+    /// `path`, or the next **Match** when the **Filter** hides that Node.
+    /// Without any Match it is shown after all: something must be selected.
+    fn shown_from(&mut self, path: Vec<usize>) -> Vec<usize> {
+        if self.is_shown(&path) {
+            return path;
+        }
+        let total = search::total(&self.nodes);
+        if total == 0 {
+            self.search.keep(&mut self.nodes, &self.text, &path);
+            return path;
+        }
+        let number = search::before(&self.nodes, &path) % total;
+        search::nth(&self.nodes, number).expect("one of the total")
+    }
+
     /// A selected Comment gives the selection to the next sibling with a
     /// row, else the previous one, else the parent.
     fn hide_comments(&mut self, hide: bool) {
@@ -322,19 +421,21 @@ impl Session {
         if self.search.is_on() {
             self.search.count_all(&mut self.nodes, &self.text);
         }
+        if !hide {
+            return;
+        }
         let Some(mut path) = self.selected.and_then(|id| self.locate(id).ok()) else {
             return;
         };
-        if !hide || !edit::is_comment(node_at(&self.nodes, &path)) {
-            return;
-        }
-        let index = path.pop().expect("path to a Node is never empty");
-        let siblings = children_at(&self.nodes, &path);
-        path.extend(
-            (index..siblings.len())
+        if edit::is_comment(node_at(&self.nodes, &path)) {
+            let index = path.pop().expect("path to a Node is never empty");
+            let siblings = children_at(&self.nodes, &path);
+            let near = (index..siblings.len())
                 .chain((0..index).rev())
-                .find(|&i| view::has_row(siblings, i, &self.text, true)),
-        );
+                .find(|&i| self.has_row(siblings, i));
+            path.extend(near);
+        }
+        let path = self.shown_from(path);
         self.select(Some(node_at(&self.nodes, &path).id), Some(path));
     }
 
@@ -363,6 +464,12 @@ impl Session {
     /// Makes `edit` and selects `selected`, or the nearest
     /// Node that has a View row.
     fn commit(&mut self, edit: Edit, selected: Option<NodeId>) {
+        if self.filter().is_some() {
+            let old = &children_at(&self.nodes, &edit.run.parent_path)[edit.run.range.clone()];
+            let is_new = |id: &NodeId| old.iter().all(|node| node.id != *id);
+            let new = edit.nodes.iter().map(|node| node.id).filter(is_new);
+            self.search.kept.extend(new);
+        }
         let part = Part::make(&mut self.text, &mut self.nodes, &self.search, edit);
         let changed = part.changes_something();
         self.finish(vec![part], changed, selected);
@@ -375,6 +482,13 @@ impl Session {
         let place = parts[parts.len() - 1].place();
         self.show_selected_comment(place, selected);
         let path = selected.and_then(|id| self.visible(place, id));
+        // Otherwise a neighbor of what was taken away.
+        let edited =
+            selected == self.selected || selected.is_some_and(|id| self.search.kept.contains(&id));
+        let path = path.map(|path| match edited {
+            true => self.kept(path),
+            false => self.shown_from(path),
+        });
         let selected = path.as_ref().map(|path| node_at(&self.nodes, path).id);
         if changed {
             self.history.record(parts, self.selected, selected);
@@ -397,9 +511,18 @@ impl Session {
         };
         let near = next
             .chain((0..index).rev())
-            .find(|&i| view::has_row(siblings, i, &self.text, self.search.comments_hidden));
+            .find(|&i| self.has_row(siblings, i));
         path.extend(near);
         (!path.is_empty()).then_some(path)
+    }
+
+    /// `path`, to a Node that is edited or new: the **Filter** shows it until
+    /// the search changes.
+    fn kept(&mut self, path: Vec<usize>) -> Vec<usize> {
+        if self.filter().is_some() {
+            self.search.keep(&mut self.nodes, &self.text, &path);
+        }
+        path
     }
 
     /// After every change, in debug builds only: it takes as long as a load.
@@ -421,11 +544,15 @@ impl Session {
         self.selected_path = path.unwrap_or_default();
         for depth in 1..self.selected_path.len() {
             let ancestor = node_at(&self.nodes, &self.selected_path[..depth]);
-            let default = view::default_collapsed(ancestor);
-            if self.collapse.is_collapsed(ancestor.id, default) {
-                self.collapse.toggle(ancestor.id, default);
+            if self.view().is_collapsed(ancestor) {
+                let ancestor = (ancestor.id, ancestor.found);
+                self.set_collapsed(ancestor, false);
             }
         }
+    }
+
+    fn has_row(&self, siblings: &[Node], index: usize) -> bool {
+        view::has_row(siblings, index, &self.text, self.search.comments_hidden)
     }
 
     /// Where `id` is; found at once when it is the selected Node.
@@ -438,7 +565,8 @@ impl Session {
 
     /// What to select once `edit` has taken away the siblings `gone`: the
     /// selection itself if it is still there, else the next sibling with a
-    /// View row, else the previous one, else the parent.
+    /// View row, else the previous one, else the parent. A sibling the
+    /// **Filter** hides comes last: `finish` goes on from there.
     fn selection_after_removal(&self, edit: &Edit, gone: Range<usize>) -> Option<NodeId> {
         let selected = self.selected?;
         let siblings = children_at(&self.nodes, &edit.run.parent_path);
@@ -448,15 +576,22 @@ impl Session {
         if stays(selected) {
             return Some(selected);
         }
-        (gone.end..siblings.len())
-            .chain((0..gone.start).rev())
-            .filter(|&i| view::has_row(siblings, i, &self.text, self.search.comments_hidden))
-            .map(|i| siblings[i].id)
-            .find(|&id| stays(id))
-            .or_else(|| {
-                let path = &edit.run.parent_path;
-                (!path.is_empty()).then(|| node_at(&self.nodes, path).id)
-            })
+        let path = &edit.run.parent_path;
+        let parent = (!path.is_empty()).then(|| node_at(&self.nodes, path));
+        let all_shown = self
+            .filter()
+            .is_none_or(|filter| parent.is_some_and(|parent| filter.is_whole(parent)));
+        let near = |hidden_too: bool| {
+            (gone.end..siblings.len())
+                .chain((0..gone.start).rev())
+                .filter(|&i| self.has_row(siblings, i))
+                .filter(|&i| hidden_too || siblings[i].found.in_filter())
+                .map(|i| siblings[i].id)
+                .find(|&id| stays(id))
+        };
+        near(all_shown)
+            .or(parent.map(|parent| parent.id))
+            .or_else(|| near(true))
     }
 
     /// `EditText`: replaces a Text node's (CDATA included) content span.
@@ -989,7 +1124,7 @@ impl Session {
         )?;
         let children = &children_at(&self.nodes, &parent_path)[index].children;
         let selected = (0..children.len())
-            .filter(|&i| view::has_row(children, i, &self.text, self.search.comments_hidden))
+            .filter(|&i| self.has_row(children, i))
             .map(|i| children[i].id)
             .find(|&id| find(&edit.nodes, id).is_some())
             .or_else(|| self.selection_after_removal(&edit, index..index + 1));
@@ -1379,6 +1514,9 @@ impl Session {
             .filter(|&id| find(&carried_old, id).is_some())
             .or_else(|| self.selection_after_removal(&removal, gone));
 
+        if self.filter().is_some() {
+            self.search.kept.insert(moved);
+        }
         let text_before = self.text.clone();
         let removed = Part::make(&mut self.text, &mut self.nodes, &self.search, removal);
         let placement =
@@ -1457,12 +1595,7 @@ impl Session {
     /// Session seam); a strict subset of the spec's full Snapshot, see
     /// `crate::snapshot`.
     pub fn snapshot(&self, range: Range<usize>) -> Snapshot {
-        let view = View {
-            text: &self.text,
-            collapse: &self.collapse,
-            comments_hidden: self.search.comments_hidden,
-        };
-        let all = view::rows(&self.nodes, &view);
+        let all = view::rows(&self.nodes, &self.view());
         let total_rows = all.len();
         let start = range.start.min(total_rows);
         let end = range.end.min(total_rows).max(start);
@@ -1490,8 +1623,9 @@ impl Session {
 
     fn search_state(&self) -> Option<SearchState> {
         let path = self.selected.and_then(|id| self.locate(id).ok());
-        self.search.is_on().then(|| SearchState {
+        (self.search.is_on() || self.filter.is_some()).then(|| SearchState {
             text: self.search.text().to_string(),
+            filter: self.filter.is_some(),
             total: search::total(&self.nodes),
             current: path
                 .filter(|path| node_at(&self.nodes, path).found.matches())

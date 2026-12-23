@@ -113,7 +113,7 @@ Each ends in one commit with its docs.
       `ToggleComments`. → verify: tests first, for tag, **Attribute**, text, CDATA, **Comment**,
       **Declaration** and **Trailing comment**; the update after an edit equals a full search in
       the random edit sequence, undo and redo included; nothing changes the text or `unsaved`.
-- [ ] **2. Core: filter.** `ToggleFilter` and rules 4-6. → verify: every shown row is a **Match**,
+- [x] **2. Core: filter.** `ToggleFilter` and rules 4-6. → verify: every shown row is a **Match**,
       an ancestor, inside an opened **Match**, or edited; ending it restores rows and folds; the
       random edit sequence runs with the filter and hidden **Comments** switched at random.
 - [ ] **3. TUI.** Bar, keys, title row, found letters. → verify: key tests on the drawn screen,
