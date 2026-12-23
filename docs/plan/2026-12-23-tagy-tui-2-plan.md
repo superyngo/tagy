@@ -1,6 +1,6 @@
 # tagy-tui 2: edit and save
 
-Status: In progress — approved 2026-12-23, all three questions as recommended
+Status: Done — approved 2026-12-23, all three questions as recommended
 
 **Goal:** change an XML file in `tagy` and save it: edit values, add, delete, move, **Wrap** and
 **Remark** **Nodes**, undo and redo, and never lose work by accident. This is step 3 of the UI work,
@@ -152,7 +152,7 @@ Each ends in one commit with its docs. After task 2 the program is usable.
       a file changed on disk; saving without an edit gives the same bytes.
 - [x] **3. Change the structure.** `a`, `d`, `K` `J`, `t` `T`, `r`, `c` `v` in the tree, and `?`.
       → verify: key tests for each, refusals included, and each followed by `z`.
-- [ ] **4. The real program.** Drive the release build in a terminal at 80x24 and 50x15: edit,
+- [x] **4. The real program.** Drive the release build in a terminal at 80x24 and 50x15: edit,
       paste several lines, save, compare the file with `diff`, quit with and without saving; Chinese
       text in the field; the time of one edit on the 10 MB file. `README.md`, `ARCHITECTURE.md`,
       `development.md`, `CHANGELOG.md`, close O40.
@@ -178,3 +178,32 @@ Each ends in one commit with its docs. After task 2 the program is usable.
 3. **`Enter` saves the field, `Ctrl+J` breaks the line?** Recommended: yes; most values are one line,
    and `Enter` then means the same in every field. The other way is `Enter` for a new line and
    `Ctrl+S` to save in text and **Comments**.
+
+## Owner's check in a real terminal
+
+On a copy of an XML file, in the terminal you normally use:
+
+1. `enter` on a text, type Chinese with your input method: its window opens at the cursor.
+2. Copy three lines elsewhere and paste them into that field: nothing is saved until `enter`.
+3. `c` on a **Node**, then paste in another program. Some terminals ignore this; `v` works anyway.
+4. Change something, `w`, and compare with the original: only that changed.
+5. Change something, `q`: it asks. Try `esc`, then `d`.
+6. `?` at your usual window size.
+
+## Result
+
+2026-12-23. All tests of both crates pass, with clippy, format and wasm clean. The release build ran
+in `tmux` at 80x24 and 50x15 on a file with a byte-order mark, CRLF and Chinese text: only the edited
+places differ in the saved file. A read-only file, and one changed by another program, were not
+overwritten unasked. Copy reached the terminal's clipboard.
+
+On a 10 MB file moving around takes what it did before (medians under 45 ms); an edit takes about
+0.4 s from key to screen, an undo 0.3 s (O33).
+
+Differences from the plan:
+
+- A **Leaf node** with a **Trailing comment** also has lines to choose, so its comment can be edited.
+- `+ Attribute` shows only while the **Detail panel** has the focus.
+- The core also exports `check_name`, so a bad **Attribute** name is refused before its value is asked.
+- A move that would join two texts, found while driving the real program, has its own message.
+- A read-only file is found by trying to open it for writing, not by its permission bits.

@@ -1150,5 +1150,18 @@ mod tests {
             println!("{name}: median {:?}, worst {:?}", times[5], times[10]);
             assert!(times[5].as_millis() < 50, "{name}");
         }
+        // Edits have no target yet: O33.
+        press(&mut app, &[Home, Right, Down]);
+        for (name, keys) in [
+            ("edit a tag", &[Enter, Char('x'), Enter][..]),
+            ("delete a Node", &[Char('d')]),
+            ("undo", &[Char('z')]),
+        ] {
+            let start = std::time::Instant::now();
+            press(&mut app, keys);
+            terminal.draw(|frame| draw(frame, &mut app)).unwrap();
+            println!("{name}: {:?}", start.elapsed());
+            assert_eq!(app.notice, None);
+        }
     }
 }

@@ -815,6 +815,17 @@ fn typed_id(text: &str) -> NodeId {
 }
 
 #[test]
+fn a_move_that_would_join_texts_says_so() {
+    let mut session = load("<r> <!--c-->\n  <b/>\n</r>");
+    let c = id(&session, "c");
+    let refusal = session.dispatch(Intent::Move(c, MoveDirection::Up));
+    assert_eq!(
+        refusal.unwrap_err().message,
+        "this would join two texts into one"
+    );
+}
+
+#[test]
 fn a_trailing_comment_can_be_edited_and_deleted_by_its_id() {
     let check = |text: &str, edit: &dyn Fn(NodeId) -> Intent, expected: &str| {
         let mut session = load(text);

@@ -231,8 +231,16 @@ pub(crate) fn apply_structural(
         removed.as_ref(),
         next_id,
     )
-    .map_err(|message| Refusal { message })?;
+    .map_err(|_| joins_texts())?;
     Ok((new_text, nodes))
+}
+
+/// The refusal when the text parses, yet a Node beside the edit is not what
+/// it was: two texts that now touch have become one.
+pub(crate) fn joins_texts() -> Refusal {
+    Refusal {
+        message: "this would join two texts into one".to_string(),
+    }
 }
 
 /// Descends `parent_path` in lockstep through `old`/`new`, confirming every

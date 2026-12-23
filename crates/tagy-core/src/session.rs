@@ -1161,7 +1161,7 @@ impl Session {
         let lo_start = children_at(&new_nodes, &parent_path).len() - after - lo_group.len();
         let new_nodes = edit::carry_moved_ids(&new_nodes, &parent_path, lo_leading_start, hi_group)
             .and_then(|nodes| edit::carry_moved_ids(&nodes, &parent_path, lo_start, lo_group))
-            .map_err(refusal)?;
+            .map_err(|_| edit::joins_texts())?;
         self.commit(new_text, new_nodes, self.selected);
         Ok(())
     }
@@ -1321,7 +1321,7 @@ impl Session {
 
         let final_nodes =
             edit::carry_moved_ids(&inserted_nodes, &dest_parent_path, dest_index, &carried_old)
-                .map_err(refusal)?;
+                .map_err(|_| edit::joins_texts())?;
 
         let gone = leading_start..after_comment_index;
         let selected = self.selection_after_removal(&src_parent_path, gone, &final_nodes);
