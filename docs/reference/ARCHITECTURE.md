@@ -234,7 +234,8 @@ Uses only the public **Session** interface and keeps no copy of document state.
 - `src/field.rs`: `Field` — the box the user types in, around `ratatui-textarea`: a `Target` (what the
   text becomes), the keys, line endings, and the **Intent** to send. A refusal leaves it open.
 - `src/app.rs`: `App` — the **Session**, its last **Snapshot**, scroll offsets, focus, panel shown,
-  the chosen line of the **Detail panel**, and the open `Field` or `Question` — and `on_key`. Every
+  the chosen line of the **Detail panel**, what was copied, and the open `Field`, `Question` or
+  list of keys — and `on_key`. Every
   edit is one **Intent**, then one new **Snapshot**. The held **Snapshot** covers the window and one page on each side, so a move of up
   to a page needs one new **Snapshot**.
 - `src/ui.rs`: `areas` (layout from the window size, `None` when too small), `detail_view` (the

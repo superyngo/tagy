@@ -16,16 +16,30 @@ Opens an XML file in the terminal to browse and edit. The file changes only when
 
 | Key | In the tree | In the Detail panel |
 |---|---|---|
-| `↑` `↓` or `k` `j` | previous, next row | scroll |
+| `↑` `↓` or `k` `j` | previous, next row | choose a line, or scroll |
 | `PgUp` `PgDn`, `Home` `End` or `g` `G` | page, first, last | same |
 | `→` or `l` | open; if open, go to the first child | |
 | `←` or `h` | close; if closed, go to the parent | |
 | `Space` | open or close | |
 | `Backspace` | go to the parent | |
 | `Tab` | go to the Detail panel | back to the tree |
+| `Enter` or `e` | edit: tag, text, Comment, Declaration | edit the chosen line |
+| `a` | insert markup; `Tab` changes the place: after, inside, before | add an Attribute |
+| `d` or `Del` | delete the Node | delete the Attribute or Trailing comment |
+| `n` | | rename the Attribute |
+| `K` `J` | move the Node up, down among its siblings | |
+| `t`, `T` | wrap in a tag; unwrap | |
+| `r` | turn into a comment, or back | |
+| `c`, `v` | copy, also to the system clipboard; insert the copy | |
+| `z`, `y` | undo, redo | same |
+| `w` or `Ctrl+S` | save | same |
+| `?` | list of all keys | same |
 | `i` | hide or show the Detail panel (60 columns and wider) | same |
 | `Esc` | | back to the tree |
-| `q`, `Ctrl+C` | quit | quit |
+| `q`, `Ctrl+C` | quit; asks when there are unsaved changes | same |
+
+While typing, `Enter` saves, `Ctrl+J` starts a new line and `Esc` cancels. Text is written as typed,
+so `<` and `&` are `&lt;` and `&amp;`.
 
 `NO_COLOR` is respected.
 

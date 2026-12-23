@@ -150,7 +150,7 @@ Each ends in one commit with its docs. After task 2 the program is usable.
       `w`, the two questions. → verify: key tests on the **Snapshot** and the drawn screen; file
       tests for the byte-order mark, CRLF, permissions, symbolic link, read-only, a failed write and
       a file changed on disk; saving without an edit gives the same bytes.
-- [ ] **3. Change the structure.** `a`, `d`, `K` `J`, `t` `T`, `r`, `c` `v` in the tree, and `?`.
+- [x] **3. Change the structure.** `a`, `d`, `K` `J`, `t` `T`, `r`, `c` `v` in the tree, and `?`.
       → verify: key tests for each, refusals included, and each followed by `z`.
 - [ ] **4. The real program.** Drive the release build in a terminal at 80x24 and 50x15: edit,
       paste several lines, save, compare the file with `diff`, quit with and without saving; Chinese

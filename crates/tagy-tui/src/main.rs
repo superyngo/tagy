@@ -11,6 +11,7 @@ use std::process::ExitCode;
 use std::time::Duration;
 
 use clap::Parser;
+use ratatui::crossterm::clipboard::CopyToClipboard;
 use ratatui::crossterm::event::{self, DisableBracketedPaste, EnableBracketedPaste, Event};
 use ratatui::crossterm::execute;
 use ratatui::DefaultTerminal;
@@ -94,6 +95,10 @@ fn run(terminal: &mut DefaultTerminal, app: &mut App) -> io::Result<()> {
                 Event::Key(key) => app.on_key(key),
                 Event::Paste(text) => app.on_paste(&text),
                 _ => {}
+            }
+            if let Some(text) = app.to_clipboard.take() {
+                // A terminal without this command ignores it.
+                execute!(io::stdout(), CopyToClipboard::to_clipboard_from(text))?;
             }
             if app.quit || !event::poll(Duration::ZERO)? {
                 break;

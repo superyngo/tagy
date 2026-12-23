@@ -7,7 +7,7 @@ use ratatui::style::{Color, Modifier, Style};
 use ratatui::text::{Line, Span};
 use ratatui::widgets::Paragraph;
 use ratatui::Frame;
-use tagy_core::{Detail, DetailBody, Fold, ViewRow, ViewRowKind};
+use tagy_core::{Detail, DetailBody, Fold, InsertPosition, ViewRow, ViewRowKind};
 use unicode_width::{UnicodeWidthChar, UnicodeWidthStr};
 
 use crate::app::{App, Focus, Question};
@@ -21,6 +21,36 @@ const MIN_HEIGHT: u16 = 6;
 const TREE_TITLE: &str = "DOCUMENT TREE";
 const DETAIL_TITLE: &str = "DETAIL PANEL";
 const TOO_SMALL: &str = "too small";
+const KEYS_TITLE: &str = "KEYS";
+const KEYS: [(&str, &str); 24] = [
+    ("↑ ↓  k j", "move; in the Detail panel, choose a line"),
+    ("PgUp PgDn  Home End  g G", "a page up, down; first, last"),
+    ("→ l", "open; if open, go to the first child"),
+    ("← h", "close; if closed, go to the parent"),
+    ("space", "open or close"),
+    ("backspace", "go to the parent"),
+    ("tab", "go to the Detail panel and back"),
+    ("i", "hide or show the Detail panel"),
+    ("enter  e", "edit"),
+    ("a", "insert a Node; in the Detail panel, add an Attribute"),
+    ("d  del", "delete"),
+    ("n", "in the Detail panel, rename the Attribute"),
+    ("K  J", "move the Node up, down"),
+    ("t  T", "wrap in a tag; unwrap"),
+    ("r", "turn into a comment, or back"),
+    ("c  v", "copy; insert what was copied"),
+    ("z  y", "undo, redo"),
+    ("w  ctrl+s", "save"),
+    ("q  ctrl+c", "quit"),
+    ("enter  esc", "while typing: save, cancel"),
+    ("ctrl+j  alt+enter", "while typing: new line"),
+    ("ctrl+a  ctrl+e", "while typing: start, end of the line"),
+    (
+        "ctrl+w  ctrl+u  ctrl+k",
+        "while typing: delete a word, to start, to end",
+    ),
+    ("ctrl+z", "while typing: undo"),
+];
 const ADD_ATTRIBUTE: &str = "+ Attribute";
 
 /// Colors are the terminal's own, so light and dark themes both work.
@@ -124,6 +154,10 @@ pub fn draw(frame: &mut Frame, app: &mut App) {
         let width = usize::from(areas.breadcrumb.width) - 2;
         frame.render_widget(format!(" {}", breadcrumb(&labels, width)), areas.breadcrumb);
     }
+    if let Some(top) = app.keys_top {
+        draw_keys(frame, app, top);
+        return;
+    }
     if let Some(area) = areas.tree {
         draw_tree(frame, app, area);
     }
@@ -157,6 +191,53 @@ pub fn draw(frame: &mut Frame, app: &mut App) {
         (None, None) => hints(app, room),
     };
     frame.render_widget(ends(&text, &position, areas.hints.width), areas.hints);
+}
+
+/// The list of all keys, wrapped to `width` columns.
+pub fn key_lines(width: u16) -> Vec<Line<'static>> {
+    let width = usize::from(width).saturating_sub(2);
+    let names = KEYS.iter().map(|(key, _)| key.width()).max().unwrap_or(0) + 2;
+    let mut lines = Vec::new();
+    for (key, meaning) in KEYS {
+        if width < usize::from(TWO_REGIONS) {
+            lines.push(Line::styled(key, Modifier::BOLD));
+            let rows = wrap(meaning, width.saturating_sub(2));
+            lines.extend(rows.into_iter().map(|row| Line::from(format!("  {row}"))));
+        } else {
+            let mut key = filled(key, names);
+            for row in wrap(meaning, width - names) {
+                lines.push(Line::from(vec![
+                    Span::styled(key, Modifier::BOLD),
+                    Span::raw(row),
+                ]));
+                key = " ".repeat(names);
+            }
+        }
+    }
+    lines
+}
+
+fn draw_keys(frame: &mut Frame, app: &App, top: usize) {
+    let Some(areas) = &app.areas else {
+        return;
+    };
+    let width = areas.title.width;
+    let lines = key_lines(width);
+    // The window may have grown since the last key.
+    let top = top.min(lines.len().saturating_sub(areas.page));
+    let end = lines.len().min(top + areas.page);
+    let title = filled(&format!(" {KEYS_TITLE}"), usize::from(width));
+    let mut shown = vec![Line::styled(title, app.palette.strong())];
+    shown.extend(lines[top..end].iter().map(indented));
+    let region = Rect::new(0, 2, width, areas.page as u16 + 1);
+    frame.render_widget(Paragraph::new(shown), region);
+    let (hints, position) = if lines.len() > areas.page {
+        let position = format!("{}-{end}/{}", top + 1, lines.len());
+        ("esc close  ↑↓ scroll", position)
+    } else {
+        ("esc close", String::new())
+    };
+    frame.render_widget(ends(hints, &position, width), areas.hints);
 }
 
 /// The longest form that fits. The keys matter more than the sentence.
@@ -227,12 +308,20 @@ fn draw_field(frame: &mut Frame, app: &App, field: &Field, area: Rect) {
         Target::Name(name) => ("name", attribute(name)),
         Target::Value(name) => (name.as_str(), attribute(name)),
         Target::NewName => ("name", find(&|p| p == Part::Add)),
+        Target::Insert(_) => ("", None),
+        Target::Wrap => ("tag", None),
         Target::Comment if app.selection().is_some_and(|s| s.id != field.id) => {
             ("", find(&|p| p == Part::Comment))
         }
         Target::Text | Target::Comment | Target::Declaration => ("", find(&|p| p == Part::Content)),
     };
-    let replaced = replaced.cloned().unwrap_or(0..0);
+    // An insert or a wrap is not about a line of the panel: it takes it all.
+    let whole = matches!(field.target, Target::Insert(_) | Target::Wrap);
+    let replaced = match replaced {
+        _ if whole => 0..app.detail.lines.len(),
+        Some(lines) => lines.clone(),
+        None => 0..0,
+    };
 
     let width = usize::from(area.width) - 2;
     let label_width = match label {
@@ -250,7 +339,21 @@ fn draw_field(frame: &mut Frame, app: &App, field: &Field, area: Rect) {
     // Lines above scroll away when the field needs their room.
     let above = replaced.start.min(page - errors.len() - height);
 
-    let mut lines = vec![region_title(app, Focus::Detail, area.width)];
+    let title = match field.target {
+        Target::Insert(InsertPosition::After) => Some("INSERT AFTER"),
+        Target::Insert(InsertPosition::Inside) => Some("INSERT INSIDE"),
+        Target::Insert(InsertPosition::Before) => Some("INSERT BEFORE"),
+        Target::Wrap => Some("WRAP"),
+        _ => None,
+    };
+    let title = match title {
+        Some(title) => {
+            let text = fit(&format!(" {title} {}", selected_name(app)), width + 2);
+            Line::styled(filled(&text, width + 2), app.palette.strong())
+        }
+        None => region_title(app, Focus::Detail, area.width),
+    };
+    let mut lines = vec![title];
     let shown = &app.detail.lines;
     lines.extend(
         shown[replaced.start - above..replaced.start]
@@ -280,6 +383,17 @@ fn draw_field(frame: &mut Frame, app: &App, field: &Field, area: Rect) {
     );
     let cursor = field.render(place, frame.buffer_mut());
     frame.set_cursor_position(cursor);
+}
+
+/// `<tag>` for an Element, else its Breadcrumb label.
+fn selected_name(app: &App) -> String {
+    let crumbs = app.selection().map(|selection| &selection.breadcrumb);
+    let label = crumbs.and_then(|c| c.last()).map_or("", |c| &c.label);
+    if app.is_element() {
+        format!("<{label}>")
+    } else {
+        label.to_string()
+    }
 }
 
 fn draw_tree(frame: &mut Frame, app: &App, area: Rect) {
@@ -478,6 +592,9 @@ fn hints(app: &App, width: usize) -> String {
         if !field.one_line() {
             hints.push((2, "ctrl+j new line"));
         }
+        if let Target::Insert(_) = field.target {
+            hints.push((1, "tab place"));
+        }
         hints.push((1, "esc cancel"));
         return fitting(hints, width);
     }
@@ -496,6 +613,8 @@ fn hints(app: &App, width: usize) -> String {
                 hints.push((12, "⌫ parent"));
             }
             hints.push((3, "enter edit"));
+            hints.push((6, "a insert"));
+            hints.push((7, "d delete"));
             hints.push((4, "tab detail"));
         }
         Focus::Detail => {
@@ -542,6 +661,7 @@ fn hints(app: &App, width: usize) -> String {
     if app.unsaved() {
         hints.push((1, "w save"));
     }
+    hints.push((1, "? keys"));
     hints.push((0, "q quit"));
     fitting(hints, width)
 }
@@ -717,7 +837,7 @@ mod tests {
         }
         assert_eq!(
             rows[13],
-            " ↑↓ move  ←→ fold  space toggle  enter edit  tab detail  i hide detail  q quit"
+            " ↑↓ move  ←→ fold  enter edit  a insert  d delete  tab detail  ? keys  q quit"
         );
     }
 
@@ -816,6 +936,44 @@ mod tests {
     }
 
     #[test]
+    fn an_insert_takes_the_panel_and_names_its_place() {
+        let mut app = app(BOOKS, 80, 14);
+        press(&mut app, &[End, Up, Up, Up, Char('a')]);
+        type_text(&mut app, "<title>New");
+        press(&mut app, &[Enter]);
+        let rows = panel(&mut app, 14);
+        let expected = [
+            " INSERT AFTER <book>",
+            " <title>New",
+            " ! expected </title>,",
+            " found the end of the",
+            " text",
+        ];
+        assert_eq!(rows[..5], expected);
+        assert_eq!(
+            screen(&mut app, 80, 14)[13],
+            " enter save  ctrl+j new line  tab place  esc cancel"
+        );
+        press(&mut app, &[Tab]);
+        assert_eq!(panel(&mut app, 14)[0], " INSERT INSIDE <book>");
+        press(&mut app, &[Esc, Char('t')]);
+        let rows = panel(&mut app, 14);
+        assert_eq!(rows[..3], [" WRAP <book>", " tag", ""]);
+    }
+
+    #[test]
+    fn the_list_of_keys_fits_any_window() {
+        let rows = after(BOOKS, &[Char('?')], 80, 30);
+        assert_eq!(rows[2], " KEYS");
+        assert!(rows[3].starts_with(" ↑ ↓  k j "), "{rows:#?}");
+        assert!(rows[26].contains("undo"), "{rows:#?}");
+        assert_eq!(rows[29], " esc close");
+        let rows = after(BOOKS, &[Char('?'), End], 30, 10);
+        assert_eq!(rows[7..9], [" ctrl+z", "   while typing: undo"]);
+        assert!(rows[9].starts_with(" esc close  ↑↓ scr"), "{rows:#?}");
+    }
+
+    #[test]
     fn questions_keep_their_keys_at_any_width() {
         let mut app = app("<r/>", 80, 24);
         press(&mut app, &[Enter, Char('s'), Enter, Char('q')]);
@@ -841,7 +999,9 @@ mod tests {
         assert_eq!(rows[1], " r › a › text");
         assert!(rows[3].ends_with("│ six seven eight nine ten"), "{rows:#?}");
         assert!(rows[5].contains('…'), "{rows:#?}");
-        assert!(rows[9].starts_with(" ↑↓ scroll  enter edit  esc tree  i hide detail  q quit"));
+        assert!(
+            rows[9].starts_with(" ↑↓ scroll  enter edit  esc tree  i hide detail  ? keys  q quit")
+        );
         assert!(rows[9].ends_with(" 2-7/10"), "{rows:#?}");
     }
 
@@ -850,11 +1010,11 @@ mod tests {
         let rows = after(BOOKS, &[End, Up, Up, Up], 40, 10);
         assert_eq!(rows[2], " DOCUMENT TREE");
         assert!(!rows.concat().contains(DETAIL_TITLE));
-        assert_eq!(rows[9], " ↑↓ move  enter edit  q quit");
+        assert_eq!(rows[9], " ↑↓ move  enter edit  ? keys  q quit");
         let rows = after(BOOKS, &[End, Up, Up, Up, Tab], 40, 10);
         assert_eq!(rows[2], " DETAIL PANEL");
         assert_eq!(rows[3], " tag   book");
-        assert_eq!(rows[9], " ↑↓ choose  enter edit  q quit");
+        assert_eq!(rows[9], " ↑↓ choose  enter edit  ? keys  q quit");
     }
 
     #[test]
@@ -863,7 +1023,7 @@ mod tests {
         assert!(!rows.concat().contains('│'));
         assert_eq!(
             rows[9],
-            " ↑↓ move  enter edit  tab detail  i show detail  q quit"
+            " ↑↓ move  enter edit  a insert  d delete  tab detail  ? keys  q quit"
         );
     }
 
@@ -906,6 +1066,10 @@ mod tests {
             press(&mut app, &[Enter, Char('<'), Enter]);
             buffer(&mut app, width, height);
             press(&mut app, &[Esc, Tab, End, Enter, Char(' '), Enter]);
+            buffer(&mut app, width, height);
+            press(&mut app, &[Esc, Esc, Char('a'), Char('<'), Enter]);
+            buffer(&mut app, width, height);
+            press(&mut app, &[Esc, Char('?'), End]);
             buffer(&mut app, width, height);
         }
         assert_eq!(after(BOOKS, &[], 19, 5)[0], TOO_SMALL);

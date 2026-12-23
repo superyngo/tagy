@@ -853,7 +853,7 @@ impl Session {
     fn unwrap(&mut self, target: NodeId) -> Result<(), Refusal> {
         let node = find(&self.nodes, target).ok_or_else(|| refusal("no such Node"))?;
         if !matches!(node.kind, NodeKind::Element { .. }) {
-            return Err(refusal("Unwrap targets an Element"));
+            return Err(refusal("only an Element can be unwrapped"));
         }
         let span = node.span.clone();
         let inner: String = node

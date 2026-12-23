@@ -6,7 +6,7 @@ use ratatui::layout::{Position, Rect};
 use ratatui::style::{Modifier, Style};
 use ratatui::widgets::Widget;
 use ratatui_textarea::{CursorMove, TextArea, WrapMode};
-use tagy_core::{Intent, NodeId};
+use tagy_core::{InsertPosition, Intent, NodeId};
 
 /// What the typed text becomes.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -21,6 +21,10 @@ pub enum Target {
     Name(String),
     /// The name of an Attribute that does not exist yet; its value is next.
     NewName,
+    /// Markup to put here, relative to the Node.
+    Insert(InsertPosition),
+    /// The tag to wrap the Node in.
+    Wrap,
 }
 
 pub struct Field {
@@ -68,7 +72,10 @@ impl Field {
     }
 
     pub fn one_line(&self) -> bool {
-        matches!(self.target, Target::Tag | Target::Name(_) | Target::NewName)
+        matches!(
+            self.target,
+            Target::Tag | Target::Name(_) | Target::NewName | Target::Wrap
+        )
     }
 
     pub fn changed(&self) -> bool {
@@ -89,6 +96,8 @@ impl Field {
             Target::Comment => Intent::EditComment(id, text),
             Target::Declaration => Intent::EditDeclaration(id, text),
             Target::Value(name) => Intent::SetAttribute(id, name.clone(), text),
+            Target::Insert(position) => Intent::InsertNode(id, *position, text),
+            Target::Wrap => Intent::Wrap(id, text),
             Target::Name(name) => Intent::RenameAttribute(id, name.clone(), text),
             // Its value comes first; `App` never sends this one.
             Target::NewName => Intent::SetAttribute(id, text, String::new()),
@@ -110,7 +119,8 @@ impl Field {
             KeyCode::Char('z') if control => {
                 self.area.undo();
             }
-            // Would insert spaces; a real tab can be pasted.
+            // Would insert spaces; a real tab can be pasted. `App` uses it for
+            // the place of an insert.
             KeyCode::Tab => {}
             _ => {
                 self.area.input(key);

@@ -4,8 +4,8 @@
 
 use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyEventKind, KeyModifiers};
 use ratatui::layout::Size;
-use tagy_core::{check_name, DetailBody, Fold, Intent, NodeId, Selection};
-use tagy_core::{Refusal, Session, Snapshot, ViewRow};
+use tagy_core::{check_name, DetailBody, Fold, InsertPosition, Intent, MoveDirection, NodeId};
+use tagy_core::{Refusal, Selection, Session, Snapshot, ViewRow};
 
 use crate::field::{Field, Outcome, Target};
 use crate::file::{File, SaveError};
@@ -52,6 +52,12 @@ pub struct App {
     pub question: Option<Question>,
     /// Shown on the bottom row until the next key.
     pub notice: Option<String>,
+    /// The first line shown of the list of all keys, while it is open.
+    pub keys_top: Option<usize>,
+    /// What `c` took, for `v`.
+    copied: Option<String>,
+    /// What `c` took, until the event loop hands it to the terminal.
+    pub to_clipboard: Option<String>,
     pub quit: bool,
 }
 
@@ -78,6 +84,9 @@ impl App {
             field: None,
             question: None,
             notice: None,
+            keys_top: None,
+            copied: None,
+            to_clipboard: None,
             quit: false,
         }
     }
@@ -145,6 +154,10 @@ impl App {
             self.on_field_key(key);
             return;
         }
+        if let Some(top) = self.keys_top {
+            self.on_keys_key(key.code, top);
+            return;
+        }
         if key.modifiers.contains(KeyModifiers::CONTROL) {
             match key.code {
                 KeyCode::Char('c') => self.leave(),
@@ -166,6 +179,7 @@ impl App {
                 self.focus = Focus::Tree;
                 self.refresh();
             }
+            KeyCode::Char('?') => self.keys_top = Some(0),
             KeyCode::Char('w') => self.save(false, false),
             KeyCode::Char('z') => self.edit(Intent::Undo),
             KeyCode::Char('y') => self.edit(Intent::Redo),
@@ -188,6 +202,16 @@ impl App {
         if let Some(field) = &mut self.field {
             field.paste(text);
         }
+    }
+
+    fn on_keys_key(&mut self, code: KeyCode, top: usize) {
+        let last = ui::key_lines(self.size.width)
+            .len()
+            .saturating_sub(self.page());
+        self.keys_top = match code {
+            KeyCode::Esc | KeyCode::Enter | KeyCode::Char('?' | 'q') => None,
+            _ => Some(moved(code, top, last, self.page()).unwrap_or(top)),
+        };
     }
 
     fn leave(&mut self) {
@@ -262,11 +286,23 @@ impl App {
     }
 
     fn on_field_key(&mut self, key: KeyEvent) {
+        let element = self.is_element();
         let Some(field) = &mut self.field else {
             return;
         };
         // Unseen in a window that is too small, so only cancelling works.
         if self.areas.is_none() && !matches!(key.code, KeyCode::Esc) {
+            return;
+        }
+        if let (KeyCode::Tab, Target::Insert(place)) = (key.code, &field.target) {
+            use InsertPosition::{After, Before, Inside};
+            let next = match place {
+                After if element => Inside,
+                After | Inside => Before,
+                Before => After,
+            };
+            field.target = Target::Insert(next);
+            field.error = None;
             return;
         }
         match field.on_key(key) {
@@ -295,7 +331,13 @@ impl App {
         }
         let new_attribute =
             matches!(&field.target, Target::Value(name) if !self.has_attribute(name));
-        if !field.changed() && !new_attribute {
+        let nothing_to_do = match field.target {
+            // What `v` fills in is worth inserting as it is.
+            Target::Insert(_) => field.text().trim().is_empty(),
+            Target::Wrap => false,
+            _ => !field.changed() && !new_attribute,
+        };
+        if nothing_to_do {
             self.close_field();
             return;
         }
@@ -360,6 +402,7 @@ impl App {
             },
             KeyCode::Char(' ') if self.fold().is_some() => self.toggle(),
             KeyCode::Backspace => self.select_parent(),
+            _ if self.on_node_key(code) => {}
             _ => {
                 let last = self.snapshot.total_rows.saturating_sub(1);
                 if let Some(target) = moved(code, row, last, self.page()) {
@@ -367,6 +410,49 @@ impl App {
                 }
             }
         }
+    }
+
+    /// The keys that change the selected Node as a whole.
+    fn on_node_key(&mut self, code: KeyCode) -> bool {
+        let Some(selection) = self.selection() else {
+            return false;
+        };
+        let id = selection.id;
+        let comment = matches!(selection.detail.body, DetailBody::Comment { .. });
+        match code {
+            KeyCode::Char('a') => self.open_insert(id, ""),
+            KeyCode::Char('d') | KeyCode::Delete => self.edit(Intent::DeleteNode(id)),
+            KeyCode::Char('K') => self.edit(Intent::Move(id, MoveDirection::Up)),
+            KeyCode::Char('J') => self.edit(Intent::Move(id, MoveDirection::Down)),
+            KeyCode::Char('t') => self.open_field(Target::Wrap, id, ""),
+            KeyCode::Char('T') => self.edit(Intent::Unwrap(id)),
+            KeyCode::Char('r') if comment => self.edit(Intent::Unremark(id)),
+            KeyCode::Char('r') => self.edit(Intent::Remark(vec![id])),
+            KeyCode::Char('c') => {
+                if let Ok(text) = self.session.copy(id) {
+                    self.to_clipboard = Some(text.clone());
+                    self.copied = Some(text);
+                    self.notice = Some("copied".into());
+                }
+            }
+            KeyCode::Char('v') => match self.copied.clone() {
+                Some(text) => self.open_insert(id, &text),
+                None => self.notice = Some("nothing copied yet: c copies a Node".into()),
+            },
+            _ => return false,
+        }
+        true
+    }
+
+    /// After the selected Node; inside the root Element, which can have no
+    /// Element beside it.
+    fn open_insert(&mut self, id: NodeId, text: &str) {
+        let place = if self.parent().is_none() && self.is_element() {
+            InsertPosition::Inside
+        } else {
+            InsertPosition::After
+        };
+        self.open_field(Target::Insert(place), id, text);
     }
 
     fn on_detail_key(&mut self, code: KeyCode) {
@@ -960,6 +1046,148 @@ pub mod tests {
         assert_eq!(app.notice.as_deref(), Some("nothing to redo"));
         press(&mut app, &[Down]);
         assert_eq!(app.notice, None);
+    }
+
+    const LINES: &str = "<r>\n  <a/>\n  <b/>\n  <!--<c/>-->\n</r>\n";
+
+    /// Runs `keys` on the row showing `text`, checks the document, then that
+    /// one undo brings the old one back.
+    #[track_caller]
+    fn check(text: &str, keys: &dyn Fn(&mut App), expected: &str) {
+        let mut app = app_at(LINES, text);
+        keys(&mut app);
+        assert_eq!((error(&app), app.notice.as_deref()), (None, None));
+        assert_eq!(app.session.serialize(), expected);
+        press(&mut app, &[Char('z')]);
+        assert_eq!(app.session.serialize(), LINES);
+        assert!(!app.can_undo());
+    }
+
+    #[test]
+    fn an_insert_goes_after_inside_or_before() {
+        let insert = |tabs: usize| {
+            move |app: &mut App| {
+                press(app, &[Char('a')]);
+                press(app, &vec![Tab; tabs]);
+                type_text(app, "<n/>");
+                press(app, &[Enter]);
+            }
+        };
+        let after = LINES.replace("<a/>", "<a/>\n  <n/>");
+        let before = LINES.replace("<a/>", "<n/>\n  <a/>");
+        check("a", &insert(0), &after);
+        check("a", &insert(2), &before);
+        check("a", &insert(3), &after);
+        // The root takes it inside; a Leaf node has no inside.
+        let last = LINES.replace("-->", "-->\n  <n/>");
+        check("r", &insert(0), &last);
+        let before = LINES.replace("<!--", "<n/>\n  <!--");
+        check("<c/>", &insert(1), &before);
+
+        let mut app = app_at(LINES, "a");
+        insert(1)(&mut app);
+        let reason = "nothing can go inside <a/>; it would have to be <a></a>";
+        assert_eq!(error(&app), Some(reason));
+        press(&mut app, &[Tab, Enter]);
+        assert_eq!(
+            app.session.serialize(),
+            LINES.replace("<a/>", "<n/>\n  <a/>")
+        );
+        // Nothing typed is nothing to do.
+        press(&mut app, &[Char('a'), Enter]);
+        assert!(app.field.is_none());
+    }
+
+    #[test]
+    fn nodes_are_deleted_moved_wrapped_and_remarked() {
+        check(
+            "a",
+            &|app| press(app, &[Char('d')]),
+            &LINES.replace("  <a/>\n", ""),
+        );
+        check(
+            "b",
+            &|app| press(app, &[Delete]),
+            &LINES.replace("  <b/>\n", ""),
+        );
+        let swapped = LINES.replace("<a/>\n  <b/>", "<b/>\n  <a/>");
+        check("a", &|app| press(app, &[Char('J')]), &swapped);
+        check("b", &|app| press(app, &[Char('K')]), &swapped);
+        check(
+            "a",
+            &|app| press(app, &[Char('t'), Char('w'), Enter]),
+            &LINES.replace("<a/>", "<w><a/></w>"),
+        );
+        check(
+            "a",
+            &|app| press(app, &[Char('r')]),
+            &LINES.replace("<a/>", "<!--<a/>-->"),
+        );
+        check(
+            "<c/>",
+            &|app| press(app, &[Char('r')]),
+            &LINES.replace("<!--<c/>-->", "<c/>"),
+        );
+
+        // There and back.
+        let mut app = app_at(LINES, "a");
+        press(&mut app, &[Char('t'), Char('w'), Enter, Char('T')]);
+        assert_eq!(app.session.serialize(), LINES);
+        press(&mut app, &[Char('r'), Char('r')]);
+        assert_eq!(app.session.serialize(), LINES);
+    }
+
+    #[test]
+    fn a_refused_change_says_why_and_changes_nothing() {
+        for (row, key, reason) in [
+            ("r", 'd', "cannot delete the document's only root Element"),
+            ("a", 'K', "already the first among its siblings"),
+            ("<c/>", 'J', "already the last among its siblings"),
+            ("<c/>", 'T', "only an Element can be unwrapped"),
+            ("a", 'v', "nothing copied yet: c copies a Node"),
+        ] {
+            let mut app = app_at(LINES, row);
+            press(&mut app, &[Char(key)]);
+            assert_eq!(app.notice.as_deref(), Some(reason));
+            assert!(!app.unsaved());
+        }
+        let mut app = app_at(LINES, "a");
+        press(&mut app, &[Char('t'), Enter]);
+        assert_eq!(error(&app), Some("a name cannot be empty"));
+    }
+
+    #[test]
+    fn a_copy_goes_to_the_clipboard_and_can_be_inserted() {
+        let mut app = app_at(LINES, "a");
+        press(&mut app, &[Char('c')]);
+        assert_eq!(app.to_clipboard.take().as_deref(), Some("<a/>"));
+        assert_eq!(app.notice.as_deref(), Some("copied"));
+        press(&mut app, &[Down, Char('v'), Enter]);
+        assert_eq!(
+            app.session.serialize(),
+            LINES.replace("<b/>", "<b/>\n  <a/>")
+        );
+        press(&mut app, &[Char('v')]);
+        assert_eq!(app.field.as_ref().unwrap().text(), "<a/>", "more than once");
+    }
+
+    #[test]
+    fn a_question_mark_opens_the_list_of_keys() {
+        let mut app = app(TEN, 80, 14); // 10 rows of content
+        press(&mut app, &[Char('?'), Down, Char('d')]);
+        assert_eq!((app.keys_top, row(&app)), (Some(1), 0));
+        press(&mut app, &[End, Down]);
+        let last = ui::key_lines(80).len() - 10;
+        assert_eq!(app.keys_top, Some(last));
+        press(&mut app, &[Char('q')]);
+        assert_eq!(
+            (app.keys_top, app.quit),
+            (None, false),
+            "closes only the list"
+        );
+        press(&mut app, &[Enter]);
+        type_text(&mut app, "?");
+        assert_eq!(app.keys_top, None, "in a field it is text");
     }
 
     // --- Saving and leaving -------------------------------------------------
