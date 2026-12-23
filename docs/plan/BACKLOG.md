@@ -9,7 +9,7 @@ last checked against the tree — not when it was opened.
 
 | ID | Opened | Verified | Pri | Finding | Evidence | Effort | Acceptance |
 |---|---|---|---|---|---|---|---|
-| O29 | 2026-12-23 | 2026-12-23 | P2 | UI step 4: search, filter, show/hide **Comments** — core, then TUI | `crates/tagy-core/src/session.rs` `Intent` has none of them | M | Own plan |
+| O29 | 2026-12-23 | 2026-12-23 | P2 | UI step 4: search, filter, show/hide **Comments** — core, then TUI | `crates/tagy-core/src/session.rs` `Intent` has none of them | M | Drafted as the [search and filter plan](2026-12-23-search-filter-plan.md) |
 | O30 | 2026-12-23 | 2026-12-23 | P2 | UI step 5: **Raw pane** and **Repair** — core, then TUI | `crates/tagy-core/src/session.rs` `Session::load` returns `LoadError` for a file that does not parse | L | Own plan after O29 |
 | O31 | 2026-12-23 | 2026-12-23 | P2 | UI step 6: `tagy-ffi` and `web/` from the approved design pages; `Intent` and `Snapshot` become serializable | `crates/tagy-core/Cargo.toml`: `serde` is a dev-dependency only | L | Own plan after O30; design page `04` corrected to show a **Declaration**'s body without `<?` and `?>` (M21 decision) |
 | O32 | 2026-12-23 | 2026-12-23 | P3 | UI step 7: `tagy-tauri` over the web UI | no `tagy-tauri` crate | L | Own plan after O31 |
