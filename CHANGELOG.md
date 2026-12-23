@@ -4,6 +4,7 @@
 
 ### 2026-12-24
 
+- feat: the core reads and writes a file's bytes and can send its types to another language (web plan, task 2)
 - docs: draw the web pages — window, start page, menus, questions, focus (web plan, task 1)
 
 ### 2026-12-23

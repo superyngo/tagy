@@ -41,6 +41,10 @@ No `tagy-ffi`, `web/`, or `tagy-tauri` yet — each lands with the plan that fir
   `count_run` only the run an edit replaced, two Nodes on either side, whose row or **Trailing
   comment** can depend on it, and the sums of the ancestors. `history.rs` calls it for every
   `Part`, and debug builds compare the result with a new search.
+- What a host needs beside **Intent** and **Snapshot**: `Session::open` takes a file's bytes (UTF-8 only;
+  a byte order mark is kept aside) and `bytes` gives them back; `uses_crlf` says how the file ends its
+  lines; `check_new_attribute` checks a name before its value is asked for. **Intent**, **Snapshot** and
+  `Refusal` can be serialized with `serde`, for a host in another language (M27).
 - `src/edit.rs`: the Edit pipeline mechanism (§Edit pipeline). An edit is worked
   out first and made after (M24). `parse_run` parses only a `Run`: the few siblings the edit touches,
   wrapped in an Element of their own. For a change to an Element's tags that is the tags without the
@@ -262,8 +266,7 @@ Uses only the public **Session** interface and keeps no copy of document state.
   starts prints to stderr and exits 1; without a terminal that includes the first error of a file
   that is not well-formed. Asks before opening more than 50 MB. Turns bracketed paste
   on, so that a pasted line break does not act as `Enter`, and off again also after a panic.
-- `src/file.rs`: `File` — reads, removes a UTF-8 byte-order mark (the core refuses one) and puts it
-  back when saving. `save` writes a temporary
+- `src/file.rs`: `File` — reads and writes bytes; what they mean is the core's. `save` writes a temporary
   file beside the target and renames it over; permissions and a symbolic link stay, a read-only file
   is refused, and a file another program changed is `SaveError::Changed`.
 - `src/field.rs`: `Field` — the box the user types in, around `ratatui-textarea`: a `Target` (what the
@@ -372,6 +375,7 @@ Uses only the public **Session** interface and keeps no copy of document state.
   proposal parses, for thousands of broken texts; the W3C ones with `--include-ignored`.
 - `tests/siblings.rs`: every list of up to four siblings, with every structural Intent on every row,
   undone and redone; an ignored test does five (M24).
+- `tests/wire.rs`: every **Intent** and every kind of **Snapshot** survives JSON and back.
 - `tests/no_fs_gate.rs`: fails if `tagy-core`'s runtime code uses `std::fs`, `std::process`, or
   `std::env`.
 - Unit tests under `src/syntax/xml.rs`, `src/tree/project.rs`, and `src/tree/view.rs` cover parser

@@ -5,7 +5,7 @@ use std::ops::Range;
 /// Identifies a **Node** within one loaded document. Opaque: callers must not
 /// assume anything about the value beyond equality — only that `load`
 /// assigns IDs in a stable, deterministic order (source order, depth-first).
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
 pub struct NodeId(u32);
 
 impl NodeId {
@@ -78,7 +78,7 @@ pub enum LeafKind {
 /// XML parser produces. Splitting the full kind table (XML declaration,
 /// DOCTYPE, processing instruction, front matter, ...) is later work — see
 /// `docs/plan/2026-12-07-tagy-core-m1-plan.md`, "Not in M1".
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum DeclarationKind {
     Generic,
 }

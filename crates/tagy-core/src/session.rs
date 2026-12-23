@@ -46,11 +46,15 @@ use crate::tree::search::{self, Search};
 use crate::tree::view::{self, CollapseState, Filter, View};
 use std::ops::Range;
 
+const BOM: char = '\u{feff}';
+
 /// Why `Session::load` refused a file.
 #[derive(Debug, Clone)]
 pub enum LoadError {
     /// `file_name`'s extension isn't recognized (M1: only `.xml`).
     UnrecognizedExtension,
+    /// The bytes given to `Session::open` are not UTF-8 text.
+    NotUtf8,
 }
 
 /// M1's read-only Intents (select, toggle collapse) plus M2/M3's content-
@@ -72,7 +76,7 @@ pub enum LoadError {
 /// search/filter and
 /// `Move`'s own Extent-awareness are later work (see the M11 plan, "Not
 /// in M11").
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
 pub enum Intent {
     SelectNode(NodeId),
     ToggleCollapse(NodeId),
@@ -208,7 +212,7 @@ impl Intent {
 }
 
 /// Where `InsertNode` places its new text relative to the target Node.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum InsertPosition {
     Before,
     After,
@@ -217,7 +221,7 @@ pub enum InsertPosition {
 }
 
 /// Which neighbouring sibling `Move` swaps the target with.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum MoveDirection {
     Up,
     Down,
@@ -234,6 +238,10 @@ pub struct Session {
     /// Live source text: the original text with every committed edit
     /// applied. `serialize` returns it directly.
     text: String,
+    /// The file began with a byte order mark: `bytes` puts it back.
+    bom: bool,
+    /// The first line of what was opened ends in CRLF.
+    crlf: bool,
     nodes: Vec<Node>,
     collapse: CollapseState,
     search: Search,
@@ -257,6 +265,16 @@ pub struct Session {
 }
 
 impl Session {
+    /// `load` for the bytes of a file: they must be UTF-8, and a byte order
+    /// mark is kept aside, not part of the text.
+    pub fn open(bytes: &[u8], file_name: &str) -> Result<Self, LoadError> {
+        let text = std::str::from_utf8(bytes).map_err(|_| LoadError::NotUtf8)?;
+        let body = text.strip_prefix(BOM);
+        let mut session = Self::load(body.unwrap_or(text), file_name)?;
+        session.bom = body.is_some();
+        Ok(session)
+    }
+
     /// Opens any text. One that is not well-formed has no tree yet: a
     /// **Repair** waits for an answer, or, without one to propose, the **Raw
     /// pane** shows the text with its errors marked.
@@ -266,6 +284,10 @@ impl Session {
         }
         let mut session = Self {
             text: text.to_string(),
+            bom: false,
+            crlf: text
+                .find('\n')
+                .is_some_and(|newline| text[..newline].ends_with('\r')),
             nodes: Vec::new(),
             collapse: CollapseState::default(),
             search: Search::default(),
@@ -2103,6 +2125,34 @@ impl Session {
     /// trip: unedited bytes are never touched).
     pub fn serialize(&self) -> String {
         self.text.clone()
+    }
+
+    /// What to write to the file: `serialize`, after the byte order mark if
+    /// there was one.
+    pub fn bytes(&self) -> Vec<u8> {
+        let mut bytes = Vec::with_capacity(self.text.len() + BOM.len_utf8());
+        if self.bom {
+            bytes.extend_from_slice(BOM.encode_utf8(&mut [0; 4]).as_bytes());
+        }
+        bytes.extend_from_slice(self.text.as_bytes());
+        bytes
+    }
+
+    /// Whether the opened file ends its lines in CRLF, so that a host's new
+    /// lines can too.
+    pub fn uses_crlf(&self) -> bool {
+        self.crlf
+    }
+
+    /// Whether `name` can be a new **Attribute** of `element`: a valid name
+    /// that is not there yet. `SetAttribute` would change an existing one.
+    pub fn check_new_attribute(&self, element: NodeId, name: &str) -> Result<(), Refusal> {
+        let (_, attributes, ..) = self.attributes_of(element, "SetAttribute")?;
+        check_name(name)?;
+        if attributes.iter().any(|(n, _)| n == name) {
+            return Err(refusal(format!("'{name}' is already here; edit its value")));
+        }
+        Ok(())
     }
 
     /// `Copy` (M8): the target Node's own source text — not its Extent

@@ -16,13 +16,13 @@ pub(crate) struct Row<'a> {
 
 /// Whether a row's children are shown. Only a row that has child rows to
 /// show or hide has one.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum Fold {
     Expanded,
     Collapsed,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum ViewRowKind {
     Element,
     Text { cdata: bool },

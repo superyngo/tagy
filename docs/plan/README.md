@@ -10,7 +10,7 @@ Older Done rows archive to [BACKLOG-done.md](BACKLOG-done.md).
 
 | Date | Document | Status |
 |---|---|---|
-| 2026-12-23 | [tagy-core M27, tagy-ffi and web 1: tagy in the browser](2026-12-23-web-plan.md) | Approved; task 1 waits for the owner's review of the pages |
+| 2026-12-23 | [tagy-core M27, tagy-ffi and web 1: tagy in the browser](2026-12-23-web-plan.md) | In progress; tasks 1-2 done |
 
 ## Landed
 

@@ -7,14 +7,9 @@ use std::time::SystemTime;
 
 use tagy_core::{LoadError, Session};
 
-const BOM: char = '\u{feff}';
-
 pub struct File {
     pub path: PathBuf,
     pub name: String,
-    bom: bool,
-    /// The first line ends in CRLF, so new lines do too.
-    pub crlf: bool,
     /// What the disk said when the file was last read or written.
     stamp: Option<Stamp>,
 }
@@ -36,8 +31,6 @@ impl File {
                 .unwrap_or_default()
                 .to_string_lossy()
                 .into_owned(),
-            bom: false,
-            crlf: false,
             stamp: stamp(path),
         }
     }
@@ -47,31 +40,25 @@ impl File {
     pub fn load(&mut self) -> Result<Session, String> {
         self.stamp = stamp(&self.path);
         let bytes = std::fs::read(&self.path).map_err(|error| format!(": {error}"))?;
-        let text = String::from_utf8(bytes).map_err(|_| ": not a UTF-8 file".to_string())?;
-        let body = text.strip_prefix(BOM);
-        self.bom = body.is_some();
-        let text = body.unwrap_or(&text);
-        self.crlf = text
-            .find('\n')
-            .is_some_and(|newline| text[..newline].ends_with('\r'));
-        Session::load(text, &self.name).map_err(|error| match error {
+        Session::open(&bytes, &self.name).map_err(|error| match error {
             LoadError::UnrecognizedExtension => ": only .xml files open for now".into(),
+            LoadError::NotUtf8 => ": not a UTF-8 file".into(),
         })
     }
 
     /// Writes beside the target, then renames over it: a crash leaves the old
     /// file or the new one, never half of either.
-    pub fn save(&mut self, text: &str, overwrite: bool) -> Result<(), SaveError> {
+    pub fn save(&mut self, bytes: &[u8], overwrite: bool) -> Result<(), SaveError> {
         let now = stamp(&self.path);
         if !overwrite && now.is_some() && now != self.stamp {
             return Err(SaveError::Changed);
         }
-        self.write(text).map_err(SaveError::Failed)?;
+        self.write(bytes).map_err(SaveError::Failed)?;
         self.stamp = stamp(&self.path);
         Ok(())
     }
 
-    fn write(&self, text: &str) -> Result<(), String> {
+    fn write(&self, bytes: &[u8]) -> Result<(), String> {
         // The rename would replace a symbolic link itself.
         let target = link_target(&self.path);
         // It would also get around a file that must not be written.
@@ -92,10 +79,7 @@ impl File {
             .tempfile_in(folder)
             .map_err(|error| format!("cannot write in its folder: {}", error.kind()))?;
         let write = |temporary: &mut tempfile::NamedTempFile| {
-            if self.bom {
-                write!(temporary, "{BOM}")?;
-            }
-            temporary.write_all(text.as_bytes())?;
+            temporary.write_all(bytes)?;
             // A temporary file is private; a new file gets that too.
             if let Ok(meta) = std::fs::metadata(&target) {
                 temporary.as_file().set_permissions(meta.permissions())?;
@@ -161,12 +145,11 @@ mod tests {
             b"<a>\n</a>\n\n",
         ] {
             let (mut file, session) = open(&folder, bytes);
-            assert_eq!(file.crlf, bytes.contains(&b'\r'));
-            assert!(!session.serialize().contains(BOM));
-            assert!(file.save(&session.serialize(), false).is_ok());
+            assert_eq!(session.uses_crlf(), bytes.contains(&b'\r'));
+            assert!(file.save(&session.bytes(), false).is_ok());
             assert_eq!(std::fs::read(&file.path).unwrap(), bytes);
             assert!(
-                file.save("<a/>", false).is_ok(),
+                file.save(b"<a/>", false).is_ok(),
                 "its own save is no change"
             );
         }
@@ -179,13 +162,13 @@ mod tests {
         let folder = tempfile::tempdir().unwrap();
         let (mut file, _) = open(&folder, b"<a/>");
         std::fs::write(&file.path, "<other/>").unwrap();
-        assert!(matches!(file.save("<b/>", false), Err(SaveError::Changed)));
+        assert!(matches!(file.save(b"<b/>", false), Err(SaveError::Changed)));
         assert_eq!(std::fs::read(&file.path).unwrap(), b"<other/>");
-        assert!(file.save("<b/>", true).is_ok());
+        assert!(file.save(b"<b/>", true).is_ok());
         assert_eq!(std::fs::read(&file.path).unwrap(), b"<b/>");
         // A deleted file is written again.
         std::fs::remove_file(&file.path).unwrap();
-        assert!(file.save("<c/>", false).is_ok());
+        assert!(file.save(b"<c/>", false).is_ok());
         assert_eq!(std::fs::read(&file.path).unwrap(), b"<c/>");
     }
 
@@ -199,15 +182,15 @@ mod tests {
             std::fs::set_permissions(path, std::fs::Permissions::from_mode(mode)).unwrap();
         };
         set(&file.path, 0o640);
-        assert!(file.save("<b/>", false).is_ok());
+        assert!(file.save(b"<b/>", false).is_ok());
         let mode = std::fs::metadata(&file.path).unwrap().permissions().mode();
         assert_eq!(mode & 0o777, 0o640);
 
         set(&file.path, 0o440);
-        assert_eq!(failure(file.save("<c/>", false)), "the file is read-only");
+        assert_eq!(failure(file.save(b"<c/>", false)), "the file is read-only");
         set(&file.path, 0o640);
         set(folder.path(), 0o500);
-        let message = failure(file.save("<c/>", false));
+        let message = failure(file.save(b"<c/>", false));
         set(folder.path(), 0o700);
         assert_eq!(message, "cannot write in its folder: permission denied");
         assert_eq!(std::fs::read(&file.path).unwrap(), b"<b/>");
@@ -221,7 +204,7 @@ mod tests {
         let link = folder.path().join("link.xml");
         std::os::unix::fs::symlink("a.xml", &link).unwrap();
         let (mut file, _) = reopen(&link);
-        assert!(file.save("<b/>", false).is_ok());
+        assert!(file.save(b"<b/>", false).is_ok());
         assert!(link.symlink_metadata().unwrap().is_symlink());
         assert_eq!(std::fs::read(&real.path).unwrap(), b"<b/>");
     }

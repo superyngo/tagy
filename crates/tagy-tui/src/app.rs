@@ -4,7 +4,7 @@
 
 use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyEventKind, KeyModifiers};
 use ratatui::layout::Size;
-use tagy_core::{check_name, DetailBody, Fold, InsertPosition, Intent, MoveDirection, NodeId};
+use tagy_core::{DetailBody, Fold, InsertPosition, Intent, MoveDirection, NodeId};
 use tagy_core::{RawPane, Refusal, RepairPane, SearchState, Selection, Session, Snapshot, ViewRow};
 
 use crate::field::{Field, Outcome, Target};
@@ -270,7 +270,7 @@ impl App {
     }
 
     fn eol(&self) -> &'static str {
-        match self.file.crlf {
+        match self.session.uses_crlf() {
             true => "\r\n",
             false => "\n",
         }
@@ -468,7 +468,7 @@ impl App {
             self.apply(Then::Save { quit });
             return;
         }
-        match self.file.save(&self.session.serialize(), overwrite) {
+        match self.file.save(&self.session.bytes(), overwrite) {
             Ok(()) => {
                 self.session.mark_saved();
                 self.quit = quit;
@@ -515,7 +515,7 @@ impl App {
     }
 
     fn open_field(&mut self, target: Target, id: NodeId, content: &str) {
-        self.field = Some(Field::new(target, id, content, self.file.crlf));
+        self.field = Some(Field::new(target, id, content, self.session.uses_crlf()));
         self.refresh();
     }
 
@@ -618,9 +618,9 @@ impl App {
         };
         if field.target == Target::NewName {
             let (id, name) = (field.id, field.text());
-            match self.check_new_name(&name) {
+            match self.session.check_new_attribute(id, &name) {
                 Ok(()) => self.open_field(Target::Value(name), id, ""),
-                Err(message) => self.refuse(message),
+                Err(refusal) => self.refuse(refusal.message),
             }
             return;
         }
@@ -654,14 +654,6 @@ impl App {
         if let Some(field) = &mut self.field {
             field.error = Some(message);
         }
-    }
-
-    fn check_new_name(&self, name: &str) -> Result<(), String> {
-        check_name(name).map_err(|refusal| refusal.message)?;
-        if self.has_attribute(name) {
-            return Err(format!("'{name}' is already here; edit its value"));
-        }
-        Ok(())
     }
 
     fn has_attribute(&self, name: &str) -> bool {
@@ -1345,7 +1337,6 @@ pub mod tests {
         for eol in ["\n", "\r\n"] {
             let xml = format!("<r>{eol}  <a>t</a>{eol}</r>");
             let mut app = app_at(&xml, "t");
-            app.file.crlf = eol == "\r\n";
             press(&mut app, &[Enter]);
             control(&mut app, 'j');
             type_text(&mut app, "q");
@@ -1867,7 +1858,6 @@ pub mod tests {
     fn letters_are_typed_and_deleted() {
         // From `a.xml` with CRLF line endings: a new line gets one too.
         let mut app = raw_app("<r>\r\nab cd e\u{301}</r>");
-        app.file.crlf = true;
         press(&mut app, &[End]);
         type_text(&mut app, "q?x");
         press(&mut app, &[Tab, Enter]);

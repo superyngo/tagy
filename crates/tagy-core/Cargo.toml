@@ -10,9 +10,9 @@ name = "tagy_core"
 [dependencies]
 rowan = "0.15"
 unicode-ident = "1"
+serde = { version = "1", features = ["derive"] }
 
 [dev-dependencies]
-serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 
 [[example]]

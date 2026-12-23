@@ -14,7 +14,7 @@ use std::ops::Range;
 
 /// A window of the current View rows, plus how many rows there are in total
 /// (for host-side scrollbar sizing) and what is selected.
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
 pub struct Snapshot {
     pub rows: Vec<ViewRow>,
     pub total_rows: usize,
@@ -38,7 +38,7 @@ pub struct Snapshot {
 
 /// The text of the document, or of the **Document buffer** once something
 /// was typed. Offsets are bytes; a place between characters is never given.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct RawPane {
     pub lines: Vec<RawLine>,
     pub total_lines: usize,
@@ -54,7 +54,7 @@ pub struct RawPane {
 }
 
 /// A text that is not well-formed, and the changes that make it so.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct RepairPane {
     /// Those in the asked range.
     pub rows: Vec<RepairRow>,
@@ -67,7 +67,7 @@ pub struct RepairPane {
 
 /// Every change comes after its error. Changes on the same line come once,
 /// after all their errors.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum RepairRow {
     Error(TextError),
     /// A line as it is, cut with `…` when it is long. `changed` is what goes.
@@ -85,7 +85,7 @@ pub enum RepairRow {
 }
 
 /// Why and where a text is not well-formed; line and column from 1.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct TextError {
     pub line: usize,
     pub column: usize,
@@ -93,7 +93,7 @@ pub struct TextError {
 }
 
 /// One line, without its line break.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct RawLine {
     /// Where the line starts.
     pub start: usize,
@@ -107,7 +107,7 @@ pub struct RawLine {
 }
 
 /// The search and what it found.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct SearchState {
     pub text: String,
     /// Whether only **Matches** and their ancestors are shown. Does nothing
@@ -123,7 +123,7 @@ pub struct SearchState {
 /// One row of the flattened Document tree. An Element row shows the tag and
 /// Attributes on one line; the host truncates to its width (§View rows and
 /// collapse) — `text` here is untruncated.
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
 pub struct ViewRow {
     pub id: NodeId,
     pub depth: u32,
@@ -137,7 +137,7 @@ pub struct ViewRow {
 }
 
 /// The selected Node, independent of the window the host asked for.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct Selection {
     pub id: NodeId,
     /// Index among all View rows, not within the window. `None` while the
@@ -150,14 +150,14 @@ pub struct Selection {
 
 /// One Breadcrumb segment: the tag for an Element; `text`, `comment` or
 /// `declaration` for a Leaf node.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct Crumb {
     pub id: NodeId,
     pub label: String,
 }
 
 /// What the Detail panel shows for the selected Node.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct Detail {
     pub body: DetailBody,
     /// Given for every Node kind: a Trailing comment has no row, so this is
@@ -166,13 +166,13 @@ pub struct Detail {
 }
 
 /// A **Trailing comment**; `EditComment` and `DeleteNode` take its `id`.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct TrailingComment {
     pub id: NodeId,
     pub content: String,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum DetailBody {
     /// Attributes in source order.
     Element {

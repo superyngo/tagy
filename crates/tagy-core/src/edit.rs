@@ -23,7 +23,7 @@ use std::ops::Range;
 /// Why an edit was refused (§Edit pipeline: "refused with a reason"). One
 /// reason string, not a typed enum of every failure mode — M2 has too few
 /// distinct failure shapes to need one yet.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct Refusal {
     pub message: String,
 }

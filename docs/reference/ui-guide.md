@@ -21,8 +21,8 @@ its trigger comes up. The table was built from each skill's index, not from read
 - The TUI uses the approved O5 layout: **Document tree** as the main area, **Detail panel** as a
   sidebar, **Problems list** at the bottom (owner, 2026-12-23).
 - The approved pages are `design/system/pages/00`-`08`, drawn for web width. `ui-design` covers
-  pixel UI only, so TUI sketches go in the TUI plan as text. `09` and `10` (the web page) wait for the
-  owner's review.
+  pixel UI only, so TUI sketches go in the TUI plan as text. The owner
+  approved `09` and `10` (the web page) on 2026-12-24.
 
 ## Load on demand
 
