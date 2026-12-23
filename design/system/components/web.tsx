@@ -1,0 +1,105 @@
+import type { Child, Markup } from "@design/jsx/jsx-runtime";
+
+/// Shown around the one control the keyboard acts on. The same ring everywhere.
+export function FocusRing(props: { children: Child }): Markup {
+  return <div class="rounded-control outline-2 outline-offset-1 outline-accent">{props.children}</div>;
+}
+
+export type ToolState = "default" | "hover" | "disabled";
+
+/// A quiet button of the header.
+export function ToolButton(props: { label: string; state?: ToolState }): Markup {
+  const style = props.state === "disabled" ? "text-dim" : props.state === "hover" ? "bg-hover text-text" : "text-text";
+  return (
+    <span class={`inline-flex h-6 shrink-0 items-center rounded-control px-2 text-label ${style}`}>{props.label}</span>
+  );
+}
+
+/// Which view is shown: the Document tree or the text (Raw pane).
+export function ViewSwitch(props: { view: "tree" | "text"; noTree?: boolean }): Markup {
+  const part = (on: boolean, off?: boolean) =>
+    `px-2 ${on ? "bg-selected font-semibold text-accent" : off ? "text-dim" : "text-muted"}`;
+  return (
+    <span class="inline-flex shrink-0 overflow-hidden rounded-control border border-border text-label leading-5">
+      <span class={part(props.view === "tree", props.noTree)}>Tree</span>
+      <span class={part(props.view === "text")}>Text</span>
+    </span>
+  );
+}
+
+/// The top row: file name, its unsaved mark, what can be done with the whole file.
+export function Header(
+  props: { file: string; unsaved?: boolean; canUndo?: boolean; view: "tree" | "text"; noTree?: boolean },
+): Markup {
+  return (
+    <div class="flex h-9 shrink-0 items-center gap-1 border-b border-border bg-surface px-2">
+      <span class="truncate pr-1 text-body font-semibold text-text">{props.file}</span>
+      {props.unsaved ? <span class="shrink-0 text-caption text-accent">●</span> : null}
+      <span class="w-2 shrink-0" />
+      <ToolButton label="Open" />
+      <ToolButton label="Save" state={props.unsaved ? "default" : "disabled"} />
+      <span class="mx-1 h-4 w-px shrink-0 bg-border" />
+      <ToolButton label="Undo" state={props.canUndo ? "default" : "disabled"} />
+      <ToolButton label="Redo" state="disabled" />
+      <span class="flex-1" />
+      <ViewSwitch view={props.view} noTree={props.noTree} />
+      <ToolButton label="?" />
+    </div>
+  );
+}
+
+/// The bottom row: why something was refused, or what was done. Without either it is empty.
+export function StatusRow(props: { children?: Child }): Markup {
+  return (
+    <div class="flex h-7 shrink-0 items-center border-t border-border bg-surface px-2 text-label text-muted">
+      {props.children ?? ""}
+    </div>
+  );
+}
+
+export type MenuItem = { label: string; key: string; state?: "hover" | "disabled" };
+
+/// A menu of actions, in groups, each with its key.
+export function Menu(props: { groups: MenuItem[][] }): Markup {
+  const style = (item: MenuItem) =>
+    item.state === "disabled" ? "text-dim" : item.state === "hover" ? "bg-hover text-text" : "text-text";
+  return (
+    <div class="w-52 rounded-panel border border-border bg-surface p-1 font-sans shadow-menu">
+      {props.groups.map((group, index) => (
+        <div class={index > 0 ? "mt-1 border-t border-border pt-1" : ""}>
+          {group.map((item) => (
+            <div class={`flex h-6 items-center justify-between rounded-control px-2 text-label ${style(item)}`}>
+              <span>{item.label}</span>
+              <span class="font-mono text-caption text-muted">{item.key}</span>
+            </div>
+          ))}
+        </div>
+      ))}
+    </div>
+  );
+}
+
+/// A question or a failure in front of the page. Its buttons are the children; the one that
+/// `Enter` presses is primary and comes last.
+export function Dialog(props: { title: string; text: string; children: Child }): Markup {
+  return (
+    <div class="w-72 rounded-panel border border-border bg-surface p-3 font-sans shadow-menu">
+      <div class="text-label font-semibold text-text">{props.title}</div>
+      <p class="mt-1 text-label text-muted">{props.text}</p>
+      <div class="mt-3 flex justify-end gap-2">{props.children}</div>
+    </div>
+  );
+}
+
+/// What the page shows without a file. `dropping`: a file is held over it.
+export function StartPanel(props: { dropping?: boolean; children: Child }): Markup {
+  return (
+    <div
+      class={`m-4 flex flex-1 flex-col items-center justify-center gap-3 rounded-panel border border-dashed ${
+        props.dropping ? "border-accent bg-selected" : "border-border"
+      }`}
+    >
+      {props.children}
+    </div>
+  );
+}

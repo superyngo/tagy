@@ -44,11 +44,12 @@ export function AppWindow(props: { width: number; height: number; children: Chil
 }
 
 /// A named region inside the app window (Document tree, Detail panel, Problems list, Raw pane).
-export function Region(props: { title: string; grow?: boolean; children: Child }): Markup {
+export function Region(props: { title: string; end?: Child; grow?: boolean; children: Child }): Markup {
   return (
     <div class={`flex flex-col overflow-hidden border-border ${props.grow ? "flex-1" : ""}`}>
-      <div class="border-b border-border bg-surface px-2 py-1 text-micro font-semibold tracking-wide text-muted uppercase">
-        {props.title}
+      <div class="flex items-center justify-between border-b border-border bg-surface px-2 py-1 text-micro font-semibold text-muted">
+        <span class="tracking-wide uppercase">{props.title}</span>
+        <span class="flex items-center gap-3">{props.end ?? ""}</span>
       </div>
       <div class="flex-1 overflow-hidden bg-panel p-1">{props.children}</div>
     </div>
@@ -75,7 +76,7 @@ const INDENT = ["pl-1", "pl-4", "pl-7", "pl-10", "pl-13"] as const;
 const DISCLOSURE = { expanded: "▾", collapsed: "▸" } as const;
 
 /// One Document tree View row: indent by depth, optional disclosure triangle (Elements with
-/// children only), CDATA marker, severity mark, one line of label text.
+/// children only), CDATA marker, severity mark, one line of label text. `menu` shows the ⋮ button.
 export function TreeRow(
   props: {
     depth: number;
@@ -84,6 +85,7 @@ export function TreeRow(
     disclosure?: "expanded" | "collapsed";
     cdata?: boolean;
     severity?: Severity;
+    menu?: boolean;
   },
 ): Markup {
   const background = props.state === "selected" ? "bg-selected" : "";
@@ -94,22 +96,24 @@ export function TreeRow(
         INDENT[Math.min(props.depth, 4)]
       } ${background} ${color}`}
     >
-      <span class="w-3 shrink-0 text-dim">{props.disclosure ? DISCLOSURE[props.disclosure] : ""}</span>
+      <span class="w-3 shrink-0 text-muted">{props.disclosure ? DISCLOSURE[props.disclosure] : ""}</span>
       {props.severity ? <SeverityMark level={props.severity} /> : null}
       {props.cdata ? <span class="shrink-0 text-micro text-dim">CDATA</span> : null}
       <span class="truncate font-mono">{props.label}</span>
+      {props.menu ? <span class="ml-auto shrink-0 px-1 text-muted">⋮</span> : null}
     </div>
   );
 }
 
-/// One row of the Detail panel's Attribute key-value table.
-export function DetailField(props: { name: string; value: string; editing?: boolean }): Markup {
+/// One row of the Detail panel's Attribute key-value table. `menu` shows the ⋮ button.
+export function DetailField(props: { name: string; value: string; editing?: boolean; menu?: boolean }): Markup {
   return (
     <div class="flex items-center gap-2 px-1 py-0.5 text-label">
       <span class="w-16 shrink-0 truncate text-muted">{props.name}</span>
       {props.editing
         ? <InlineField value={props.value} />
         : <span class="truncate font-mono text-text">{props.value}</span>}
+      {props.menu ? <span class="ml-auto shrink-0 px-1 text-muted">⋮</span> : null}
     </div>
   );
 }
@@ -146,10 +150,20 @@ export function TrailingComment(props: { text: string }): Markup {
 
 /// One line of the Raw pane's Document buffer. `highlight` marks the selected Node's source
 /// span; `tail` marks Trailing whitespace (· for a space, → for a tab) when that toggle is on.
-export function RawLine(props: { text: string; highlight?: boolean; tail?: string }): Markup {
+/// `mark` is the margin sign: an error on the line, or the selected Node's span. `none` keeps the margin free.
+export function RawLine(
+  props: { text: string; highlight?: boolean; tail?: string; mark?: "error" | "node" | "none" },
+): Markup {
   return (
     <div class={`flex truncate px-1 font-mono text-body ${props.highlight ? "bg-selected" : ""} text-text`}>
-      <span class="truncate">{props.text}</span>
+      {props.mark
+        ? (
+          <span class={`w-4 shrink-0 ${props.mark === "error" ? "text-error" : "text-accent"}`}>
+            {props.mark === "error" ? "✖" : props.mark === "node" ? "▎" : ""}
+          </span>
+        )
+        : null}
+      <span class="truncate whitespace-pre">{props.text}</span>
       {props.tail ? <span class="text-dim">{props.tail}</span> : null}
     </div>
   );
@@ -197,20 +211,41 @@ export function RepairErrorRow(props: { location: string; reason: string }): Mar
   );
 }
 
-const DIFF_PREFIX = { context: " ", add: "+", remove: "-" } as const;
+const DIFF_PREFIX = { add: "+", remove: "-" } as const;
 
-/// One line of the Repair proposal's diff: the changed lines highlighted, the rest as context.
-export function DiffLine(props: { kind: "context" | "add" | "remove"; text: string }): Markup {
-  const style = props.kind === "add"
-    ? "bg-added/15 text-added"
-    : props.kind === "remove"
-    ? "bg-error/15 text-error"
-    : "text-muted";
+/// One line of a Repair's change, below its error: the old or the new line, with the changed
+/// part stronger than the rest.
+export function DiffLine(
+  props: { kind: "add" | "remove"; line: number; before: string; changed: string; after: string },
+): Markup {
+  const add = props.kind === "add";
   return (
-    <div class={`flex gap-2 truncate px-1 font-mono text-label ${style}`}>
-      <span class="w-3 shrink-0">{DIFF_PREFIX[props.kind]}</span>
-      <span class="truncate">{props.text}</span>
+    <div
+      class={`flex gap-2 truncate py-0.5 pr-1 pl-6 font-mono text-label ${
+        add ? "bg-added/15 text-added" : "bg-error/15 text-error"
+      }`}
+    >
+      <span class="shrink-0">{DIFF_PREFIX[props.kind]}</span>
+      <span class="w-6 shrink-0 text-dim">{props.line}</span>
+      <span class="truncate whitespace-pre">
+        {props.before}
+        <span class={`font-semibold ${add ? "bg-added/30" : "bg-error/30"}`}>{props.changed}</span>
+        {props.after}
+      </span>
     </div>
+  );
+}
+
+/// A small on/off switch of a view: Filter, Hide comments, Whitespace.
+export function Chip(props: { label: string; on?: boolean }): Markup {
+  return (
+    <span
+      class={`shrink-0 rounded-control border px-1.5 text-micro font-semibold ${
+        props.on ? "border-accent bg-selected text-accent" : "border-border text-muted"
+      }`}
+    >
+      {props.label}
+    </span>
   );
 }
 
@@ -219,20 +254,16 @@ export function DiffLine(props: { kind: "context" | "add" | "remove"; text: stri
 export function SearchBar(
   props: { query: string; matchIndex: number; matchCount: number; filterOn?: boolean; commentsHidden?: boolean },
 ): Markup {
-  const chip = (on?: boolean) =>
-    `shrink-0 rounded-control border px-1.5 text-micro font-semibold ${
-      on ? "border-accent bg-selected text-accent" : "border-border text-muted"
-    }`;
   return (
     <div class="flex items-center gap-1 border-b border-border bg-surface px-1 py-1 text-label">
       <div class="flex-1 truncate rounded-control border border-border bg-panel px-1.5 py-0.5 text-text">
-        {props.query}
+        {props.query || <span class="text-dim">Search</span>}
       </div>
       <span class="shrink-0 text-micro text-muted">{props.matchIndex}/{props.matchCount}</span>
       <span class="shrink-0 text-dim">▴</span>
       <span class="shrink-0 text-dim">▾</span>
-      <span class={chip(props.filterOn)}>Filter</span>
-      <span class={chip(props.commentsHidden)}>Hide comments</span>
+      <Chip label="Filter" on={props.filterOn} />
+      <Chip label="Hide comments" on={props.commentsHidden} />
     </div>
   );
 }

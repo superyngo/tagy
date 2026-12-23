@@ -1,0 +1,230 @@
+import type { Child, Markup } from "@design/jsx/jsx-runtime";
+import { Figure, Page, Row, Section } from "../components/page.tsx";
+import {
+  AppWindow,
+  Button,
+  DetailField,
+  GhostRow,
+  InlineField,
+  Refusal,
+  Region,
+  TreeRow,
+} from "../components/shell.tsx";
+import { Dialog, FocusRing, Menu, type MenuItem, ToolButton, ViewSwitch } from "../components/web.tsx";
+
+const NODE_MENU: MenuItem[][] = [
+  [
+    { label: "Insert…", key: "a", state: "hover" },
+    { label: "Wrap in a tag…", key: "t" },
+    { label: "Unwrap", key: "T" },
+    { label: "Turn into a comment", key: "r" },
+  ],
+  [
+    { label: "Move up", key: "K" },
+    { label: "Move down", key: "J" },
+  ],
+  [
+    { label: "Copy", key: "c" },
+    { label: "Paste", key: "v", state: "disabled" },
+  ],
+  [{ label: "Delete", key: "d" }],
+];
+
+const ATTRIBUTE_MENU: MenuItem[][] = [[
+  { label: "Edit the value", key: "enter", state: "hover" },
+  { label: "Rename", key: "n" },
+  { label: "Delete", key: "d" },
+]];
+
+const KEYS: [string, string][] = [
+  ["↑ ↓", "move"],
+  ["→ ←", "open, close"],
+  ["enter", "edit"],
+  ["/  ctrl+f", "search"],
+  ["ctrl+s", "save"],
+  ["x", "tree or text"],
+];
+
+function NodeMenu(): Markup {
+  return (
+    <div class="relative">
+      <AppWindow width={320} height={330}>
+        <Region title="Document tree" grow>
+          <TreeRow depth={0} label="<catalog>" state="default" disclosure="expanded" />
+          <TreeRow depth={1} label='<book id="b1">' state="selected" disclosure="collapsed" menu />
+          <TreeRow depth={1} label='<book id="b2">' state="default" disclosure="collapsed" />
+        </Region>
+      </AppWindow>
+      <div class="absolute top-16 right-2">
+        <Menu groups={NODE_MENU} />
+      </div>
+    </div>
+  );
+}
+
+function AttributeMenu(): Markup {
+  return (
+    <div class="relative">
+      <AppWindow width={320} height={330}>
+        <Region title="Detail panel" grow>
+          <DetailField name="tag" value="book" />
+          <DetailField name="id" value="b1" menu />
+          <DetailField name="lang" value="en" />
+          <GhostRow label="Attribute" />
+        </Region>
+      </AppWindow>
+      <div class="absolute top-16 right-2">
+        <Menu groups={ATTRIBUTE_MENU} />
+      </div>
+    </div>
+  );
+}
+
+function RefusedField(): Markup {
+  return (
+    <AppWindow width={320} height={330}>
+      <Region title="Detail panel" grow>
+        <DetailField name="tag" value="bo ok" editing />
+        <Refusal reason="not a valid tag name" />
+        <DetailField name="id" value="b1" />
+        <DetailField name="lang" value="en" />
+        <GhostRow label="Attribute" />
+      </Region>
+    </AppWindow>
+  );
+}
+
+function KeysPanel(): Markup {
+  return (
+    <div class="w-72 rounded-panel border border-border bg-surface p-3 font-sans shadow-menu">
+      <div class="text-label font-semibold text-text">Keys</div>
+      <div class="mt-1">
+        {KEYS.map(([key, does]) => (
+          <div class="flex gap-2 text-label">
+            <span class="w-20 shrink-0 font-mono text-muted">{key}</span>
+            <span class="text-text">{does}</span>
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+/// One control on the app's background, wide enough for its ring.
+function Focused(props: { width?: string; children: Child }): Markup {
+  return (
+    <div class={`rounded-panel bg-surface p-3 font-sans ${props.width ?? ""}`}>
+      <FocusRing>{props.children}</FocusRing>
+    </div>
+  );
+}
+
+export default function WebControls(): Markup {
+  return (
+    <Page
+      title="Web page — menus, questions, focus"
+      subtitle="What opens on top of the window, and how the keyboard's place is shown."
+    >
+      <Section title="Menus and a refused field" description="Everything a key does can be done with the mouse.">
+        <Row columns={3}>
+          <Figure
+            title="Node menu"
+            caption="From ⋮ or a right click. ⋮ shows on the selected row and under the pointer."
+          >
+            <NodeMenu />
+          </Figure>
+          <Figure title="Attribute menu" caption="A click on the value edits it at once; the menu has the rest.">
+            <AttributeMenu />
+          </Figure>
+          <Figure title="A field, refused" caption="The field stays open with what was typed; the reason is below it.">
+            <RefusedField />
+          </Figure>
+        </Row>
+      </Section>
+      <Section
+        title="Questions"
+        description="In front of the window, which is dimmed as on page 08. Esc is the first button."
+      >
+        <Row columns={3}>
+          <Figure
+            title="Opening another file"
+            caption="Closing the browser tab shows the browser's own question; its text cannot be changed."
+          >
+            <Dialog title="Save the changes?" text="books.xml has unsaved changes.">
+              <Button variant="secondary">Stay</Button>
+              <Button variant="secondary">Discard</Button>
+              <Button variant="primary">Save</Button>
+            </Dialog>
+          </Figure>
+          <Figure title="Saving" caption="Only where the browser can write to the file itself.">
+            <Dialog title="Overwrite the file?" text="Another program changed books.xml since it was opened.">
+              <Button variant="secondary">Cancel</Button>
+              <Button variant="primary">Overwrite</Button>
+            </Dialog>
+          </Figure>
+          <Figure title="From text to tree" caption="Asked when the text has changes that are not applied.">
+            <Dialog title="Apply your changes?" text="The tree shows them only after that.">
+              <Button variant="secondary">Keep typing</Button>
+              <Button variant="secondary">Drop</Button>
+              <Button variant="primary">Apply</Button>
+            </Dialog>
+          </Figure>
+        </Row>
+      </Section>
+      <Section title="Messages" description="A failure is told, and Save says when it made a copy instead.">
+        <Row columns={3}>
+          <Figure title="The core cannot start or stopped" caption="The reason is the real one; this is an example.">
+            <Dialog title="tagy has stopped" text="Out of memory. Changes since the last save are lost.">
+              <Button variant="primary">Reload</Button>
+            </Dialog>
+          </Figure>
+          <Figure title="Save in Firefox and Safari" caption="Once per file; after that the bottom row says it.">
+            <Dialog
+              title="Saved as a download"
+              text="This browser cannot write to the file you opened. The original is unchanged."
+            >
+              <Button variant="primary">OK</Button>
+            </Dialog>
+          </Figure>
+          <Figure title="Keys, from “?”" caption="The full list is that of the terminal; six are drawn here.">
+            <KeysPanel />
+          </Figure>
+        </Row>
+      </Section>
+      <Section title="Focus" description="One ring for every control. It shows for the keyboard, not after a click.">
+        <Row columns={6}>
+          <Figure title="Header button">
+            <Focused>
+              <ToolButton label="Save" />
+            </Focused>
+          </Figure>
+          <Figure title="Tree | Text">
+            <Focused>
+              <ViewSwitch view="tree" />
+            </Focused>
+          </Figure>
+          <Figure title="Tree row">
+            <Focused width="w-48">
+              <TreeRow depth={0} label="<catalog>" state="selected" disclosure="expanded" />
+            </Focused>
+          </Figure>
+          <Figure title="Attribute">
+            <Focused width="w-48">
+              <DetailField name="id" value="b1" />
+            </Focused>
+          </Figure>
+          <Figure title="Field">
+            <Focused>
+              <InlineField value="b1" />
+            </Focused>
+          </Figure>
+          <Figure title="Button">
+            <Focused>
+              <Button variant="primary">Apply</Button>
+            </Focused>
+          </Figure>
+        </Row>
+      </Section>
+    </Page>
+  );
+}

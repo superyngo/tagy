@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+### 2026-12-24
+
+- docs: draw the web pages — window, start page, menus, questions, focus (web plan, task 1)
+
 ### 2026-12-23
 
 - docs: draft the web plan (tagy-core M27, tagy-ffi, web 1)

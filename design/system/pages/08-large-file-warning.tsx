@@ -1,8 +1,9 @@
 import type { Markup } from "@design/jsx/jsx-runtime";
 import { Figure, Page, Row, Section } from "../components/page.tsx";
+import { Dialog } from "../components/web.tsx";
 import { AppWindow, Button, Region, TreeRow } from "../components/shell.tsx";
 
-const WIDTH = 260;
+const WIDTH = 340;
 const HEIGHT = 170;
 
 /// Above a size threshold (50 MB to start) the host warns before loading; the user can
@@ -17,14 +18,10 @@ function SizeWarning(): Markup {
         </Region>
       </AppWindow>
       <div class="absolute inset-0 flex items-center justify-center bg-panel/70">
-        <div class="w-56 rounded-panel border border-border bg-surface p-3 shadow-menu">
-          <div class="text-label font-semibold text-text">Large file</div>
-          <p class="mt-1 text-label text-muted">notes.xml is 62 MB. Opening it may be slow.</p>
-          <div class="mt-3 flex justify-end gap-2">
-            <Button variant="secondary">Cancel</Button>
-            <Button variant="primary">Open anyway</Button>
-          </div>
-        </div>
+        <Dialog title="Large file" text="notes.xml is 62 MB. Opening it may be slow.">
+          <Button variant="secondary">Cancel</Button>
+          <Button variant="primary">Open anyway</Button>
+        </Dialog>
       </div>
     </div>
   );

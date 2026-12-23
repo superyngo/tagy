@@ -44,12 +44,12 @@ function TextNodeSelected(): Markup {
   );
 }
 
-/// Selecting a Declaration: its body as raw text in the first wave; Format and Lint skip it.
+/// Selecting a Declaration: its body, without the `<?` and `?>`, as raw text in the first wave; Format and Lint skip it.
 function DeclarationSelected(): Markup {
   return (
     <AppWindow width={WIDTH} height={HEIGHT}>
       <Region title="Detail panel" grow>
-        <TextPanel text='<?xml version="1.0" encoding="UTF-8"?>' />
+        <TextPanel text='xml version="1.0" encoding="UTF-8"' />
       </Region>
     </AppWindow>
   );
@@ -101,7 +101,10 @@ export default function DetailPanel(): Markup {
         description="A Declaration's body is raw text in the first wave; an Element's Trailing comment ends its panel content."
       >
         <Row columns={2}>
-          <Figure title="Declaration selected" caption="Edited as raw text only; Format and Lint never touch it.">
+          <Figure
+            title="Declaration selected"
+            caption="Its body as raw text, without the <? and ?> around it. Format and Lint never touch it."
+          >
             <DeclarationSelected />
           </Figure>
           <Figure title="Trailing comment" caption="A comment on the same line after the Node; not a row of its own.">
