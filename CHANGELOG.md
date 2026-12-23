@@ -4,6 +4,7 @@
 
 ### 2026-12-23
 
+- docs: draft the Raw pane and Repair plan (tagy-core M26, tagy-tui 4) — records a crash on deep nesting (O51)
 - fix: moving among equal comments keeps every ID; close O49 — two hidden whitespace Nodes could get the same ID, and a debug build stopped; the text was right. Records that `Move` could set all IDs itself (O50)
 - feat: finish search, filter and hidden Comments; close O29 — task 4: checked in a real terminal; the speed test covers typing, stepping, filtering, and edits during a search, all under 50 ms on 10 MB
 - feat: tagy-tui searches, filters and hides Comments — task 3: `/` opens a search bar in the tree's title row, `n` and `N` step through the matches, `f` filters, `C` hides or shows all Comments, `esc` ends the search
