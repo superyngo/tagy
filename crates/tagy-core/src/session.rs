@@ -30,10 +30,12 @@
 //! hard load error — Repair and real Dialect detection are later work (see
 //! `docs/plan/2026-12-07-tagy-core-m1-plan.md`, "Not in M1").
 
+use crate::buffer::Buffer;
 use crate::edit::{self, children_at, node_at, Edit, Refusal, Run, Splice};
 use crate::history::{History, Part};
 use crate::snapshot::{
-    Crumb, Detail, DetailBody, SearchState, Selection, Snapshot, TrailingComment, ViewRow,
+    Crumb, Detail, DetailBody, RawLine, RawPane, SearchState, Selection, Snapshot, TrailingComment,
+    ViewRow,
 };
 use crate::syntax::xml;
 use crate::tree::node::{Found, LeafKind, Node, NodeId, NodeKind};
@@ -150,6 +152,51 @@ pub enum Intent {
     /// Hides or shows every Comment. A **Trailing comment** stays in the
     /// Detail panel.
     ToggleComments,
+    /// Shows the text in the tree's place, with the caret at the selected
+    /// Node.
+    ShowRaw,
+    /// Shows the tree again. Refused while something typed is not applied:
+    /// the tree shown is always that of the text.
+    ShowTree,
+    /// Replaces this part of the text the **Raw pane** shows, and puts the
+    /// caret after it. The document stays as it is until `Apply`, and every
+    /// Intent that edits it is refused until then.
+    EditBuffer(Range<usize>, String),
+    /// Puts the caret at an offset and selects the innermost Node there,
+    /// unless something typed is not applied yet.
+    MoveCaret(usize),
+    /// Makes the text of the **Raw pane** the document, as one undo step.
+    /// Every Node whose text is still there keeps its id. Refused when the
+    /// text does not parse.
+    Apply,
+    /// Drops what was typed since the last `Apply`.
+    Cancel,
+    /// Marks the spaces and tabs at the end of each line, or stops.
+    ToggleWhitespace,
+}
+
+impl Intent {
+    /// Whether it changes the document through the tree.
+    fn edits_tree(&self) -> bool {
+        matches!(
+            self,
+            Self::EditText(..)
+                | Self::RenameTag(..)
+                | Self::SetAttribute(..)
+                | Self::RemoveAttribute(..)
+                | Self::RenameAttribute(..)
+                | Self::EditComment(..)
+                | Self::EditDeclaration(..)
+                | Self::InsertNode(..)
+                | Self::DeleteNode(..)
+                | Self::Wrap(..)
+                | Self::Unwrap(..)
+                | Self::Remark(..)
+                | Self::Unremark(..)
+                | Self::Move(..)
+                | Self::MoveTo(..)
+        )
+    }
 }
 
 /// Where `InsertNode` places its new text relative to the target Node.
@@ -194,6 +241,9 @@ pub struct Session {
     /// `Unwrap`) — never reused, even across a Node's own deletion.
     next_id: u32,
     history: History,
+    /// While the **Raw pane** is shown.
+    raw: Option<Buffer>,
+    whitespace_shown: bool,
 }
 
 impl Session {
@@ -220,14 +270,20 @@ impl Session {
             selected_path: Vec::new(),
             next_id,
             history: History::new(),
+            raw: None,
+            whitespace_shown: false,
         })
     }
 
     pub fn dispatch(&mut self, intent: Intent) -> Result<(), Refusal> {
+        if intent.edits_tree() {
+            self.check_applied()?;
+        }
         match intent {
             Intent::SelectNode(id) => {
                 self.selected_path = self.locate(id).unwrap_or_default();
                 self.selected = Some(id);
+                self.caret_to_selected();
                 Ok(())
             }
             Intent::ToggleCollapse(id) => {
@@ -267,7 +323,10 @@ impl Session {
             )),
             Intent::Move(id, direction) => self.mv(id, direction),
             Intent::MoveTo(id, target, position) => self.move_to(id, target, position),
+            Intent::Undo if self.undo_typed(false) => Ok(()),
+            Intent::Redo if self.undo_typed(true) => Ok(()),
             Intent::Undo => {
+                let caret = self.history.undo_place();
                 let (selected, place) = self
                     .history
                     .undo(&mut self.text, &mut self.nodes, &self.search)
@@ -278,9 +337,12 @@ impl Session {
                 let path = selected.and_then(|id| edit::locate_near(&self.nodes, &place, id));
                 let path = path.map(|path| self.kept(path));
                 self.select(selected, path);
+                self.document_changed(caret.unwrap_or_default());
                 Ok(())
             }
             Intent::Redo => {
+                self.check_applied()?;
+                let caret = self.history.redo_place();
                 let (selected, place) = self
                     .history
                     .redo(&mut self.text, &mut self.nodes, &self.search)
@@ -291,6 +353,7 @@ impl Session {
                 let path = selected.and_then(|id| edit::locate_near(&self.nodes, &place, id));
                 let path = path.map(|path| self.kept(path));
                 self.select(selected, path);
+                self.document_changed(caret.unwrap_or_default());
                 Ok(())
             }
             Intent::Search(text) => {
@@ -316,7 +379,176 @@ impl Session {
                 self.hide_comments(!self.search.comments_hidden);
                 Ok(())
             }
+            Intent::ShowRaw => {
+                if self.raw.is_none() {
+                    self.raw = Some(Buffer::new(&self.text));
+                    self.caret_to_selected();
+                    if self.selected.is_none() {
+                        self.select_at_caret();
+                    }
+                }
+                Ok(())
+            }
+            Intent::ShowTree => self.show_tree(),
+            Intent::EditBuffer(range, text) => {
+                let buffer = self.raw.as_mut().ok_or_else(no_raw_pane)?;
+                if !buffer.edit(&self.text, range, &text) {
+                    return Err(refusal("no such place in the text"));
+                }
+                self.select_at_caret();
+                Ok(())
+            }
+            Intent::MoveCaret(offset) => {
+                let buffer = self.raw.as_mut().ok_or_else(no_raw_pane)?;
+                buffer.move_caret(&self.text, offset);
+                self.select_at_caret();
+                Ok(())
+            }
+            Intent::Apply => self.apply_buffer(),
+            Intent::Cancel => {
+                let buffer = self.raw.as_mut().ok_or_else(no_raw_pane)?;
+                buffer.reset(&self.text);
+                self.select_at_caret();
+                Ok(())
+            }
+            Intent::ToggleWhitespace => {
+                self.whitespace_shown = !self.whitespace_shown;
+                Ok(())
+            }
         }
+    }
+
+    /// Refuses while something typed in the **Raw pane** is not applied.
+    fn check_applied(&self) -> Result<(), Refusal> {
+        match &self.raw {
+            Some(buffer) if buffer.is_changed() => {
+                Err(refusal("apply or cancel the changes to the text first"))
+            }
+            _ => Ok(()),
+        }
+    }
+
+    fn show_tree(&mut self) -> Result<(), Refusal> {
+        self.check_applied()?;
+        self.raw = None;
+        // The Raw pane selects Nodes without opening the tree around them.
+        if let Some(path) = self.selected.and_then(|id| self.locate(id).ok()) {
+            let path = match self.is_shown(&path) {
+                true => path,
+                false => self.kept(path),
+            };
+            self.select(self.selected, Some(path));
+        }
+        Ok(())
+    }
+
+    /// `Undo`, or `Redo` when `again`, of what was typed since the last
+    /// `Apply`. `false` when there is nothing: then it is the document's turn.
+    fn undo_typed(&mut self, again: bool) -> bool {
+        let Some(buffer) = &mut self.raw else {
+            return false;
+        };
+        let done = match again {
+            true => buffer.redo(&self.text),
+            false => buffer.undo(&self.text),
+        };
+        if done {
+            self.select_at_caret();
+        }
+        done
+    }
+
+    fn apply_buffer(&mut self) -> Result<(), Refusal> {
+        let buffer = self.raw.as_ref().ok_or_else(no_raw_pane)?;
+        let caret = buffer.caret();
+        let new_text = buffer.text(&self.text);
+        let edit = edit::apply_text(&self.text, &self.nodes, new_text, &mut self.next_id);
+        let Some(edit) = edit.map_err(|error| refusal(error.message))? else {
+            // What was typed is what was there: nothing to apply.
+            self.document_changed(caret);
+            return Ok(());
+        };
+        let part = Part::make(&mut self.text, &mut self.nodes, &self.search, edit);
+        let path = self.path_at(caret);
+        let path = path.map(|path| self.kept(path));
+        let selected = path.map(|path| node_at(&self.nodes, &path).id);
+        self.finish(vec![part], true, selected);
+        self.document_changed(caret);
+        Ok(())
+    }
+
+    /// Shows the document again in the **Raw pane**, with the caret at
+    /// `caret`, and selects the Node there.
+    fn document_changed(&mut self, caret: usize) {
+        if let Some(buffer) = &mut self.raw {
+            buffer.reset(&self.text);
+            buffer.move_caret(&self.text, caret);
+            self.select_at_caret();
+        }
+    }
+
+    /// Puts the caret of the **Raw pane** at the start of the selected Node.
+    fn caret_to_selected(&mut self) {
+        if self.check_applied().is_err() {
+            return;
+        }
+        let path = self.selected.and_then(|id| self.locate(id).ok());
+        if let (Some(buffer), Some(path)) = (&mut self.raw, path) {
+            let start = node_at(&self.nodes, &path).span.start;
+            buffer.move_caret(&self.text, start);
+        }
+    }
+
+    /// Selects the Node the caret of the **Raw pane** is in. Its ancestors
+    /// stay closed until the tree is shown: going through the text would
+    /// open them all.
+    fn select_at_caret(&mut self) {
+        let Some(buffer) = self.raw.as_ref().filter(|_| self.check_applied().is_ok()) else {
+            return;
+        };
+        if let Some(path) = self.path_at(buffer.caret()) {
+            self.selected = Some(node_at(&self.nodes, &path).id);
+            self.selected_path = path;
+        }
+    }
+
+    /// The innermost Node at `offset`. In the blank part of a line it is the
+    /// one that starts on that line, or ends there; on an empty line the
+    /// parent. `None` where there is only blank text beside the root.
+    fn path_at(&self, offset: usize) -> Option<Vec<usize>> {
+        let line_start = self.text[..offset].rfind('\n').map_or(0, |i| i + 1);
+        let before = self.text[line_start..offset].trim_end();
+        let is_blank = |path: &Vec<usize>| {
+            let node = node_at(&self.nodes, path);
+            edit::is_blank(node) || edit::is_hidden_whitespace(node)
+        };
+        let here = edit::path_at(&self.nodes, offset);
+        let place = match here {
+            Some(path) if !is_blank(&path) => return self.owner(path),
+            _ if before.is_empty() => {
+                let rest = &self.text[offset..];
+                offset + rest.len() - rest.trim_start_matches([' ', '\t']).len()
+            }
+            _ => {
+                let last = before.chars().next_back().map_or(0, char::len_utf8);
+                line_start + before.len() - last
+            }
+        };
+        let mut path = edit::path_at(&self.nodes, place).or(here)?;
+        if is_blank(&path) {
+            path.pop();
+        }
+        self.owner(path)
+    }
+
+    /// `path`, or that of the Node whose **Trailing comment** it is.
+    fn owner(&self, mut path: Vec<usize>) -> Option<Vec<usize>> {
+        let index = path.pop()?;
+        let siblings = children_at(&self.nodes, &path);
+        path.push(edit::widen_for_preceding_comment(
+            siblings, &self.text, index,
+        ));
+        Some(path)
     }
 
     /// `NextMatch` and `PreviousMatch`.
@@ -479,6 +711,9 @@ impl Session {
     /// step, unless neither the text nor any id has `changed`.
     fn finish(&mut self, parts: Vec<Part>, changed: bool, selected: Option<NodeId>) {
         self.check();
+        if let Some(buffer) = &mut self.raw {
+            buffer.reset(&self.text);
+        }
         let place = parts[parts.len() - 1].place();
         self.show_selected_comment(place, selected);
         let path = selected.and_then(|id| self.visible(place, id));
@@ -529,7 +764,8 @@ impl Session {
     fn check(&self) {
         debug_assert!(
             edit::matches_text(&self.nodes, &self.text),
-            "the tree is not what the text parses to"
+            "the tree is not what the text parses to: {}",
+            self.text
         );
         debug_assert!(
             self.search.is_counted(&self.nodes, &self.text),
@@ -538,10 +774,14 @@ impl Session {
     }
 
     /// Selects `id`, which is at `path`, and opens every collapsed Element
-    /// around it.
+    /// around it, or puts the caret of the **Raw pane** there.
     fn select(&mut self, id: Option<NodeId>, path: Option<Vec<usize>>) {
         self.selected = id;
         self.selected_path = path.unwrap_or_default();
+        if self.raw.is_some() {
+            self.caret_to_selected();
+            return;
+        }
         for depth in 1..self.selected_path.len() {
             let ancestor = node_at(&self.nodes, &self.selected_path[..depth]);
             if self.view().is_collapsed(ancestor) {
@@ -1601,7 +1841,10 @@ impl Session {
     /// Session seam); a strict subset of the spec's full Snapshot, see
     /// `crate::snapshot`.
     pub fn snapshot(&self, range: Range<usize>) -> Snapshot {
-        let all = view::rows(&self.nodes, &self.view());
+        let all = match self.raw {
+            Some(_) => Vec::new(),
+            None => view::rows(&self.nodes, &self.view()),
+        };
         let total_rows = all.len();
         let start = range.start.min(total_rows);
         let end = range.end.min(total_rows).max(start);
@@ -1619,12 +1862,54 @@ impl Session {
             rows,
             total_rows,
             selection: self.selection(&all),
-            can_undo: self.history.can_undo(),
-            can_redo: self.history.can_redo(),
-            unsaved: self.history.unsaved(),
+            can_undo: self.history.can_undo() || self.raw.as_ref().is_some_and(Buffer::can_undo),
+            can_redo: self.history.can_redo() && self.check_applied().is_ok()
+                || self.raw.as_ref().is_some_and(Buffer::can_redo),
+            unsaved: self.history.unsaved() || self.check_applied().is_err(),
             search: self.search_state(),
             comments_hidden: self.search.comments_hidden,
+            raw: self.raw_pane(range),
         }
+    }
+
+    fn raw_pane(&self, range: Range<usize>) -> Option<RawPane> {
+        let buffer = self.raw.as_ref()?;
+        let total_lines = buffer.total_lines();
+        let end = range.end.min(total_lines);
+        Some(RawPane {
+            lines: (range.start..end)
+                .filter_map(|line| self.raw_line(line))
+                .collect(),
+            total_lines,
+            caret: buffer.caret(),
+            caret_line: buffer.line_at(buffer.caret()),
+            len: buffer.text(&self.text).len(),
+            changed: buffer.is_changed(),
+            whitespace_shown: self.whitespace_shown,
+        })
+    }
+
+    /// One line of the **Raw pane**, for the caret to move to. `None` when
+    /// there is none, or the tree is shown.
+    pub fn raw_line(&self, line: usize) -> Option<RawLine> {
+        let buffer = self.raw.as_ref()?;
+        let place = buffer.line(&self.text, line)?;
+        let selected = (self.check_applied().ok())
+            .and_then(|()| self.locate(self.selected?).ok())
+            .is_some_and(|path| {
+                let span = &node_at(&self.nodes, &path).span;
+                place.start < span.end.max(span.start + 1) && span.start <= place.end
+            });
+        Some(RawLine {
+            start: place.start,
+            text: buffer.text(&self.text)[place].to_string(),
+            selected,
+        })
+    }
+
+    /// A part of the text the **Raw pane** shows, to copy it.
+    pub fn raw_text(&self, range: Range<usize>) -> Option<&str> {
+        self.raw.as_ref()?.text(&self.text).get(range)
     }
 
     fn search_state(&self) -> Option<SearchState> {
@@ -1716,6 +2001,7 @@ impl Session {
     /// lines** run and any leading comments from the document — the same
     /// asymmetry §Extent states.
     pub fn cut(&mut self, target: NodeId) -> Result<String, Refusal> {
+        self.check_applied()?;
         let text = self.copy(target)?;
         self.delete_node(target)?;
         Ok(text)
@@ -1747,6 +2033,10 @@ impl Session {
         }
         None
     }
+}
+
+fn no_raw_pane() -> Refusal {
+    refusal("show the text first")
 }
 
 fn refusal(message: impl Into<String>) -> Refusal {

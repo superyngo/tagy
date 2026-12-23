@@ -23,11 +23,40 @@ pub struct Snapshot {
     pub can_undo: bool,
     pub can_redo: bool,
     /// The document differs from what was loaded or last saved
-    /// (`Session::mark_saved`).
+    /// (`Session::mark_saved`), or something typed is not applied yet.
     pub unsaved: bool,
     /// `None` while nothing is searched for and the **Filter** is off.
     pub search: Option<SearchState>,
     pub comments_hidden: bool,
+    /// While the **Raw pane** is shown in the tree's place. There are no
+    /// `rows` then, and the asked range is one of its lines.
+    pub raw: Option<RawPane>,
+}
+
+/// The text of the document, or of the **Document buffer** once something
+/// was typed. Offsets are bytes; a place between characters is never given.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RawPane {
+    pub lines: Vec<RawLine>,
+    pub total_lines: usize,
+    pub caret: usize,
+    pub caret_line: usize,
+    /// How long the whole text is.
+    pub len: usize,
+    /// Something typed is not applied yet: the tree does not know of it.
+    pub changed: bool,
+    pub whitespace_shown: bool,
+}
+
+/// One line, without its line break.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RawLine {
+    /// Where the line starts.
+    pub start: usize,
+    pub text: String,
+    /// Whether the selected Node is on it. Never while the text is
+    /// `changed`.
+    pub selected: bool,
 }
 
 /// The search and what it found.

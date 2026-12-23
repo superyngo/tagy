@@ -7,10 +7,10 @@ use crate::tree::search::Search;
 
 /// Where two lists differ: at `at`, `old` was replaced by `new`.
 #[derive(Debug)]
-struct Change<T> {
-    at: usize,
-    old: T,
-    new: T,
+pub(crate) struct Change<T> {
+    pub at: usize,
+    pub old: T,
+    pub new: T,
 }
 
 /// One [`Edit`] that has been made: how to take it back and make it again.
@@ -182,6 +182,18 @@ impl History {
         self.applied > 0
     }
 
+    /// Where the text ends that the next undo brings back.
+    pub fn undo_place(&self) -> Option<usize> {
+        let step = &self.steps[self.applied.checked_sub(1)?];
+        step.parts[0].undo.first().map(Splice::end)
+    }
+
+    /// Where the text ends that the next redo brings back.
+    pub fn redo_place(&self) -> Option<usize> {
+        let step = self.steps.get(self.applied)?;
+        step.parts.last()?.redo.last().map(Splice::end)
+    }
+
     pub fn can_redo(&self) -> bool {
         self.applied < self.steps.len()
     }
@@ -227,7 +239,7 @@ impl History {
     }
 }
 
-fn text_change(old: &str, new: &str) -> Change<String> {
+pub(crate) fn text_change(old: &str, new: &str) -> Change<String> {
     let (mut start, _) = common_ends(old.as_bytes(), new.as_bytes());
     while !(old.is_char_boundary(start) && new.is_char_boundary(start)) {
         start -= 1;

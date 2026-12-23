@@ -141,6 +141,15 @@ No `tagy-ffi`, `web/`, or `tagy-tauri` yet — each lands with the plan that fir
   and of its document-order id list, before and after, so no Intent needs undo code of its own. Undo
   puts the text back, parses the run, and hands the stored ids out again; a refused `MoveTo` takes
   its first `Part` back the same way. Also tracks which step was last saved.
+- `src/buffer.rs`: the **Document buffer** (M26): what the **Raw pane** shows. It holds a text only
+  while that differs from the document, plus line starts, the caret and the typed undo steps
+  (letters up to the next word are one step). `Session::raw` is `Some` while the pane is shown;
+  `check_applied` refuses edits, `ShowTree` and `Redo` of the document while something is typed.
+  `Apply` goes through `edit::apply_text`: the one stretch that differs becomes a `Splice` in the
+  smallest run around it, or in the open tag alone, or else the whole document, so it is an ordinary
+  `Part` to undo. `match_ids` keeps the id of a Node with the same text, and of an Element with the
+  same open tag, or tag. `Session::path_at` gives the Node at the caret; its ancestors open only on
+  `ShowTree`. The **Snapshot** then has `raw` instead of rows, for the lines in the window.
 - `src/session.rs` / `src/snapshot.rs`: the Session seam — the only public surface (`Session::
   load`, `dispatch`, `snapshot`, `serialize`, `mark_saved`, `copy`, `cut`, `trailing_comment`) and
   the Snapshot/View row shapes hosts read. Every edit ends in `Session::finish`, which records the
@@ -342,6 +351,8 @@ Uses only the public **Session** interface and keeps no copy of document state.
   Detail panel content.
 - `tests/editing.rs`: Session-seam tests for M22 — undo and redo of every Intent, selection,
   whitespace, Attributes, and long random edit sequences from fixed seeds.
+- `tests/raw.rs`: the **Raw pane** — typing, undo, ids, the caret's Node, and random changes of the
+  text, each compared with a new load in a debug build.
 - `tests/siblings.rs`: every list of up to four siblings, with every structural Intent on every row,
   undone and redone; an ignored test does five (M24).
 - `tests/no_fs_gate.rs`: fails if `tagy-core`'s runtime code uses `std::fs`, `std::process`, or

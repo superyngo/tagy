@@ -172,7 +172,7 @@ Each ends in one commit with its docs.
 - [x] **1. Fix O51.** → verify: first reproduce both crashes on the built `tagy`; then both files
       give an error with line and column; 1,000 levels load, edit, undo and search in a debug build
       on a 2 MB stack.
-- [ ] **2. Core: Raw pane.** Rules 1-6; text that does not parse is refused with its error. →
+- [x] **2. Core: Raw pane.** Rules 1-6; text that does not parse is refused with its error. →
       verify: tests first. Random text edits, each with Apply, undo and redo, give the same tree as
       a new load and distinct IDs; unchanged **Nodes** keep theirs; caret to **Node** and back on
       nested, mixed and CRLF files.

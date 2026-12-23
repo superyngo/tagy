@@ -13,9 +13,11 @@
 //! builds its own replacement(s) and shape check and calls [`apply`] or
 //! [`apply_structural`].
 
+use crate::history::text_change;
 use crate::syntax::xml;
 use crate::tree::node::{LeafKind, Node, NodeId, NodeKind};
 use crate::tree::project;
+use std::collections::{HashMap, HashSet, VecDeque};
 use std::ops::Range;
 
 /// Why an edit was refused (§Edit pipeline: "refused with a reason"). One
@@ -31,6 +33,13 @@ pub struct Refusal {
 pub(crate) struct Splice {
     pub range: Range<usize>,
     pub text: String,
+}
+
+impl Splice {
+    /// Where its text ends, when it is the first one made.
+    pub fn end(&self) -> usize {
+        self.range.start + self.text.len()
+    }
 }
 
 /// The siblings an edit replaces: `range` among the children at
@@ -109,6 +118,12 @@ pub(crate) fn parse_run(
     if run.parent_path.is_empty() && !run.tags_only {
         return whole();
     }
+    parse_part(text, nodes, run, splices).ok_or_else(|| whole().err().unwrap_or_else(joins_texts))
+}
+
+/// Like [`parse_run`], for a run inside the root Element or `tags_only`.
+/// `None` when it cannot be parsed alone.
+fn parse_part(text: &str, nodes: &[Node], run: &Run, splices: &[Splice]) -> Option<Vec<Node>> {
     let old = &children_at(nodes, &run.parent_path)[run.range.clone()];
     // The text to parse is in two pieces when children between them are
     // left out.
@@ -137,10 +152,7 @@ pub(crate) fn parse_run(
     // `<_>` takes the place of the Element at `parent_path`.
     let max_depth = xml::MAX_DEPTH + 1 - run.parent_path.len();
     let parsed = inside.then(|| reparse_within(&source, max_depth).ok());
-    let parsed = parsed.flatten();
-    let Some(mut parsed) = parsed else {
-        return Err(whole().err().unwrap_or_else(joins_texts));
-    };
+    let mut parsed = parsed.flatten()?;
     let mut new = parsed.remove(0).children;
     for node in &mut new {
         node.shift(first.start as isize - OPEN.len() as isize);
@@ -149,7 +161,247 @@ pub(crate) fn parse_run(
         new[0].id = old[0].id;
         new[0].shift_end(second.start as isize - first.end as isize);
     }
-    Ok(new)
+    Some(new)
+}
+
+/// Works out what it does to the tree when `text` becomes `new_text`, which
+/// can be any text. Only the smallest part around the difference is parsed,
+/// if that is enough. `None` when the texts are the same.
+pub(crate) fn apply_text(
+    text: &str,
+    nodes: &[Node],
+    new_text: &str,
+    next_id: &mut u32,
+) -> Result<Option<Edit>, xml::XmlError> {
+    let change = text_change(text, new_text);
+    if change.old.is_empty() && change.new.is_empty() {
+        return Ok(None);
+    }
+    let changed = change.at..change.at + change.old.len();
+    let splices = vec![Splice {
+        range: changed.clone(),
+        text: change.new,
+    }];
+    let (parent_path, around) = run_around(nodes, &changed);
+    if let [node] = &children_at(nodes, &parent_path)[around.clone()] {
+        if let Some((run, new)) =
+            parse_open_tag(text, nodes, (&parent_path, around.start), &splices)
+        {
+            debug_assert_eq!(new.id, node.id);
+            return Ok(Some(Edit {
+                run,
+                splices,
+                nodes: vec![new],
+            }));
+        }
+    }
+    let mut run = Run {
+        parent_path,
+        range: around,
+        tags_only: false,
+    };
+    let part = (!run.parent_path.is_empty())
+        .then(|| parse_part(text, nodes, &run, &splices))
+        .flatten();
+    let mut new = match part {
+        Some(new) => new,
+        None => {
+            run = Run {
+                parent_path: Vec::new(),
+                range: 0..nodes.len(),
+                tags_only: false,
+            };
+            let result = xml::parse(new_text);
+            if let Some(error) = result.error {
+                return Err(error);
+            }
+            project::project(&xml::syntax_node(result.green)).0
+        }
+    };
+    let old = &children_at(nodes, &run.parent_path)[run.range.clone()];
+    match_ids((text, old), (new_text, &mut new), next_id);
+    Ok(Some(Edit {
+        run,
+        splices,
+        nodes: new,
+    }))
+}
+
+/// The innermost siblings that `changed` touches, as their parent's path and
+/// their range.
+fn run_around(nodes: &[Node], changed: &Range<usize>) -> (Vec<usize>, Range<usize>) {
+    let mut path = Vec::new();
+    let mut siblings = nodes;
+    loop {
+        let start = siblings.partition_point(|node| node.span.end < changed.start);
+        let end = siblings.partition_point(|node| node.span.start <= changed.end);
+        // Two siblings can both touch the change; it is inside one at most.
+        let inside = (start..end).find(|&index| {
+            let node = &siblings[index];
+            matches!(node.kind, NodeKind::Element { .. }) && {
+                let (open, close) = tag_spans(node);
+                !close.is_empty() && open.end <= changed.start && changed.end <= close.start
+            }
+        });
+        let Some(index) = inside else {
+            // Markup that only touches the change stays as it is; plain text
+            // beside it can grow.
+            let is_text = |i: usize| plain_text_content(&siblings[i].kind).is_some();
+            let (mut start, mut end) = (start, end);
+            if start < end && !is_text(start) && siblings[start].span.end == changed.start {
+                start += 1;
+            }
+            if start < end && !is_text(end - 1) && siblings[end - 1].span.start == changed.end {
+                end -= 1;
+            }
+            start -= usize::from(start > 0 && is_text(start - 1));
+            end += usize::from(end < siblings.len() && is_text(end));
+            return (path, start..end);
+        };
+        path.push(index);
+        siblings = &siblings[index].children;
+    }
+}
+
+/// The Element at `place` with `splices` made, when they only change its
+/// open tag: its children need no parsing, however many there are.
+fn parse_open_tag(
+    text: &str,
+    nodes: &[Node],
+    (parent_path, index): (&[usize], usize),
+    splices: &[Splice],
+) -> Option<(Run, Node)> {
+    let node = &children_at(nodes, parent_path)[index];
+    if !matches!(node.kind, NodeKind::Element { .. }) {
+        return None;
+    }
+    let (open, close) = tag_spans(node);
+    let changed = &splices[0].range;
+    if close.is_empty() || changed.start <= open.start || open.end <= changed.end {
+        return None;
+    }
+    let run = Run {
+        parent_path: parent_path.to_vec(),
+        range: index..index + 1,
+        tags_only: true,
+    };
+    let mut new = parse_part(text, nodes, &run, splices)?;
+    let growth = splices[0].text.len() as isize - changed.len() as isize;
+    let same_end = |new: &Node| tag_spans(new).0.end as isize == open.end as isize + growth;
+    // What was typed can also end the tag and go on after it.
+    (new.len() == 1 && new[0].children.is_empty() && same_end(&new[0]))
+        .then(|| (run, new.remove(0)))
+}
+
+/// Gives freshly parsed `new` its ids. A Node with the same source text as
+/// one of `old` is that one, wherever it now stands among them. An Element
+/// that differs is still the one with the same open tag, or else the same
+/// tag, and its children are matched in turn. Every other Node is new.
+fn match_ids(
+    (old_text, old): (&str, &[Node]),
+    (new_text, new): (&str, &mut [Node]),
+    next_id: &mut u32,
+) {
+    let pairs = pairs((old_text, old), (new_text, new));
+    for (node, pair) in new.iter_mut().zip(pairs) {
+        match pair {
+            None => give_new_ids(node, next_id),
+            Some(Pair { index, same: true }) => {
+                let ids = document_order_ids(std::slice::from_ref(&old[index]));
+                let assigned = assign_ids(std::slice::from_mut(node), &ids);
+                debug_assert!(assigned, "the same text gives the same number of Nodes");
+            }
+            Some(Pair { index, same: false }) => {
+                node.id = old[index].id;
+                let old = &old[index].children;
+                match_ids((old_text, old), (new_text, &mut node.children), next_id);
+            }
+        }
+    }
+}
+
+#[derive(Clone, Copy)]
+struct Pair {
+    /// Which of the old siblings it is.
+    index: usize,
+    /// Whether their whole text is the same.
+    same: bool,
+}
+
+fn pairs((old_text, old): (&str, &[Node]), (new_text, new): (&str, &[Node])) -> Vec<Option<Pair>> {
+    let old_source = |index: usize| &old_text[old[index].span.clone()];
+    let new_source = |index: usize| &new_text[new[index].span.clone()];
+    let most = old.len().min(new.len());
+    let start = (0..most)
+        .take_while(|&i| old_source(i) == new_source(i))
+        .count();
+    let end = (1..=most - start)
+        .take_while(|&i| old_source(old.len() - i) == new_source(new.len() - i))
+        .count();
+    let mut pairs = vec![None; new.len()];
+    for (index, pair) in pairs.iter_mut().enumerate().take(start) {
+        *pair = Some(Pair { index, same: true });
+    }
+    for back in 1..=end {
+        pairs[new.len() - back] = Some(Pair {
+            index: old.len() - back,
+            same: true,
+        });
+    }
+    // What is left, by its text, then by its open tag, then by its tag only.
+    let mut left: Vec<usize> = (start..old.len() - end).collect();
+    for by in [By::Text, By::OpenTag, By::Tag] {
+        let mut waiting: HashMap<&str, VecDeque<usize>> = HashMap::new();
+        for &index in &left {
+            if let Some(key) = by.key(old_text, &old[index]) {
+                waiting.entry(key).or_default().push_back(index);
+            }
+        }
+        let mut taken = HashSet::new();
+        for index in start..new.len() - end {
+            if pairs[index].is_some() {
+                continue;
+            }
+            let key = by.key(new_text, &new[index]);
+            let found = key.and_then(|key| waiting.get_mut(key)?.pop_front());
+            if let Some(found) = found {
+                taken.insert(found);
+                pairs[index] = Some(Pair {
+                    index: found,
+                    same: matches!(by, By::Text),
+                });
+            }
+        }
+        left.retain(|index| !taken.contains(index));
+    }
+    pairs
+}
+
+enum By {
+    Text,
+    OpenTag,
+    Tag,
+}
+
+impl By {
+    fn key<'a>(&self, text: &'a str, node: &'a Node) -> Option<&'a str> {
+        match (self, &node.kind) {
+            (By::Text, _) => Some(&text[node.span.clone()]),
+            (By::OpenTag, NodeKind::Element { open_tag_span, .. }) => {
+                Some(&text[open_tag_span.clone()])
+            }
+            (By::Tag, NodeKind::Element { tag, .. }) => Some(tag),
+            (_, NodeKind::Leaf(_)) => None,
+        }
+    }
+}
+
+fn give_new_ids(node: &mut Node, next_id: &mut u32) {
+    node.id = NodeId::new(*next_id);
+    *next_id += 1;
+    for child in &mut node.children {
+        give_new_ids(child, next_id);
+    }
 }
 
 /// Where an Element's open tag is, and its close tag: empty, right after the
@@ -379,6 +631,23 @@ pub(crate) fn locate(nodes: &[Node], id: NodeId) -> Option<Vec<usize>> {
         }
     }
     None
+}
+
+/// The innermost Node that `offset` is in. Between two Nodes it is the
+/// second.
+pub(crate) fn path_at(nodes: &[Node], offset: usize) -> Option<Vec<usize>> {
+    let mut path = Vec::new();
+    let mut siblings = nodes;
+    loop {
+        let index = siblings.partition_point(|node| node.span.end <= offset);
+        match siblings.get(index) {
+            Some(node) if node.span.start <= offset => {
+                path.push(index);
+                siblings = &node.children;
+            }
+            _ => return (!path.is_empty()).then_some(path),
+        }
+    }
 }
 
 /// Whether the Node `id` is at `path`, which may lead nowhere.
