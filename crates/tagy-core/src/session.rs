@@ -669,12 +669,7 @@ impl Session {
         // The Node to line up with, and the one to come after.
         let (beside, last) = match position {
             InsertPosition::Before => {
-                let mut start = edit::widen_for_leading_comments(siblings, &self.text, index);
-                // That chain may begin with the previous Node's own
-                // Trailing comment.
-                while start < index && edit::is_trailing_comment(siblings, start, &self.text) {
-                    start += 2;
-                }
+                let start = edit::widen_for_leading_comments(siblings, &self.text, index);
                 let text = match (markup, line_indent(&self.text, offset)) {
                     (Some(markup), Some(indent)) => format!("{markup}{eol}{indent}"),
                     _ => text,
@@ -1079,7 +1074,12 @@ impl Session {
         let lo = index.min(partner_index);
         let hi = index.max(partner_index);
         let lo_leading_start = edit::widen_for_leading_comments(siblings, &self.text, lo);
-        let hi_leading_start = edit::widen_for_leading_comments(siblings, &self.text, hi);
+        let mut hi_leading_start = edit::widen_for_leading_comments(siblings, &self.text, hi);
+        // `lo` may itself be one of `hi`'s leading comments: only those
+        // below it go along with `hi`.
+        while hi_leading_start <= lo {
+            hi_leading_start += 2;
+        }
         let (lo_trail_end, lo_after_comment_index) =
             edit::widen_for_trailing_comment(siblings, &self.text, lo, siblings[lo].span.end);
         let (hi_comment_end, hi_after_comment_index) =

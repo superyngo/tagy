@@ -374,8 +374,6 @@ fn an_insert_gets_its_own_line_and_deleting_it_leaves_no_trace() {
     }
 }
 
-/// Only the insert is checked: deleting `<n/>` again takes the comment
-/// above it along (BACKLOG O45).
 #[test]
 fn an_insert_goes_after_the_trailing_comment_of_the_node_before_it() {
     #[rustfmt::skip]
@@ -393,6 +391,70 @@ fn an_insert_goes_after_the_trailing_comment_of_the_node_before_it() {
             .dispatch(Intent::InsertNode(target, position, "<n/>".into()))
             .unwrap();
         assert_eq!(session.serialize(), expected, "{position:?} {at}");
+        let n = id(&session, "n");
+        session.dispatch(Intent::DeleteNode(n)).unwrap();
+        assert_eq!(session.serialize(), text, "delete after {position:?} {at}");
+    }
+}
+
+/// BACKLOG O45: the comment is `x`'s **Trailing comment**, not a leading
+/// comment of `a` on the next line.
+#[test]
+fn a_node_leaves_the_trailing_comment_of_the_node_above_alone() {
+    const TEXT: &str = "<r>\n  <x/><!--c-->\n  <a/>\n</r>";
+    const SWAPPED: &str = "<r>\n  <a/>\n  <x/><!--c-->\n</r>";
+    type Edit = fn(&Session) -> Intent;
+    let cases: [(Edit, &str); 4] = [
+        (
+            |s| Intent::DeleteNode(id(s, "a")),
+            "<r>\n  <x/><!--c-->\n</r>",
+        ),
+        (|s| Intent::Move(id(s, "a"), MoveDirection::Up), SWAPPED),
+        (|s| Intent::Move(id(s, "x"), MoveDirection::Down), SWAPPED),
+        (
+            |s| Intent::MoveTo(id(s, "a"), id(s, "x"), Before),
+            "<r>\n  <a/><x/><!--c-->\n  \n</r>",
+        ),
+    ];
+    for (edit, expected) in cases {
+        let mut session = load(TEXT);
+        let (x, a) = (id(&session, "x"), id(&session, "a"));
+        let intent = edit(&session);
+        session.dispatch(intent.clone()).unwrap();
+        assert_eq!(session.serialize(), expected, "{intent:?}");
+        assert_eq!(id(&session, "x"), x);
+        assert_eq!(session.trailing_comment(x), Some("c".into()));
+        if !matches!(intent, Intent::DeleteNode(_)) {
+            assert_eq!(id(&session, "a"), a);
+        }
+        session.dispatch(Intent::Undo).unwrap();
+        assert_eq!(session.serialize(), TEXT);
+    }
+}
+
+#[test]
+fn a_leading_comment_moves_down_past_its_node() {
+    let cases = [
+        (
+            "<r>\n  <!--c-->\n  <a/>\n</r>",
+            "<r>\n  <a/>\n  <!--c-->\n</r>",
+        ),
+        ("<r><!--c-->\n  <a/></r>", "<r><a/>\n  <!--c--></r>"),
+        // The other leading comment stays with `a`.
+        (
+            "<r>\n  <!--c-->\n  <!--d-->\n  <a/>\n</r>",
+            "<r>\n  <!--d-->\n  <a/>\n  <!--c-->\n</r>",
+        ),
+    ];
+    for (text, expected) in cases {
+        let mut session = load(text);
+        let (c, a) = (select(&mut session, "c"), id(&session, "a"));
+        session
+            .dispatch(Intent::Move(c, MoveDirection::Down))
+            .unwrap();
+        assert_eq!(session.serialize(), expected);
+        assert_eq!((id(&session, "c"), id(&session, "a")), (c, a));
+        assert_eq!(selected(&session), Some(c));
     }
 }
 
@@ -583,31 +645,30 @@ fn random_intent(session: &Session, random: &mut Random) -> Intent {
     let next = random.below(1000);
     let position = [Before, After, Inside][next % 3];
     let name = ["k", "j", "m"][next % 3].to_string();
-    match random.below(12) {
+    match random.below(16) {
         0 => Intent::EditText(id, format!("text é{next}")),
         1 => Intent::RenameTag(id, format!("t{next}")),
         2 => Intent::SetAttribute(id, name, ["1", "it's", "\"q\""][next % 3].into()),
         3 => Intent::RemoveAttribute(id, name),
         4 => Intent::RenameAttribute(id, name, "z".into()),
-        5 | 6 => Intent::InsertNode(id, position, format!("<n{next}>\n  x</n{next}>")),
-        7 => Intent::DeleteNode(id),
-        8 => Intent::Wrap(id, "w".into()),
-        9 => Intent::Unwrap(id),
-        10 => Intent::Move(id, [MoveDirection::Up, MoveDirection::Down][next % 2]),
+        5 => Intent::EditComment(id, format!(" c{next} ")),
+        6 | 7 => Intent::InsertNode(id, position, format!("<n{next}>\n  x</n{next}>")),
+        8 => Intent::InsertNode(id, position, format!("<!-- {next} -->")),
+        9 => Intent::DeleteNode(id),
+        10 => Intent::Wrap(id, "w".into()),
+        11 => Intent::Unwrap(id),
+        12 => Intent::Remark(vec![id]),
+        13 => Intent::Unremark(id),
+        14 => Intent::Move(id, [MoveDirection::Up, MoveDirection::Down][next % 2]),
         _ => Intent::MoveTo(id, other, position),
     }
 }
 
-/// Without Comments: moving a Node next to one can panic (BACKLOG O45).
 #[test]
 fn a_long_random_sequence_undoes_to_the_start_and_redoes_to_the_end() {
-    let text = MIXED
-        .replace("  <!--<note/>-->\n", "")
-        .replace(" <!-- side -->", "");
-    assert!(!text.contains("<!--"));
-    for seed in 1..=5 {
+    for seed in 1..=10 {
         let mut random = Random(seed);
-        let mut session = load(&text);
+        let mut session = load(MIXED);
         let r = id(&session, "r");
         session.dispatch(Intent::SelectNode(r)).unwrap();
         let mut texts = vec![session.serialize()];
@@ -636,9 +697,9 @@ fn a_long_random_sequence_undoes_to_the_start_and_redoes_to_the_end() {
             session.dispatch(Intent::Undo).unwrap();
             assert_consistent(&session);
         }
-        assert_eq!(session.serialize(), text);
+        assert_eq!(session.serialize(), MIXED);
         assert!(!session.snapshot(0..0).unsaved);
-        let fresh = load(&text);
+        let fresh = load(MIXED);
         assert_eq!(id(&session, "r"), id(&fresh, "r"));
         while session.snapshot(0..0).can_redo {
             session.dispatch(Intent::Redo).unwrap();

@@ -307,8 +307,7 @@ Uses only the public **Session** interface and keeps no copy of document state.
 - `tests/snapshot.rs`: Session-seam tests for the M21 Snapshot — fold state, selection, Breadcrumb,
   Detail panel content.
 - `tests/editing.rs`: Session-seam tests for M22 — undo and redo of every Intent, selection,
-  whitespace, Attributes, and long random edit sequences from fixed seeds, without **Comments**
-  until BACKLOG O45 is fixed.
+  whitespace, Attributes, and long random edit sequences from fixed seeds.
 - `tests/no_fs_gate.rs`: fails if `tagy-core`'s runtime code uses `std::fs`, `std::process`, or
   `std::env`.
 - Unit tests under `src/syntax/xml.rs`, `src/tree/project.rs`, and `src/tree/view.rs` cover parser

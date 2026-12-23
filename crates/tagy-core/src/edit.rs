@@ -1313,7 +1313,8 @@ pub(crate) fn widen_for_trailing_comment(
 /// what follows it (the next comment back, or `siblings[index]` itself) by
 /// an ordinary one-line separator — `trailing_blank_run_len == 0`, the
 /// same shape a Trailing blank-line run's absence already means — stopping
-/// at the first gap that isn't that shape (§Extent's **leading comments**,
+/// at the first gap that isn't that shape, and at a comment that is the
+/// previous Node's own **Trailing comment** (§Extent's **leading comments**,
 /// M10) — shared by `delete_node` (M10) and `MoveTo`'s own removal step
 /// (M13). Returns the one-past-last-swallowed sibling index going
 /// backward — `index` itself when there is nothing to sweep.
@@ -1324,7 +1325,10 @@ pub(crate) fn widen_for_leading_comments(siblings: &[Node], text: &str, index: u
         let comment = &siblings[leading_start - 2];
         let attached = is_hidden_whitespace(separator)
             && trailing_blank_run_len(&text[separator.span.clone()]) == 0;
-        if attached && is_comment(comment) {
+        if attached
+            && is_comment(comment)
+            && !is_trailing_comment(siblings, leading_start - 2, text)
+        {
             leading_start -= 2;
         } else {
             break;
