@@ -1728,7 +1728,7 @@ fn move_to_with_no_trailing_blank_run_behaves_exactly_as_m11() {
 
 #[test]
 fn move_to_carries_the_moved_nodes_one_leading_comment_keeping_its_own_id() {
-    let text = "<root><p><!-- c -->\n  <m/></p><q><y/></q></root>".to_string();
+    let text = "<root><p>\n  <!-- c -->\n  <m/></p><q><y/></q></root>".to_string();
     let mut session = Session::load(&text, "x.xml").unwrap();
     let root_id = row_id(&session, "root");
     let p_id = row_id(&session, "p");
@@ -1750,7 +1750,7 @@ fn move_to_carries_the_moved_nodes_one_leading_comment_keeping_its_own_id() {
     // it was not deleted and recreated.
     assert_eq!(
         session.serialize(),
-        "<root><p></p><q><y/><!-- c -->\n  <m/></q></root>"
+        "<root><p>\n  </p><q><y/><!-- c -->\n  <m/></q></root>"
     );
     assert_eq!(row_id(&session, "root"), root_id);
     assert_eq!(row_id(&session, "p"), p_id);
@@ -1763,7 +1763,7 @@ fn move_to_carries_the_moved_nodes_one_leading_comment_keeping_its_own_id() {
 
 #[test]
 fn move_to_carries_a_stack_of_two_leading_comments_keeping_both_their_own_ids() {
-    let text = "<root><p><!-- c1 -->\n  <!-- c2 -->\n  <m/></p><q><y/></q></root>".to_string();
+    let text = "<root><p>\n  <!-- c1 -->\n  <!-- c2 -->\n  <m/></p><q><y/></q></root>".to_string();
     let mut session = Session::load(&text, "x.xml").unwrap();
     let c1_id = row_id(&session, " c1 ");
     let c2_id = row_id(&session, " c2 ");
@@ -1780,7 +1780,7 @@ fn move_to_carries_a_stack_of_two_leading_comments_keeping_both_their_own_ids() 
     // its own row unaffected.
     assert_eq!(
         session.serialize(),
-        "<root><p></p><q><y/><!-- c1 -->\n  <!-- c2 -->\n  <m/></q></root>"
+        "<root><p>\n  </p><q><y/><!-- c1 -->\n  <!-- c2 -->\n  <m/></q></root>"
     );
     assert_eq!(session.copy(c1_id).unwrap(), "<!-- c1 -->");
     assert_eq!(session.trailing_comment(y_id), Some(" c1 ".to_string()));
@@ -1791,7 +1791,7 @@ fn move_to_carries_a_stack_of_two_leading_comments_keeping_both_their_own_ids() 
 
 #[test]
 fn move_to_carries_both_a_leading_comment_and_a_trailing_blank_run_together() {
-    let text = "<root><p><!-- c -->\n  <m/>\n\n\n  <n/></p><q><y/></q></root>".to_string();
+    let text = "<root><p>\n  <!-- c -->\n  <m/>\n\n\n  <n/></p><q><y/></q></root>".to_string();
     let mut session = Session::load(&text, "x.xml").unwrap();
     let c_id = row_id(&session, " c ");
     let m_id = row_id(&session, "m");
@@ -1811,7 +1811,7 @@ fn move_to_carries_both_a_leading_comment_and_a_trailing_blank_run_together() {
     // comment (M17) and has no row of its own any more.
     assert_eq!(
         session.serialize(),
-        "<root><p>\n  <n/></p><q><y/><!-- c -->\n  <m/>\n\n</q></root>"
+        "<root><p>\n  \n  <n/></p><q><y/><!-- c -->\n  <m/>\n\n</q></root>"
     );
     assert_eq!(session.copy(c_id).unwrap(), "<!-- c -->");
     assert_eq!(session.trailing_comment(y_id), Some(" c ".to_string()));
@@ -1822,7 +1822,7 @@ fn move_to_carries_both_a_leading_comment_and_a_trailing_blank_run_together() {
 
 #[test]
 fn move_to_before_the_first_child_inserts_a_leading_comment_at_the_front_correctly() {
-    let text = "<root><p><!-- c -->\n  <m/></p><q><y/><z/></q></root>".to_string();
+    let text = "<root><p>\n  <!-- c -->\n  <m/></p><q><y/><z/></q></root>".to_string();
     let mut session = Session::load(&text, "x.xml").unwrap();
     let c_id = row_id(&session, " c ");
     let m_id = row_id(&session, "m");
@@ -1838,7 +1838,7 @@ fn move_to_before_the_first_child_inserts_a_leading_comment_at_the_front_correct
     // other untouched.
     assert_eq!(
         session.serialize(),
-        "<root><p></p><q><!-- c -->\n  <m/><y/><z/></q></root>"
+        "<root><p>\n  </p><q><!-- c -->\n  <m/><y/><z/></q></root>"
     );
     assert_eq!(row_id(&session, " c "), c_id);
     assert_eq!(row_id(&session, "m"), m_id);
@@ -2427,21 +2427,15 @@ fn comment_on_its_own_next_line_still_gets_a_row() {
 }
 
 #[test]
-fn comment_after_a_same_line_visible_separator_is_still_trailing() {
+fn comment_after_a_space_trails_the_node_before_it() {
     let text = "<root><a/> <!--c--></root>".to_string();
     let session = Session::load(&text, "x.xml").unwrap();
-    let space_id = row_id(&session, " ");
+    let a_id = row_id(&session, "a");
     let snapshot = session.snapshot(0..usize::MAX);
 
-    // root, a, " ": the single same-line space keeps its own row (W7's
-    // visible-whitespace case), and the comment right after it, still the
-    // same line, is that space Text Node's own Trailing comment.
-    assert_eq!(snapshot.total_rows, 3);
-    assert!(
-        !snapshot.rows.iter().any(|r| r.kind == ViewRowKind::Comment),
-        "a same-line Trailing comment should produce no row"
-    );
-    assert_eq!(session.trailing_comment(space_id), Some("c".to_string()));
+    // root, a: neither the comment nor the space before it has a row.
+    assert_eq!(snapshot.total_rows, 2);
+    assert_eq!(session.trailing_comment(a_id), Some("c".to_string()));
 }
 
 #[test]

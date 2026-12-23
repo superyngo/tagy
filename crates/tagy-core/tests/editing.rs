@@ -458,6 +458,133 @@ fn a_leading_comment_moves_down_past_its_node() {
     }
 }
 
+/// The rows below the root, each with its **Trailing comment**.
+fn owners(text: &str) -> Vec<(String, Option<String>)> {
+    let mut session = load(text);
+    // Mixed content starts closed.
+    if rows(&session).len() == 1 {
+        let root = rows(&session)[0].id;
+        session.dispatch(Intent::ToggleCollapse(root)).unwrap();
+    }
+    rows(&session)
+        .into_iter()
+        .skip(1)
+        .map(|r| (r.text, session.trailing_comment(r.id)))
+        .collect()
+}
+
+#[test]
+fn a_trailing_comment_belongs_to_the_node_before_it_on_its_line() {
+    let check = |text: &str, expected: &[(&str, Option<&str>)]| {
+        let expected: Vec<_> = expected
+            .iter()
+            .map(|(row, comment)| (row.to_string(), comment.map(str::to_string)))
+            .collect();
+        assert_eq!(owners(text), expected, "{text:?}");
+    };
+    check(
+        "<r><a/> <!--c-->\n  <b/></r>",
+        &[("a", Some("c")), ("b", None)],
+    );
+    check("<r><a/>\t <!--c--></r>", &[("a", Some("c"))]);
+    // A second comment on the line has a row of its own.
+    check(
+        "<r><a/><!--c--><!--d--></r>",
+        &[("a", Some("c")), ("d", None)],
+    );
+    check(
+        "<r><a/> <!--c--> <!--d--></r>",
+        &[("a", Some("c")), (" ", None), ("d", None)],
+    );
+    // After an open tag there is no Node to belong to.
+    check(
+        "<r> <!--c-->\n  <b/></r>",
+        &[(" ", None), ("c", None), ("b", None)],
+    );
+    // Text owns a comment on its last line only.
+    check(
+        "<r><z/>one <!--c--> two</r>",
+        &[("z", None), ("one ", Some("c")), (" two", None)],
+    );
+    check(
+        "<r><z/>one\n  <!--c-->\n  <b/></r>",
+        &[("z", None), ("one\n  ", None), ("c", None), ("b", None)],
+    );
+    // A no-break space is text, not a space between.
+    check(
+        "<r><a/>\u{a0}<!--c--></r>",
+        &[("a", None), ("\u{a0}", Some("c"))],
+    );
+}
+
+#[test]
+fn a_trailing_comment_after_a_space_goes_with_its_node() {
+    const TEXT: &str = "<r>\n  <a/> <!--c-->\n  <b/>\n  <p><q/></p>\n</r>\n";
+    let check = |edit: &dyn Fn(&Session) -> Intent, expected: &str| {
+        let mut session = load(TEXT);
+        let before = state(&session);
+        let intent = edit(&session);
+        session.dispatch(intent).unwrap();
+        assert_eq!(session.serialize(), expected);
+        session.dispatch(Intent::Undo).unwrap();
+        assert_eq!(state(&session), before);
+    };
+    check(
+        &|s| Intent::DeleteNode(id(s, "a")),
+        "<r>\n  <b/>\n  <p><q/></p>\n</r>\n",
+    );
+    check(
+        &|s| Intent::DeleteNode(id(s, "b")),
+        "<r>\n  <a/> <!--c-->\n  <p><q/></p>\n</r>\n",
+    );
+    let moved = "<r>\n  <b/>\n  <a/> <!--c-->\n  <p><q/></p>\n</r>\n";
+    check(&|s| Intent::Move(id(s, "a"), MoveDirection::Down), moved);
+    check(&|s| Intent::Move(id(s, "b"), MoveDirection::Up), moved);
+    check(
+        &|s| Intent::MoveTo(id(s, "a"), id(s, "q"), After),
+        "<r>\n  \n  <b/>\n  <p><q/><a/> <!--c--></p>\n</r>\n",
+    );
+    check(
+        &|s| Intent::InsertNode(id(s, "a"), After, "<n/>".into()),
+        "<r>\n  <a/> <!--c-->\n  <n/>\n  <b/>\n  <p><q/></p>\n</r>\n",
+    );
+
+    let mut session = load(TEXT);
+    let a = id(&session, "a");
+    assert_eq!(session.cut(a).unwrap(), "<a/>");
+    assert_eq!(session.serialize(), "<r>\n  <b/>\n  <p><q/></p>\n</r>\n");
+}
+
+#[test]
+fn a_leading_comment_starts_its_own_line() {
+    let delete_b = |text: &str| {
+        let mut session = load(text);
+        let b = id(&session, "b");
+        session.dispatch(Intent::DeleteNode(b)).unwrap();
+        session.serialize()
+    };
+    assert_eq!(delete_b("<r>\n  <!--c-->\n  <b/>\n</r>"), "<r>\n</r>");
+    // After an open tag it is about the parent.
+    assert_eq!(delete_b("<r> <!--c-->\n  <b/>\n</r>"), "<r> <!--c-->\n</r>");
+    assert_eq!(delete_b("<r><!--c-->\n  <b/>\n</r>"), "<r><!--c-->\n</r>");
+    // The second comment on a line stays there.
+    assert_eq!(
+        delete_b("<r>\n  <a/><!--c--><!--d-->\n  <b/>\n</r>"),
+        "<r>\n  <a/><!--c--><!--d-->\n</r>"
+    );
+
+    // Moving steps over that comment alone, not over the next line's Node.
+    let mut session = load("<r>\n  <a/><!--c--><!--d-->\n  <b/>\n</r>");
+    let b = id(&session, "b");
+    session
+        .dispatch(Intent::Move(b, MoveDirection::Up))
+        .unwrap();
+    assert_eq!(
+        session.serialize(),
+        "<r>\n  <a/><!--c--><b/>\n  <!--d-->\n</r>"
+    );
+}
+
 #[test]
 fn an_insert_into_an_empty_parent_goes_one_level_deeper() {
     #[rustfmt::skip]

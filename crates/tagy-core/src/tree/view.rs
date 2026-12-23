@@ -108,10 +108,14 @@ fn push<'a>(
 }
 
 /// Whether `siblings[index]` gives a View row, when its parent is open:
-/// hidden whitespace (W7, M16) and a **Trailing comment** (M17) do not.
+/// hidden whitespace (W7, M16), a **Trailing comment** (M17) and the blank
+/// before one (M23) do not.
 pub(crate) fn has_row(siblings: &[Node], index: usize, text: &str) -> bool {
     !crate::edit::is_hidden_whitespace(&siblings[index])
         && !crate::edit::is_trailing_comment(siblings, index, text)
+        && !(crate::edit::is_blank(&siblings[index])
+            && index + 1 < siblings.len()
+            && crate::edit::is_trailing_comment(siblings, index + 1, text))
 }
 
 /// `None` when `node` has no child row to show. Checking for hidden

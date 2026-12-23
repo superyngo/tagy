@@ -680,15 +680,7 @@ impl Session {
                 let target = index - 1;
                 // A comment on the same line stays with the target, also
                 // with a space between them.
-                let last = [target + 1, target + 2]
-                    .into_iter()
-                    .take_while(|&i| i < siblings.len())
-                    .find(|&i| edit::is_trailing_comment(siblings, i, &self.text))
-                    .filter(|&i| {
-                        self.text[offset..siblings[i].span.start]
-                            .trim_matches([' ', '\t'])
-                            .is_empty()
-                    });
+                let last = edit::trailing_comment_of(siblings, target, &self.text);
                 (target, last.unwrap_or(target))
             }
             InsertPosition::Inside => {
@@ -1414,8 +1406,7 @@ impl Session {
     }
 
     fn trailing_comment_at(&self, siblings: &[Node], index: usize) -> Option<String> {
-        let next = index + 1;
-        if next < siblings.len() && edit::is_trailing_comment(siblings, next, &self.text) {
+        if let Some(next) = edit::trailing_comment_of(siblings, index, &self.text) {
             if let NodeKind::Leaf(LeafKind::Comment { content, .. }) = &siblings[next].kind {
                 return Some(content.clone());
             }

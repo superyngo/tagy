@@ -4,6 +4,7 @@
 
 ### 2026-12-23
 
+- feat: tagy-core M23 — a Trailing comment after a space belongs to its Node; close O46 — `<a/> <!--c-->` shows `c` in the Detail panel of `a`, and delete, cut and move take it along; a second comment on the line, invisible before, has its own row; a comment right after an open tag no longer goes with the Node on the next line
 - docs: draft tagy-core M23 plan (a Trailing comment after a space)
 - fix: a Trailing comment stays with its Node; close O45 — deleting the Node on the next line no longer deletes the comment, and moving either Node, or a leading comment past its own Node, no longer panics
 - feat: tagy-core M22 — undo, redo, and edits that are safe to save; close O28, O42, O43, open O45, O46 — every edit is one undo step that restores text, IDs and selection; `Snapshot` tells `can_undo`, `can_redo`, `unsaved`; the selection always lands on a visible row; inserts get their own indented line, deletes take whole lines, Attribute edits leave the other Attributes alone

@@ -1283,28 +1283,21 @@ pub(crate) fn widen_for_trailing_blank(
     }
 }
 
-/// Widens a removal's own end to sweep forward over `siblings[index]`'s own
-/// **Trailing comment**, when it has one (§Extent, story 29) — `true` from
-/// [`is_trailing_comment`] on `siblings[index + 1]` — one sibling slot ahead
-/// of [`widen_for_trailing_blank`], which this plan's caller then re-runs
-/// starting from the swallowed comment's own index instead, so a Trailing
-/// blank-line run right after the comment is swallowed too, matching
-/// Extent's own order (Node, Trailing comment, Trailing blank lines) —
-/// shared by `delete_node` (M18). Returns the widened span end and the
-/// one-past-last sibling index the widened removal now covers — `index + 1`
-/// when there is no Trailing comment to swallow, the same shape
-/// `widen_for_trailing_blank` already uses.
+/// Widens a removal's own end over `siblings[index]`'s own **Trailing
+/// comment** and the blank before it, when it has one (§Extent, story 29).
+/// Callers then run [`widen_for_trailing_blank`] from the last sibling
+/// swallowed, matching Extent's own order (Node, Trailing comment, Trailing
+/// blank lines). Returns the widened span end and the one-past-last sibling
+/// index — `index + 1` when there is no Trailing comment.
 pub(crate) fn widen_for_trailing_comment(
     siblings: &[Node],
     text: &str,
     index: usize,
     span_end: usize,
 ) -> (usize, usize) {
-    match siblings.get(index + 1) {
-        Some(comment) if is_trailing_comment(siblings, index + 1, text) => {
-            (comment.span.end, index + 2)
-        }
-        _ => (span_end, index + 1),
+    match trailing_comment_of(siblings, index, text) {
+        Some(comment) => (siblings[comment].span.end, comment + 1),
+        None => (span_end, index + 1),
     }
 }
 
@@ -1313,9 +1306,8 @@ pub(crate) fn widen_for_trailing_comment(
 /// what follows it (the next comment back, or `siblings[index]` itself) by
 /// an ordinary one-line separator — `trailing_blank_run_len == 0`, the
 /// same shape a Trailing blank-line run's absence already means — stopping
-/// at the first gap that isn't that shape, and at a comment that is the
-/// previous Node's own **Trailing comment** (§Extent's **leading comments**,
-/// M10) — shared by `delete_node` (M10) and `MoveTo`'s own removal step
+/// at the first gap that isn't that shape, and at a comment that does not
+/// start its own line (§Extent's **leading comments**, M10, M23) — shared by `delete_node` (M10) and `MoveTo`'s own removal step
 /// (M13). Returns the one-past-last-swallowed sibling index going
 /// backward — `index` itself when there is nothing to sweep.
 pub(crate) fn widen_for_leading_comments(siblings: &[Node], text: &str, index: usize) -> usize {
@@ -1325,10 +1317,7 @@ pub(crate) fn widen_for_leading_comments(siblings: &[Node], text: &str, index: u
         let comment = &siblings[leading_start - 2];
         let attached = is_hidden_whitespace(separator)
             && trailing_blank_run_len(&text[separator.span.clone()]) == 0;
-        if attached
-            && is_comment(comment)
-            && !is_trailing_comment(siblings, leading_start - 2, text)
-        {
+        if attached && is_comment(comment) && starts_line(text, comment.span.start) {
             leading_start -= 2;
         } else {
             break;
@@ -1350,7 +1339,7 @@ pub(crate) fn widen_for_leading_comments(siblings: &[Node], text: &str, index: u
 /// comment instead of that Node itself.
 pub(crate) fn widen_for_following_comments(siblings: &[Node], text: &str, index: usize) -> usize {
     let mut owner = index;
-    while is_comment(&siblings[owner]) {
+    while is_comment(&siblings[owner]) && starts_line(text, siblings[owner].span.start) {
         let (Some(separator), Some(_next)) = (siblings.get(owner + 1), siblings.get(owner + 2))
         else {
             break;
@@ -1365,32 +1354,25 @@ pub(crate) fn widen_for_following_comments(siblings: &[Node], text: &str, index:
     owner
 }
 
-/// Backward mirror of [`widen_for_following_comments`]: given the index of
-/// a Node a backward search already picked as "nearest visible sibling",
-/// resolves it to its real owner when it is itself a **Trailing comment**
-/// (§Extent, story 29) attached backward to whatever precedes it —
-/// walking back through any chain of stacked Trailing comments, via
-/// [`is_trailing_comment`], the same attachment rule that function reads
-/// forward. Returns `index` itself when `siblings[index]` isn't a
-/// Comment, or is an orphaned one with nothing attached backward — used
-/// by `mv`'s own M20 `Up`-direction partner search, so it never detaches
-/// a different Node's own Trailing comment from its real owner.
+/// Whether only spaces and tabs come before `offset` on its line.
+fn starts_line(text: &str, offset: usize) -> bool {
+    text[..offset]
+        .trim_end_matches([' ', '\t'])
+        .chars()
+        .next_back()
+        .is_none_or(|c| c == '\n' || c == '\r')
+}
+
+/// Backward mirror of [`widen_for_following_comments`]: the Node that
+/// `siblings[index]` belongs to when it is a **Trailing comment**, else
+/// `index` itself. Used by `mv`'s own `Up`-direction partner search (M20),
+/// so it never detaches a Trailing comment from its owner.
 pub(crate) fn widen_for_preceding_comment(siblings: &[Node], text: &str, index: usize) -> usize {
-    let mut owner = index;
-    while is_trailing_comment(siblings, owner, text) {
-        let mut i = owner;
-        loop {
-            if i == 0 {
-                return owner;
-            }
-            i -= 1;
-            if !is_hidden_whitespace(&siblings[i]) {
-                break;
-            }
-        }
-        owner = i;
+    if is_trailing_comment(siblings, index, text) {
+        same_line_neighbor(siblings, index, text).unwrap_or(index)
+    } else {
+        index
     }
-    owner
 }
 
 /// A plain (non-CDATA) Text Node's content — CDATA keeps its own
@@ -1429,31 +1411,39 @@ pub(crate) fn is_comment(node: &Node) -> bool {
     matches!(node.kind, NodeKind::Leaf(LeafKind::Comment { .. }))
 }
 
-/// Is `siblings[index]` a **Trailing comment** of its nearest preceding
-/// real sibling (§Extent, story 29): a Comment where the source span from
-/// that real sibling's end to the Comment's own start — skipping any
-/// `is_hidden_whitespace` Nodes in between, since a hidden-whitespace
-/// Node's own content, by definition, carries the line break that matters
-/// here — contains no line break. `false` for a Comment with no real
-/// sibling before it (nothing to trail). `view.rs` (row-hiding),
-/// `Session::trailing_comment` (query surface, M17), and
-/// [`widen_for_trailing_comment`] (`delete_node`'s own removal widening,
-/// M18) are its callers; Extent-awareness for `MoveTo`/`mv` carrying a
-/// Trailing comment along stays later work.
+/// Is `siblings[index]` a **Trailing comment** (§Extent, story 29): a
+/// Comment with a Node other than a Comment before it on the same line, and
+/// at most spaces and tabs between. A second Comment on the line is not one.
 pub(crate) fn is_trailing_comment(siblings: &[Node], index: usize, text: &str) -> bool {
-    if !is_comment(&siblings[index]) {
-        return false;
+    is_comment(&siblings[index])
+        && same_line_neighbor(siblings, index, text).is_some_and(|i| !is_comment(&siblings[i]))
+}
+
+/// The index of `siblings[index]`'s own **Trailing comment**: the next
+/// sibling, or the one after a blank.
+pub(crate) fn trailing_comment_of(siblings: &[Node], index: usize, text: &str) -> Option<usize> {
+    let next = index + 1;
+    let comment = next + usize::from(siblings.get(next).is_some_and(is_blank));
+    let found = comment < siblings.len()
+        && is_trailing_comment(siblings, comment, text)
+        && same_line_neighbor(siblings, comment, text) == Some(index);
+    found.then_some(comment)
+}
+
+/// Plain Text of only spaces and tabs.
+pub(crate) fn is_blank(node: &Node) -> bool {
+    plain_text_content(&node.kind).is_some_and(|c| c.chars().all(|c| c == ' ' || c == '\t'))
+}
+
+/// The sibling before `siblings[index]` on the same line, past a blank.
+/// Reads the source: a line break outside the root is not a Node, and one
+/// inside a Text Node can be its last.
+fn same_line_neighbor(siblings: &[Node], index: usize, text: &str) -> Option<usize> {
+    let mut neighbor = index.checked_sub(1)?;
+    if is_blank(&siblings[neighbor]) {
+        neighbor = neighbor.checked_sub(1)?;
     }
-    let mut i = index;
-    while i > 0 {
-        i -= 1;
-        if !is_hidden_whitespace(&siblings[i]) {
-            return text
-                .get(siblings[i].span.end..siblings[index].span.start)
-                .is_some_and(|gap| !gap.contains(['\n', '\r']));
-        }
-    }
-    false
+    (!starts_line(text, siblings[index].span.start)).then_some(neighbor)
 }
 
 /// Confirms `old` and `new` match by content — recursively, every

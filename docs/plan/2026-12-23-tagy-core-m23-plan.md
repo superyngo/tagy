@@ -1,6 +1,6 @@
 # tagy-core M23: a Trailing comment after a space
 
-Status: Draft — waits for the owner
+Status: Done
 
 **Goal:** in `<a/> <!--c-->`, the comment belongs to `a`, as it already does in `<a/><!--c-->`. The
 **Detail panel** of `a` shows it, and deleting, cutting or moving `a` takes it along (BACKLOG O46).
@@ -60,11 +60,11 @@ so did every sibling list of up to five pieces under move, delete and insert, fo
 
 ## Tasks
 
-- [ ] **1. Tests first.** The three rows of the table, delete, cut, `Move`, `MoveTo` and insert
+- [x] **1. Tests first.** The three rows of the table, delete, cut, `Move`, `MoveTo` and insert
       around `<a/> <!--c-->`, and a comment after an open tag. They fail.
-- [ ] **2. The rule** in `edit.rs`, `session.rs` and `tree/view.rs`. They pass, and so does the
+- [x] **2. The rule** in `edit.rs`, `session.rs` and `tree/view.rs`. They pass, and so does the
       random sequence.
-- [ ] **3. Close.** `ARCHITECTURE.md`, `CHANGELOG.md`, BACKLOG O46, this plan; clippy, format, wasm;
+- [x] **3. Close.** `ARCHITECTURE.md`, `CHANGELOG.md`, BACKLOG O46, this plan; clippy, format, wasm;
       open a file with such a comment in `tagy` and read it in the **Detail panel**. One commit.
 
 ## Not in M23
@@ -73,7 +73,9 @@ so did every sibling list of up to five pieces under move, delete and insert, fo
   text without an ID, so `EditComment` cannot be aimed at it. Belongs to O40.
 - The spaces left behind when the second comment on a line is deleted.
 
-## Questions for the owner
+## Owner decisions (2026-12-23)
+
+The owner accepted both recommendations.
 
 1. In `<r> <!--c-->` with `<b/>` on the next line, does `c` go when `b` is deleted?
    **Recommended: no.** A comment after an open tag usually describes the parent, so a leading
@@ -84,3 +86,13 @@ so did every sibling list of up to five pieces under move, delete and insert, fo
    **Recommended: yes.** Nothing is hidden, and the **Detail panel** keeps one comment. The other way
    is that all of them belong to the **Node**: closer to the glossary's words, but the **Detail
    panel** and the public `trailing_comment` then need a list.
+
+## Result
+
+2026-12-23. All tests of both crates pass, with clippy, format and wasm clean. Every sibling list of
+up to five pieces was moved, deleted and inserted around, then undone: no panic, and no delete or
+insert refused. Opened in `tagy`: `<a/> <!--about a-->` shows the comment in the **Detail panel** of
+`a` and no row for the space; the second comment on a line has its row.
+
+Beyond the plan: `widen_for_following_comments` uses the same "starts its own line" rule, so `Move`
+steps over a second comment on a line alone, not over the **Node** on the next line with it.

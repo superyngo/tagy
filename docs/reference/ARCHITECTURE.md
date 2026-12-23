@@ -30,7 +30,7 @@ No `tagy-ffi`, `web/`, or `tagy-tauri` yet — each lands with the plan that fir
   `view.rs` flattens that tree into View rows, applying the default collapse rule (W5, W9) and a
   session-only collapse-state override; a hidden-whitespace Node (`edit::is_hidden_whitespace`,
   W7) produces no row at all (M16), neither does a **Trailing comment**
-  (`edit::is_trailing_comment`, M17) — the `<pre>`/`xml:space="preserve"` exception stays later
+  (`edit::is_trailing_comment`, M17) or the blank before one (M23) — the `<pre>`/`xml:space="preserve"` exception stays later
   work. Its rows borrow their Node and carry a `Fold` (`None` when there is no child row to show);
   `Session::snapshot` builds owned text only for the rows inside the window (M21).
 - `src/edit.rs`: the Edit pipeline mechanism (§Edit pipeline). `apply` splices one or more
@@ -87,9 +87,12 @@ No `tagy-ffi`, `web/`, or `tagy-tauri` yet — each lands with the plan that fir
   (W7: a plain Text Node, whitespace-only, containing a line break) that `Move` uses to find a
   target's "neighbouring sibling"; `view.rs` reuses it to actually hide those rows too (M16; the
   `<pre>`/`xml:space="preserve"` exception stays later work). `is_trailing_comment` (M17) is the
-  same kind of rule for a **Trailing comment**: a Comment whose nearest real preceding sibling
-  (skipping any `is_hidden_whitespace` Nodes) has no line break before it; `view.rs` hides those
-  rows too, and `Session::trailing_comment` is the read-only query method a host's Detail
+  same kind of rule for a **Trailing comment**: a Comment with a Node other
+  than a Comment before it on the same line, and at most spaces and tabs between (M23). A second
+  Comment on the line keeps its row and belongs to no Node; so does one right after the parent's
+  open tag. A leading comment must start its own line. `trailing_comment_of` asks the same from the
+  Node's side; every widening below and `Session::trailing_comment` go through it. `view.rs` hides
+  those rows too, and `Session::trailing_comment` is the read-only query method a host's Detail
   panel uses to read one. `widen_for_trailing_comment` (M18) is the same shape as
   `widen_for_trailing_blank`, one sibling slot forward: `delete_node`'s own removal widens past
   the target's own Trailing comment too, when `is_trailing_comment` says it has one, before the
@@ -278,7 +281,7 @@ Uses only the public **Session** interface and keeps no copy of document state.
   now tolerated — rewriting the prior gap-refusal test (which had relied on exactly that gap) to
   skip a real sibling Node instead, still refused. M17 adds cases for `view.rs`'s own
   Trailing-comment row-hiding and `Session::trailing_comment`: a Comment directly adjacent to a
-  Node and one separated only by a same-line visible space both get no row and resolve through
+  Node, or after a space on its line, gets no row and resolves through
   `trailing_comment`; a Comment on its own next line still gets a row and resolves to `None`; a
   Comment first in its sibling list is never Trailing. Three pre-existing `MoveTo` leading-
   comment tests were adjusted: a comment carried to sit directly after an unrelated Node with no
