@@ -28,8 +28,8 @@ fn shown(repair: &RepairPane) -> Vec<String> {
     (repair.rows.iter())
         .map(|row| match row {
             RepairRow::Error(e) => format!("✖ {}:{} {}", e.line, e.column, e.message),
-            RepairRow::Old { line, text } => format!("- {line} {text}"),
-            RepairRow::New { line, text } => format!("+ {line} {text}"),
+            RepairRow::Old { line, text, .. } => format!("- {line} {text}"),
+            RepairRow::New { line, text, .. } => format!("+ {line} {text}"),
         })
         .collect()
 }
@@ -267,6 +267,36 @@ fn each_error_comes_with_its_lines() {
 }
 
 #[test]
+fn what_changes_in_a_line_is_marked() {
+    let long = "x".repeat(200);
+    for (text, old, new) in [
+        (
+            "<a k=v><b></a>".to_string(),
+            vec!["v"],
+            vec!["\"v\"", "</b>"],
+        ),
+        (format!("<a>{long}é&é{long}</a>"), vec!["&"], vec!["&amp;"]),
+        (
+            "<a k='1'\n k='2'>é&</a>".into(),
+            vec![" k='2'", "&"],
+            vec!["&amp;"],
+        ),
+    ] {
+        let mut found = (Vec::new(), Vec::new());
+        let pane = repair(&open(&text));
+        for row in &pane.rows {
+            let (into, text, changed) = match row {
+                RepairRow::Error(_) => continue,
+                RepairRow::Old { text, changed, .. } => (&mut found.0, text, changed),
+                RepairRow::New { text, changed, .. } => (&mut found.1, text, changed),
+            };
+            into.extend(changed.iter().map(|place| &text[place.clone()]));
+        }
+        assert_eq!(found, (old, new), "{text}");
+    }
+}
+
+#[test]
 fn line_numbers_follow_a_line_break_that_goes() {
     let session = open("\n\n<?xml version='1.0'?>\n<a>&</a>");
     assert_eq!(
@@ -289,7 +319,7 @@ fn a_long_line_is_cut_around_each_change() {
     let far = "é".repeat(500);
     let session = open(&format!("<a>{far}&{far}&&{far}</a>"));
     let rows = shown(&repair(&session));
-    let around = "é".repeat(50);
+    let around = "é".repeat(20);
     let expected = [
         "✖ 1:504 write & as &amp;".to_string(),
         format!("- 1 …{around}&{around}…"),
@@ -312,7 +342,7 @@ fn a_long_line_is_cut_around_each_change() {
         .collect();
     assert_eq!(old, session.serialize());
     let longest = shown(&pane).iter().map(String::len).max().unwrap();
-    assert!(longest < 2500, "a row of {longest} bytes");
+    assert!(longest < 400, "a row of {longest} bytes");
 }
 
 // --- Accept and decline ---------------------------------------------------------

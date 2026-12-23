@@ -65,6 +65,13 @@ impl Buffer {
         self.caret = boundary(document, caret);
     }
 
+    /// Drops what was typed; the caret goes back to where that began.
+    pub fn cancel(&mut self, document: &str) {
+        let began = self.steps.first().map_or(self.caret, |step| step.at);
+        self.reset(document);
+        self.move_caret(document, began);
+    }
+
     pub fn text<'a>(&'a self, document: &'a str) -> &'a str {
         self.text.as_deref().unwrap_or(document)
     }

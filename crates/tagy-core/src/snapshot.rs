@@ -70,15 +70,17 @@ pub struct RepairPane {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum RepairRow {
     Error(TextError),
-    /// A line as it is, cut with `…` when it is long.
+    /// A line as it is, cut with `…` when it is long. `changed` is what goes.
     Old {
         line: usize,
         text: String,
+        changed: Vec<Range<usize>>,
     },
-    /// The line as it would be.
+    /// The line as it would be. `changed` is what comes.
     New {
         line: usize,
         text: String,
+        changed: Vec<Range<usize>>,
     },
 }
 

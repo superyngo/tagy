@@ -180,9 +180,12 @@ Each ends in one commit with its docs.
       each error without a proposal; every single-character deletion from the test files gives a
       proposal that parses, or none, and never a crash; the same on the W3C files that are not
       well-formed, with the share that gets a proposal reported.
-- [ ] **4. TUI: Raw pane.** → verify: key tests on the drawn screen, with wide characters, under 60
+- [x] **4. TUI: Raw pane.** → verify: key tests on the drawn screen, with wide characters, under 60
       columns and with `NO_COLOR`.
-- [ ] **5. TUI: Repair and broken files.** → verify: accept, decline, fix by hand, save; the file on
+- [ ] **5. TUI: Repair and broken files.** Two stopgaps from tasks 3 and 4 go: `App::apply` declines
+      every **Repair** at once, and `File::load` refuses a broken file (rule 8 then needs
+      `Session::errors` only without a terminal). `Then` in `app.rs` already says what follows an
+      accepted one. `RepairRow` gives the changed places to mark. → verify: accept, decline, fix by hand, save; the file on
       disk does not change before a save; rule 8.
 - [ ] **6. Measure and finish.** The speed test also types, moves and applies in the **Raw pane**,
       and fails at 50 ms. In a terminal on 10 MB: open, edit the text, apply, undo, save, compare

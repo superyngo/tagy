@@ -492,7 +492,7 @@ impl Session {
             Intent::Apply => self.apply_buffer(),
             Intent::Cancel => {
                 let buffer = self.raw.as_mut().ok_or_else(no_raw_pane)?;
-                buffer.reset(&self.text);
+                buffer.cancel(&self.text);
                 if !self.has_tree() {
                     self.mark(repair::find(&self.text));
                 }

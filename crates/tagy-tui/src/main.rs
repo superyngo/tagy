@@ -3,6 +3,7 @@
 mod app;
 mod field;
 mod file;
+mod raw;
 mod ui;
 
 use std::io::{self, BufRead, IsTerminal, Write};

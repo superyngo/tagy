@@ -5,10 +5,11 @@
 use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyEventKind, KeyModifiers};
 use ratatui::layout::Size;
 use tagy_core::{check_name, DetailBody, Fold, InsertPosition, Intent, MoveDirection, NodeId};
-use tagy_core::{Refusal, SearchState, Selection, Session, Snapshot, ViewRow};
+use tagy_core::{RawPane, Refusal, SearchState, Selection, Session, Snapshot, ViewRow};
 
 use crate::field::{Field, Outcome, Target};
 use crate::file::{File, SaveError};
+use crate::raw::{self, Action, Raw};
 use crate::ui::{self, Areas, DetailView, Palette, Part};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -24,6 +25,15 @@ pub enum Question {
     Quit,
     /// Write over another program's change? Then leave, when `quit`.
     Overwrite { quit: bool },
+    /// Leave the **Raw pane** with changes that are not applied?
+    Apply,
+}
+
+/// What comes after an Apply, also when a **Repair** is accepted first.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Then {
+    ShowTree,
+    Save { quit: bool },
 }
 
 pub struct App {
@@ -47,14 +57,15 @@ pub struct App {
     pub detail_top: usize,
     /// The chosen one of `detail.parts`.
     pub part: usize,
-    /// Open while the user types.
+    pub raw: Raw,
+    /// Open while the user types in the Detail panel or the search bar.
     pub field: Option<Field>,
     pub question: Option<Question>,
     /// Shown on the bottom row until the next key.
     pub notice: Option<String>,
     /// The first line shown of the list of all keys, while it is open.
     pub keys_top: Option<usize>,
-    /// What `c` took, for `v`.
+    /// What was copied, for `v` and in the Raw pane.
     copied: Option<String>,
     /// What `c` took, until the event loop hands it to the terminal.
     pub to_clipboard: Option<String>,
@@ -81,6 +92,7 @@ impl App {
             detail: DetailView::default(),
             detail_top: 0,
             part: 0,
+            raw: Raw::default(),
             field: None,
             question: None,
             notice: None,
@@ -158,6 +170,11 @@ impl App {
         self.snapshot.can_undo
     }
 
+    /// `None` while the tree is shown.
+    pub fn raw_pane(&self) -> Option<&RawPane> {
+        self.snapshot.raw.as_ref()
+    }
+
     pub fn on_key(&mut self, key: KeyEvent) {
         if key.kind == KeyEventKind::Release {
             return;
@@ -177,10 +194,14 @@ impl App {
         }
         if key.modifiers.contains(KeyModifiers::CONTROL) {
             match key.code {
-                KeyCode::Char('c') => self.leave(),
-                KeyCode::Char('s') => self.save(false, false),
+                KeyCode::Char('c') => return self.leave(),
+                KeyCode::Char('s') => return self.save(false, false),
+                _ if self.raw_pane().is_none() => return,
                 _ => {}
             }
+        }
+        if self.raw_pane().is_some() {
+            self.on_raw_key(key);
             return;
         }
         if key.code == KeyCode::Char('q') {
@@ -196,7 +217,11 @@ impl App {
                 self.focus = Focus::Tree;
                 self.refresh();
             }
-            KeyCode::Char('?') => self.keys_top = Some(0),
+            KeyCode::Char('?') | KeyCode::F(1) => self.keys_top = Some(0),
+            KeyCode::Char('x') => {
+                self.focus = Focus::Tree;
+                self.edit(Intent::ShowRaw);
+            }
             KeyCode::Char('w') => self.save(false, false),
             KeyCode::Char('z') => self.edit(Intent::Undo),
             KeyCode::Char('y') => self.edit(Intent::Redo),
@@ -220,11 +245,121 @@ impl App {
         if let Some(field) = &mut self.field {
             field.paste(text);
             self.search_typed();
+        } else if self.question.is_none() && self.keys_top.is_none() {
+            // Terminals send a line break as a carriage return.
+            let text = text.replace("\r\n", "\n").replace('\r', "\n");
+            self.put_text(&text.replace('\n', self.eol()));
+        }
+    }
+
+    fn eol(&self) -> &'static str {
+        match self.file.crlf {
+            true => "\r\n",
+            false => "\n",
+        }
+    }
+
+    fn on_raw_key(&mut self, key: KeyEvent) {
+        let control = key.modifiers.contains(KeyModifiers::CONTROL);
+        // Unseen in a window that is too small, so nothing can be typed.
+        if self.areas.is_none() {
+            return;
+        }
+        match key.code {
+            KeyCode::F(1) => self.keys_top = Some(0),
+            KeyCode::Esc => self.leave_raw(),
+            KeyCode::Char('z') if control => self.edit_text(Intent::Undo),
+            KeyCode::Char('r') if control => self.edit_text(Intent::Redo),
+            KeyCode::Char('l') if control => self.edit(Intent::ToggleWhitespace),
+            _ => {
+                let (page, eol) = (self.page(), self.eol());
+                let Some(pane) = &self.snapshot.raw else {
+                    return;
+                };
+                let caret = pane.caret;
+                match self.raw.on_key(key, (&self.session, pane), page, eol) {
+                    Action::Nothing => {}
+                    Action::Move(to) => self.edit(Intent::MoveCaret(to)),
+                    Action::Edit(range, text) => self.edit(Intent::EditBuffer(range, text)),
+                    Action::Copy(range) => {
+                        self.copy_text(range);
+                        self.edit(Intent::MoveCaret(caret));
+                        self.notice = Some("copied".into());
+                    }
+                    Action::Cut(range) => {
+                        self.copy_text(range.clone());
+                        self.edit(Intent::EditBuffer(range, String::new()));
+                    }
+                    Action::Paste => match self.copied.clone() {
+                        Some(text) => self.put_text(&text),
+                        None => self.notice = Some("nothing copied yet".into()),
+                    },
+                }
+            }
+        }
+    }
+
+    /// In the **Raw pane**, in the place of the selected text.
+    fn put_text(&mut self, text: &str) {
+        if let Some(pane) = self.raw_pane() {
+            let caret = pane.caret;
+            let range = self.raw.selected(caret).unwrap_or(caret..caret);
+            self.edit_text(Intent::EditBuffer(range, text.into()));
+        }
+    }
+
+    /// Ends the selection: its place may be another one after `intent`.
+    fn edit_text(&mut self, intent: Intent) {
+        self.raw.end_selection();
+        self.edit(intent);
+    }
+
+    fn copy_text(&mut self, range: std::ops::Range<usize>) {
+        if let Some(text) = self.session.raw_text(range) {
+            self.copied = Some(text.to_string());
+            self.to_clipboard = self.copied.clone();
+        }
+    }
+
+    fn leave_raw(&mut self) {
+        if self.raw.is_selecting() {
+            self.raw.end_selection();
+        } else if self.raw_pane().is_some_and(|pane| pane.changed) {
+            self.question = Some(Question::Apply);
+        } else {
+            self.edit(Intent::ShowTree);
+        }
+    }
+
+    /// Makes the text the document, and goes on.
+    fn apply(&mut self, then: Then) {
+        match self.session.dispatch(Intent::Apply) {
+            Ok(()) => {
+                self.raw.end_selection();
+                if self.session.dispatch(Intent::DeclineRepair).is_ok() {
+                    self.refresh();
+                    self.notice = Some("not applied: the text has errors".into());
+                    return;
+                }
+                self.refresh();
+                self.go_on(then);
+            }
+            Err(Refusal { message }) => {
+                self.refresh();
+                self.notice = Some(message);
+            }
+        }
+    }
+
+    fn go_on(&mut self, then: Then) {
+        match then {
+            Then::ShowTree => self.edit(Intent::ShowTree),
+            Then::Save { quit } => self.save(false, quit),
         }
     }
 
     fn on_keys_key(&mut self, code: KeyCode, top: usize) {
-        let last = ui::key_lines(self.size.width)
+        let last = ui::key_lines(self.raw_pane().is_some(), self.size.width)
             .len()
             .saturating_sub(self.page());
         self.keys_top = match code {
@@ -248,11 +383,21 @@ impl App {
             (Some(Question::Quit), KeyCode::Char('s')) => self.save(false, true),
             (Some(Question::Quit), KeyCode::Char('d')) => self.quit = true,
             (Some(Question::Overwrite { quit }), KeyCode::Char('o')) => self.save(true, quit),
+            (Some(Question::Apply), KeyCode::Char('a')) => self.apply(Then::ShowTree),
+            (Some(Question::Apply), KeyCode::Char('d')) => {
+                self.edit_text(Intent::Cancel);
+                self.edit(Intent::ShowTree);
+            }
             _ => self.question = question,
         }
     }
 
+    /// Saves the document; what is typed in the **Raw pane** is applied first.
     fn save(&mut self, overwrite: bool, quit: bool) {
+        if self.raw_pane().is_some_and(|p| p.changed || !p.has_tree) {
+            self.apply(Then::Save { quit });
+            return;
+        }
         match self.file.save(&self.session.serialize(), overwrite) {
             Ok(()) => {
                 self.session.mark_saved();
@@ -654,10 +799,44 @@ impl App {
         self.refresh();
     }
 
+    fn has_tree(&self) -> bool {
+        self.raw_pane().is_none_or(|pane| pane.has_tree)
+    }
+
+    /// Scrolls the **Raw pane** to its caret.
+    fn keep_caret_visible(&mut self) {
+        let Some(pane) = &self.snapshot.raw else {
+            return;
+        };
+        let (line, caret, total) = (pane.caret_line, pane.caret, pane.total_lines);
+        if let Some(text) = self.session.raw_line(line) {
+            let column = raw::column_of(&text.text, caret - text.start);
+            let width = self.areas.as_ref().map_or(0, |areas| areas.raw_width());
+            self.raw.left = raw::keep_column(self.raw.left, column, width.max(1));
+        }
+        let top = keep_visible(self.raw.top, line, self.page(), total);
+        if top != self.raw.top {
+            self.raw.top = top;
+            self.take_snapshot();
+        }
+    }
+
     fn take_snapshot(&mut self) {
         let page = self.page();
+        if self.raw_pane().is_some() {
+            let top = self.raw.top;
+            self.snapshot = self.session.snapshot(top..top + page);
+            if self.raw_pane().is_some() {
+                return;
+            }
+        }
         self.first = self.top.saturating_sub(page);
         self.snapshot = self.session.snapshot(self.first..self.top + 2 * page);
+        if self.raw_pane().is_some() {
+            // It was not known yet that the text is shown now.
+            let top = self.raw.top;
+            self.snapshot = self.session.snapshot(top..top + page);
+        }
     }
 
     /// Takes a new Snapshot with the selected row in it, and wraps the Detail
@@ -665,13 +844,16 @@ impl App {
     fn refresh(&mut self) {
         let shown = self.shown_focus();
         let detail = self.show_detail || shown == Focus::Detail;
-        self.areas = ui::areas(self.size, shown, detail);
+        self.areas = ui::areas(self.size, shown, detail && self.has_tree());
         let before = self.selection().map(|selection| selection.id);
         let page = self.page();
         self.take_snapshot();
+        self.keep_caret_visible();
         let total = self.snapshot.total_rows;
         let top = match self.selection().and_then(|selection| selection.row) {
             Some(row) => keep_visible(self.top, row, page, total),
+            // The place in the tree, for when it is shown again.
+            None if self.raw_pane().is_some() => self.top,
             None => self.top.min(total.saturating_sub(page)),
         };
         if top != self.top {
@@ -1274,7 +1456,7 @@ pub mod tests {
         press(&mut app, &[Char('?'), Down, Char('d')]);
         assert_eq!((app.keys_top, row(&app)), (Some(1), 0));
         press(&mut app, &[End, Down]);
-        let last = ui::key_lines(80).len() - 10;
+        let last = ui::key_lines(false, 80).len() - 10;
         assert_eq!(app.keys_top, Some(last));
         press(&mut app, &[Char('q')]);
         assert_eq!(
@@ -1512,5 +1694,239 @@ pub mod tests {
         assert!(!app.quit && app.unsaved());
         let notice = app.notice.as_deref().unwrap();
         assert!(notice.starts_with("not saved: "), "{notice}");
+    }
+
+    // --- The Raw pane -----------------------------------------------------
+
+    fn with(app: &mut App, modifiers: KeyModifiers, codes: &[KeyCode]) {
+        for &code in codes {
+            app.on_key(KeyEvent::new(code, modifiers));
+        }
+    }
+
+    const CTRL: KeyModifiers = KeyModifiers::CONTROL;
+    const ALT: KeyModifiers = KeyModifiers::ALT;
+    const SHIFT: KeyModifiers = KeyModifiers::SHIFT;
+
+    fn raw_app(xml: &str) -> App {
+        let mut app = app(xml, 80, 24);
+        press(&mut app, &[Char('x')]);
+        with(&mut app, CTRL, &[Home]);
+        app
+    }
+
+    /// The text with `|` at the caret.
+    fn shown(app: &App) -> String {
+        let pane = app.raw_pane().expect("the Raw pane");
+        let mut text = app.session.raw_text(0..pane.len).unwrap().to_string();
+        text.insert(pane.caret, '|');
+        text
+    }
+
+    #[test]
+    fn the_caret_moves_by_characters_words_and_lines() {
+        let mut app = raw_app("<r>\r\n<a k='é一'/>\r\n\r\n</r>");
+        type Step = (KeyModifiers, KeyCode, &'static str);
+        let none = KeyModifiers::NONE;
+        let steps: [Step; 27] = [
+            (none, Left, "|<r>\r\n<a k='é一'/>\r\n\r\n</r>"),
+            (none, End, "<r>|\r\n<a k='é一'/>\r\n\r\n</r>"),
+            (none, Right, "<r>\r\n|<a k='é一'/>\r\n\r\n</r>"),
+            (none, Left, "<r>|\r\n<a k='é一'/>\r\n\r\n</r>"),
+            (none, Down, "<r>\r\n<a |k='é一'/>\r\n\r\n</r>"),
+            (none, End, "<r>\r\n<a k='é一'/>|\r\n\r\n</r>"),
+            // The wanted column stays through a shorter line.
+            (none, Down, "<r>\r\n<a k='é一'/>\r\n|\r\n</r>"),
+            (none, Down, "<r>\r\n<a k='é一'/>\r\n\r\n</r>|"),
+            (none, Down, "<r>\r\n<a k='é一'/>\r\n\r\n</r>|"),
+            (none, Up, "<r>\r\n<a k='é一'/>\r\n|\r\n</r>"),
+            (none, Up, "<r>\r\n<a k='é一'/>|\r\n\r\n</r>"),
+            (none, Left, "<r>\r\n<a k='é一'/|>\r\n\r\n</r>"),
+            (none, Left, "<r>\r\n<a k='é一'|/>\r\n\r\n</r>"),
+            (none, Left, "<r>\r\n<a k='é一|'/>\r\n\r\n</r>"),
+            (CTRL, Left, "<r>\r\n<a k='|é一'/>\r\n\r\n</r>"),
+            (ALT, Char('b'), "<r>\r\n<a k=|'é一'/>\r\n\r\n</r>"),
+            (CTRL, Char('a'), "<r>\r\n|<a k='é一'/>\r\n\r\n</r>"),
+            (ALT, Left, "<r>|\r\n<a k='é一'/>\r\n\r\n</r>"),
+            (ALT, Left, "<r|>\r\n<a k='é一'/>\r\n\r\n</r>"),
+            (CTRL, Right, "<r>|\r\n<a k='é一'/>\r\n\r\n</r>"),
+            (ALT, Char('f'), "<r>\r\n|<a k='é一'/>\r\n\r\n</r>"),
+            (ALT, Right, "<r>\r\n<|a k='é一'/>\r\n\r\n</r>"),
+            (CTRL, Char('e'), "<r>\r\n<a k='é一'/>|\r\n\r\n</r>"),
+            (none, PageUp, "<r>|\r\n<a k='é一'/>\r\n\r\n</r>"),
+            (none, PageDown, "<r>\r\n<a k='é一'/>\r\n\r\n</r>|"),
+            (CTRL, Home, "|<r>\r\n<a k='é一'/>\r\n\r\n</r>"),
+            (CTRL, End, "<r>\r\n<a k='é一'/>\r\n\r\n</r>|"),
+        ];
+        for (number, (modifiers, code, expected)) in steps.into_iter().enumerate() {
+            with(&mut app, modifiers, &[code]);
+            assert_eq!(shown(&app), expected, "step {number}: {code:?}");
+        }
+        assert!(!app.unsaved());
+    }
+
+    #[test]
+    fn letters_are_typed_and_deleted() {
+        // From `a.xml` with CRLF line endings: a new line gets one too.
+        let mut app = raw_app("<r>\r\nab cd e\u{301}</r>");
+        app.file.crlf = true;
+        press(&mut app, &[End]);
+        type_text(&mut app, "q?x");
+        press(&mut app, &[Tab, Enter]);
+        with(&mut app, CTRL, &[Char('j')]);
+        app.on_paste("1\r2\n3");
+        let typed = "<r>q?x\t\r\n\r\n1\r\n2\r\n3";
+        assert_eq!(shown(&app), format!("{typed}|\r\nab cd e\u{301}</r>"));
+        press(&mut app, &[Delete, Backspace, Backspace, Backspace]);
+        with(&mut app, CTRL, &[Char('w'), Char('h'), Char('k')]);
+        assert_eq!(shown(&app), "<r>q?x\t\r\n\r\n|");
+        with(&mut app, CTRL, &[Char('z')]);
+        press(&mut app, &[End]);
+        assert_eq!(shown(&app), "<r>q?x\t\r\n\r\nab cd e\u{301}</r>|");
+        press(&mut app, &[Left, Left, Left, Left, Backspace]);
+        assert_eq!(
+            shown(&app),
+            "<r>q?x\t\r\n\r\nab cd |</r>",
+            "a whole character"
+        );
+        with(&mut app, CTRL, &[Char('w')]);
+        assert_eq!(shown(&app), "<r>q?x\t\r\n\r\nab |</r>");
+        with(&mut app, CTRL, &[Char('u'), Char('u')]);
+        assert_eq!(
+            shown(&app),
+            "<r>q?x\t\r\n\r\n|</r>",
+            "stops at the line's start"
+        );
+        with(&mut app, ALT, &[Char('d')]);
+        assert_eq!(shown(&app), "<r>q?x\t\r\n\r\n|/r>");
+        with(&mut app, CTRL, &[Char('r'), Char('q')]);
+        with(&mut app, ALT, &[Char('z')]);
+        assert_eq!(
+            shown(&app),
+            "<r>q?x\t\r\n\r\n|/r>",
+            "neither types a letter"
+        );
+    }
+
+    #[test]
+    fn selected_text_is_cut_copied_and_replaced() {
+        let mut app = raw_app("<r>one two</r>");
+        with(&mut app, CTRL, &[Char('x'), Char('y')]);
+        assert_eq!(app.notice.as_deref(), Some("nothing copied yet"));
+        press(&mut app, &[Right, Right, Right]);
+        with(&mut app, SHIFT, &[Right, Right, Right]);
+        with(&mut app, ALT, &[Char('w')]);
+        assert_eq!(app.to_clipboard.as_deref(), Some("one"));
+        press(&mut app, &[Right]);
+        with(&mut app, CTRL, &[Char('y')]);
+        assert_eq!(shown(&app), "<r>one one|two</r>");
+
+        // Ctrl+Space selects without Shift; Esc ends that and nothing else.
+        with(&mut app, CTRL, &[Char(' '), Right, Char('x')]);
+        assert_eq!(app.to_clipboard.as_deref(), Some("two"));
+        assert_eq!(shown(&app), "<r>one one|</r>");
+        with(&mut app, CTRL, &[Char(' '), Left]);
+        press(&mut app, &[Esc]);
+        assert!(app.raw_pane().is_some() && app.question.is_none());
+        press(&mut app, &[Char('!')]);
+        assert_eq!(shown(&app), "<r>one !|one</r>");
+
+        with(&mut app, SHIFT, &[Home]);
+        press(&mut app, &[Char('<')]);
+        assert_eq!(shown(&app), "<|one</r>");
+        with(&mut app, SHIFT, &[End]);
+        press(&mut app, &[Backspace]);
+        assert_eq!(shown(&app), "<|");
+        // Moving without Shift lets go.
+        with(&mut app, SHIFT, &[Left]);
+        press(&mut app, &[Right, Char('r')]);
+        assert_eq!(shown(&app), "<r|");
+    }
+
+    #[test]
+    fn leaving_the_raw_pane_asks_about_changes() {
+        let mut app = app(TEN, 80, 8);
+        press(&mut app, &[Down, Down, Char('x')]);
+        assert_eq!(shown(&app), TEN.replace("<b/>", "|<b/>"));
+        press(&mut app, &[Down, Esc]);
+        assert!(app.raw_pane().is_none());
+        assert_eq!(label(&app), "b", "the same Node");
+
+        let change = |app: &mut App| {
+            press(app, &[Char('x')]);
+            type_text(app, "<n/>");
+            press(app, &[Esc]);
+            assert_eq!(app.question, Some(Question::Apply));
+        };
+        change(&mut app);
+        press(&mut app, &[Char('x'), Esc]);
+        assert!(app.raw_pane().is_some_and(|pane| pane.changed), "goes on");
+        press(&mut app, &[Esc, Char('d')]);
+        assert_eq!(
+            (app.raw_pane().is_none(), app.session.serialize()),
+            (true, TEN.into())
+        );
+        change(&mut app);
+        press(&mut app, &[Char('a')]);
+        assert!(app.raw_pane().is_none());
+        assert_eq!(app.session.serialize(), TEN.replace("<b/>", "<n/><b/>"));
+        assert_eq!(label(&app), "b", "the caret was in front of it");
+        press(&mut app, &[Char('z')]);
+        assert_eq!(
+            (app.session.serialize(), app.unsaved()),
+            (TEN.into(), false)
+        );
+    }
+
+    #[test]
+    fn saving_applies_first_and_never_writes_text_with_errors() {
+        let folder = tempfile::tempdir().unwrap();
+        let path = folder.path().join("a.xml");
+        std::fs::write(&path, "<r/>").unwrap();
+        let mut file = File::new(&path);
+        let mut app = App::new(file.load().unwrap(), file, true);
+        app.resize(Size::new(80, 24));
+        let on_disk = || std::fs::read_to_string(&path).unwrap();
+
+        press(&mut app, &[Char('x'), End]);
+        type_text(&mut app, "<!--1-->");
+        with(&mut app, CTRL, &[Char('s')]);
+        assert_eq!((on_disk().as_str(), app.unsaved()), ("<r/><!--1-->", false));
+        assert_eq!(app.notice.as_deref(), Some("saved"));
+        assert!(app.raw_pane().is_some(), "typing goes on");
+
+        type_text(&mut app, "x");
+        with(&mut app, CTRL, &[Char('s')]);
+        assert_eq!(on_disk(), "<r/><!--1-->");
+        assert!(app.notice.is_some() && app.raw_pane().is_some_and(|pane| pane.changed));
+        with(&mut app, CTRL, &[Char('c')]);
+        assert_eq!(app.question, Some(Question::Quit));
+        press(&mut app, &[Char('s')]);
+        assert!(!app.quit, "it could not be saved");
+        press(&mut app, &[Delete, Char(' ')]);
+        with(&mut app, CTRL, &[Char('c')]);
+        press(&mut app, &[Char('s')]);
+        assert!(app.quit);
+        assert_eq!(on_disk(), "<r/><!--1--> ");
+    }
+
+    #[test]
+    fn the_raw_pane_scrolls_with_its_caret_and_the_tree_keeps_its_place() {
+        let lines: String = (0..30).map(|n| format!("  <n{n}/>\n")).collect();
+        let mut app = app(&format!("<r>\n{lines}</r>\n"), 80, 8);
+        press(&mut app, &[PageDown, PageDown, PageDown]);
+        let top = app.top;
+        press(&mut app, &[Char('x')]);
+        // The root is line 0 and row 0, and so on.
+        assert_eq!(app.raw_pane().unwrap().caret_line, 9);
+        press(&mut app, &[Esc]);
+        assert_eq!(app.top, top);
+        press(&mut app, &[Char('x')]);
+        with(&mut app, CTRL, &[End]);
+        assert_eq!((app.raw.top, app.raw_pane().unwrap().lines.len()), (29, 4));
+        with(&mut app, CTRL, &[Home]);
+        assert_eq!(app.raw.top, 0);
+        press(&mut app, &[Down, Down, Down, Down]);
+        assert_eq!(app.raw.top, 1);
     }
 }

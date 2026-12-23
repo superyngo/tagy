@@ -7,11 +7,12 @@ use ratatui::style::{Color, Modifier, Style};
 use ratatui::text::{Line, Span};
 use ratatui::widgets::Paragraph;
 use ratatui::Frame;
-use tagy_core::{Detail, DetailBody, Fold, InsertPosition, ViewRow, ViewRowKind};
+use tagy_core::{Detail, DetailBody, Fold, InsertPosition, RawLine, RawPane, ViewRow, ViewRowKind};
 use unicode_width::{UnicodeWidthChar, UnicodeWidthStr};
 
 use crate::app::{App, Focus, Question};
 use crate::field::{Field, Target};
+use crate::raw::{cells_from, column_of, offset_of};
 
 /// From this width on, the tree and the Detail panel show side by side.
 pub const TWO_REGIONS: u16 = 60;
@@ -20,9 +21,10 @@ const MIN_HEIGHT: u16 = 6;
 
 const TREE_TITLE: &str = "DOCUMENT TREE";
 const DETAIL_TITLE: &str = "DETAIL PANEL";
+const RAW_TITLE: &str = "RAW PANE";
 const TOO_SMALL: &str = "too small";
 const KEYS_TITLE: &str = "KEYS";
-const KEYS: [(&str, &str); 29] = [
+const KEYS: [(&str, &str); 30] = [
     ("↑ ↓  k j", "move; in the Detail panel, choose a line"),
     ("PgUp PgDn  Home End  g G", "a page up, down; first, last"),
     ("→ l", "open; if open, go to the first child"),
@@ -45,6 +47,7 @@ const KEYS: [(&str, &str); 29] = [
     ("r", "turn into a comment, or back"),
     ("c  v", "copy; insert what was copied"),
     ("z  y", "undo, redo"),
+    ("x", "show the text of the file (Raw pane)"),
     ("w  ctrl+s", "save"),
     ("q  ctrl+c", "quit"),
     ("enter  esc", "while typing: save, cancel"),
@@ -55,6 +58,27 @@ const KEYS: [(&str, &str); 29] = [
         "while typing: delete a word, to start, to end",
     ),
     ("ctrl+z", "while typing: undo"),
+];
+/// Those of the Raw pane, where every letter is typed.
+const RAW_KEYS: [(&str, &str); 15] = [
+    ("esc", "back to the tree; apply or drop changes first"),
+    ("ctrl+s", "apply and save"),
+    ("ctrl+z  ctrl+r", "undo, redo"),
+    ("arrows  PgUp PgDn", "move"),
+    ("home  end  ctrl+a  ctrl+e", "start, end of the line"),
+    ("ctrl+home  ctrl+end", "start, end of the text"),
+    ("ctrl+←  ctrl+→  alt+b  alt+f", "a word back, forward"),
+    ("shift+arrows", "select text"),
+    ("ctrl+space", "start to select; then move; esc ends it"),
+    ("ctrl+x  alt+w  ctrl+y", "cut, copy, paste"),
+    ("ctrl+w  alt+d", "delete a word before, after"),
+    (
+        "ctrl+u  ctrl+k",
+        "delete to the start, to the end of the line",
+    ),
+    ("ctrl+l", "show or hide spaces and tabs at line ends"),
+    ("f1", "this list"),
+    ("ctrl+c", "quit"),
 ];
 const ADD_ATTRIBUTE: &str = "+ Attribute";
 
@@ -109,6 +133,16 @@ pub struct Areas {
     pub detail: Option<Rect>,
     hints: Rect,
     pub page: usize,
+}
+
+/// Columns before the text in the Raw pane: a blank, and the mark.
+const MARGIN: u16 = 2;
+
+impl Areas {
+    /// Columns of text in the Raw pane.
+    pub fn raw_width(&self) -> usize {
+        usize::from(self.tree.map_or(0, |tree| tree.width - MARGIN))
+    }
 }
 
 /// `None` when the window is too small.
@@ -177,7 +211,10 @@ pub fn draw(frame: &mut Frame, app: &mut App) {
         return;
     }
     if let Some(area) = areas.tree {
-        draw_tree(frame, app, area);
+        match app.raw_pane() {
+            Some(pane) => draw_raw(frame, app, pane, area),
+            None => draw_tree(frame, app, area),
+        }
     }
     if let Some(area) = areas.detail {
         match &app.field {
@@ -211,12 +248,14 @@ pub fn draw(frame: &mut Frame, app: &mut App) {
     frame.render_widget(ends(&text, &position, areas.hints.width), areas.hints);
 }
 
-/// The list of all keys, wrapped to `width` columns.
-pub fn key_lines(width: u16) -> Vec<Line<'static>> {
+/// The list of all keys, or of those in the Raw pane, wrapped to `width`
+/// columns.
+pub fn key_lines(raw: bool, width: u16) -> Vec<Line<'static>> {
     let width = usize::from(width).saturating_sub(2);
-    let names = KEYS.iter().map(|(key, _)| key.width()).max().unwrap_or(0) + 2;
+    let keys: &[(&str, &str)] = if raw { &RAW_KEYS } else { &KEYS };
+    let names = keys.iter().map(|(key, _)| key.width()).max().unwrap_or(0) + 2;
     let mut lines = Vec::new();
-    for (key, meaning) in KEYS {
+    for &(key, meaning) in keys {
         if width < usize::from(TWO_REGIONS) {
             lines.push(Line::styled(key, Modifier::BOLD));
             let rows = wrap(meaning, width.saturating_sub(2));
@@ -240,7 +279,7 @@ fn draw_keys(frame: &mut Frame, app: &App, top: usize) {
         return;
     };
     let width = areas.title.width;
-    let lines = key_lines(width);
+    let lines = key_lines(app.raw_pane().is_some(), width);
     // The window may have grown since the last key.
     let top = top.min(lines.len().saturating_sub(areas.page));
     let end = lines.len().min(top + areas.page);
@@ -266,6 +305,11 @@ fn ask(question: Question, file: &str, width: usize) -> String {
             "s save and quit  d discard  esc stay",
         ),
         Question::Overwrite { .. } => ("changed on disk.", "o overwrite  esc cancel"),
+        Question::Apply => ("apply your changes?", "a apply  d drop  esc keep typing"),
+    };
+    let file = match question {
+        Question::Apply => "",
+        _ => file,
     };
     let long = format!("{file} {reason}  {keys}");
     if !file.is_empty() && long.width() <= width {
@@ -430,6 +474,87 @@ fn draw_tree(frame: &mut Frame, app: &App, area: Rect) {
         Some(field) if field.target == Target::Search => draw_search(frame, app, field, area),
         _ => {}
     }
+}
+
+/// The text, one line on a row, scrolled sideways as a whole.
+fn draw_raw(frame: &mut Frame, app: &App, pane: &RawPane, area: Rect) {
+    let palette = &app.palette;
+    let line = |n: usize| pane.lines.get(n.checked_sub(app.raw.top)?);
+    let caret_line = line(pane.caret_line);
+    let before = caret_line.map_or("", |line| &line.text[..pane.caret - line.start]);
+    let place = format!("{}:{}", pane.caret_line + 1, before.chars().count() + 1);
+    let changed = if pane.changed { "   changed" } else { "" };
+    let title = ends(&format!("{RAW_TITLE}{changed}"), &place, area.width);
+    let mut lines = vec![Line::styled(title, palette.strong())];
+    let selected = app.raw.selected(pane.caret).unwrap_or(0..0);
+    let width = usize::from(area.width - MARGIN);
+    lines.extend(pane.lines.iter().map(|line| {
+        let mark = match line {
+            _ if line.error.is_some() => Span::styled(" ✖", Modifier::BOLD),
+            _ if line.selected => Span::styled(" ▎", palette.accent()),
+            _ => Span::raw("  "),
+        };
+        let mut spans = raw_line(line, app.raw.left, width, &selected, pane.whitespace_shown);
+        spans.insert(0, mark);
+        Line::from(spans)
+    }));
+    frame.render_widget(Paragraph::new(lines), area);
+    if app.question.is_none() {
+        let column = column_of(before, before.len()) - app.raw.left;
+        let row = pane.caret_line - app.raw.top;
+        frame.set_cursor_position((area.x + MARGIN + column as u16, area.y + 1 + row as u16));
+    }
+}
+
+/// The columns from `left` on, at most `width`.
+fn raw_line(
+    line: &RawLine,
+    left: usize,
+    width: usize,
+    selected: &Range<usize>,
+    whitespace: bool,
+) -> Vec<Span<'static>> {
+    let text = &line.text;
+    let first = offset_of(text, left);
+    let content = text.trim_end_matches([' ', '\t']).len();
+    let mut spans: Vec<Span> = Vec::new();
+    let mut used = 0;
+    for (at, column, shown) in cells_from(&text[first..], column_of(text, first)) {
+        let at = first + at;
+        // A wide character or a tab can begin before the first column.
+        let hidden = left.saturating_sub(column);
+        let columns = shown.width() - hidden;
+        if used + columns > width {
+            break;
+        }
+        used += columns;
+        let trailing = whitespace && at >= content;
+        let shown = match shown {
+            _ if trailing && hidden == 0 && text[at..].starts_with('\t') => {
+                format!("→{}", &shown[1..])
+            }
+            _ if trailing && hidden == 0 => "·".to_string(),
+            _ if hidden > 0 => " ".repeat(columns),
+            _ => shown.to_string(),
+        };
+        let mut style = Style::new();
+        if trailing {
+            style = style.add_modifier(Modifier::DIM);
+        }
+        if selected.contains(&(line.start + at)) {
+            style = style.add_modifier(Modifier::REVERSED);
+        }
+        match spans.last_mut() {
+            Some(last) if last.style == style => last.content.to_mut().push_str(&shown),
+            _ => spans.push(Span::styled(shown, style)),
+        }
+    }
+    // The line break is selected too.
+    let end = line.start + text.len();
+    if used < width && selected.contains(&end) {
+        spans.push(Span::styled(" ", Modifier::REVERSED));
+    }
+    spans
 }
 
 /// The search bar, in the title row of the tree.
@@ -681,6 +806,9 @@ fn breadcrumb(labels: &[&str], width: usize) -> String {
 /// do not all fit.
 fn hints(app: &App, width: usize) -> String {
     let mut hints: Vec<(u8, &str)> = Vec::new();
+    if let Some(pane) = app.raw_pane() {
+        return raw_hints(app, pane, width);
+    }
     let filter = match app.search() {
         Some(search) if search.filter => "filter off",
         _ => "filter on",
@@ -778,9 +906,49 @@ fn hints(app: &App, width: usize) -> String {
     if app.unsaved() {
         hints.push((1, "w save"));
     }
+    if app.focus == Focus::Tree {
+        hints.push((10, "x text"));
+    }
     hints.push((1, "? keys"));
     hints.push((0, "q quit"));
     fitting(hints, width)
+}
+
+/// The reason for an error on the caret's line comes before the keys.
+fn raw_hints(app: &App, pane: &RawPane, width: usize) -> String {
+    let mut hints: Vec<(u8, &str)> = vec![match (pane.changed, pane.has_tree) {
+        _ if app.raw.is_selecting() => (0, "esc end selection"),
+        (true, _) => (0, "esc apply or drop changes"),
+        (false, true) => (0, "esc tree"),
+        (false, false) => (0, "ctrl+s check"),
+    }];
+    if app.raw.is_selecting() {
+        hints.push((1, "ctrl+x cut"));
+        hints.push((1, "alt+w copy"));
+    } else if pane.changed {
+        hints.push((1, "ctrl+s apply and save"));
+    } else if pane.has_tree && app.unsaved() {
+        hints.push((1, "ctrl+s save"));
+    }
+    if app.can_undo() {
+        hints.push((2, "ctrl+z undo"));
+    }
+    hints.push((3, "f1 keys"));
+    hints.push((2, "ctrl+c quit"));
+    let error = (pane.caret_line.checked_sub(app.raw.top))
+        .and_then(|row| pane.lines.get(row)?.error.as_ref());
+    match error {
+        None => fitting(hints, width),
+        Some(error) => {
+            let error = fit(&format!("✖ {error}"), width);
+            let room = width.saturating_sub(error.width() + 2);
+            let keys = fitting(hints, room);
+            match keys.width() <= room {
+                true => format!("{error}  {keys}"),
+                false => error,
+            }
+        }
+    }
 }
 
 fn fitting(mut hints: Vec<(u8, &str)>, width: usize) -> String {
@@ -916,6 +1084,7 @@ mod tests {
     use ratatui::crossterm::event::KeyCode::{
         self, Backspace, Char, Down, End, Enter, Esc, Home, Left, PageUp, Right, Tab, Up,
     };
+    use ratatui::crossterm::event::{KeyEvent, KeyModifiers};
     use ratatui::Terminal;
 
     fn buffer(app: &mut App, width: u16, height: u16) -> Buffer {
@@ -1103,14 +1272,126 @@ mod tests {
 
     #[test]
     fn the_list_of_keys_fits_any_window() {
-        let rows = after(BOOKS, &[Char('?')], 80, 35);
+        let rows = after(BOOKS, &[Char('?')], 80, 36);
         assert_eq!(rows[2], " KEYS");
         assert!(rows[3].starts_with(" ↑ ↓  k j "), "{rows:#?}");
-        assert!(rows[31].contains("undo"), "{rows:#?}");
-        assert_eq!(rows[34], " esc close");
+        assert!(rows[32].contains("undo"), "{rows:#?}");
+        assert_eq!(rows[35], " esc close");
+        let rows = after(BOOKS, &[Char('x'), KeyCode::F(1)], 80, 24);
+        assert!(rows[4].starts_with(" ctrl+s "), "{rows:#?}");
+        assert!(rows[17].starts_with(" ctrl+c "), "{rows:#?}");
         let rows = after(BOOKS, &[Char('?'), End], 30, 10);
         assert_eq!(rows[7..9], [" ctrl+z", "   while typing: undo"]);
         assert!(rows[9].starts_with(" esc close  ↑↓ scr"), "{rows:#?}");
+    }
+
+    const PRICES: &str = "<catalog>\n  <book id=\"b1\">\n    <title>Example</title>\n    \
+         <price currency=\"USD\">19.99</price>  \n  </book>\n</catalog>\n";
+
+    fn control(app: &mut App, c: char) {
+        let key = KeyEvent::new(Char(c), KeyModifiers::CONTROL);
+        app.on_key(key);
+    }
+
+    /// The screen as it was drawn in the plan.
+    #[test]
+    fn the_raw_pane_shows_the_text_and_marks_the_node() {
+        let mut app = app(PRICES, 80, 14);
+        press(&mut app, &[End, Char('x')]);
+        assert_eq!(
+            screen(&mut app, 80, 14)[2],
+            format!(" RAW PANE{:40}4:5 │ DETAIL PANEL", "")
+        );
+        for _ in 0..24 {
+            press(&mut app, &[Right]);
+        }
+        let rows = screen(&mut app, 80, 14);
+        let expected = [
+            " catalog › book › price › text",
+            " RAW PANE                                       4:29 │ DETAIL PANEL",
+            "  <catalog>                                          │ 19.99",
+            "    <book id=\"b1\">                                   │",
+            "      <title>Example</title>                         │",
+            " ▎    <price currency=\"USD\">19.99</price>            │",
+            "    </book>                                          │",
+            "  </catalog>                                         │",
+        ];
+        for (row, expected) in rows[1..].iter().zip(expected) {
+            assert_eq!(row.trim_end(), expected.trim_end(), "{rows:#?}");
+        }
+        assert_eq!(rows[13], " esc tree  f1 keys  ctrl+c quit");
+        let mut terminal = Terminal::new(TestBackend::new(80, 14)).unwrap();
+        terminal.draw(|frame| draw(frame, &mut app)).unwrap();
+        terminal.backend_mut().assert_cursor_position((30, 6));
+
+        type_text(&mut app, "é一");
+        let rows = screen(&mut app, 80, 14);
+        assert!(rows[0].starts_with(" a.xml * "));
+        assert!(rows[2].starts_with(" RAW PANE   changed  "), "{rows:#?}");
+        assert!(rows[2].contains(" 4:31 │"), "{rows:#?}");
+        assert!(
+            rows[6].starts_with("      <price currency=\"USD\">19é一.99<"),
+            "{rows:#?}"
+        );
+        let keys = " esc apply or drop changes  ctrl+s apply and save  ctrl+z undo";
+        assert!(rows[13].starts_with(keys), "{rows:#?}");
+        press(&mut app, &[Esc]);
+        assert_eq!(
+            screen(&mut app, 80, 14)[13],
+            " apply your changes?  a apply  d drop  esc keep typing"
+        );
+    }
+
+    #[test]
+    fn trailing_whitespace_and_line_breaks_can_be_seen() {
+        let mut app = app("<r>\n  <a/> \t \n</r>", 40, 10);
+        press(&mut app, &[Char('x')]);
+        assert_eq!(screen(&mut app, 40, 10)[4], " ▎  <a/>");
+        control(&mut app, 'l');
+        // The tab ends at the next tab stop.
+        assert_eq!(screen(&mut app, 40, 10)[4], " ▎  <a/>·→·");
+        let end = KeyEvent::new(End, KeyModifiers::CONTROL | KeyModifiers::SHIFT);
+        app.on_key(end);
+        let drawn = buffer(&mut app, 40, 10);
+        let reversed = |x, y| drawn[(x, y)].modifier.contains(Modifier::REVERSED);
+        assert!(
+            reversed(2, 3) && reversed(5, 3) && !reversed(6, 3),
+            "to the line break"
+        );
+        assert!(reversed(2, 4) && !reversed(1, 4), "not the margin");
+    }
+
+    #[test]
+    fn a_long_line_scrolls_sideways_with_the_caret() {
+        let long = format!("<r>\n<a>{}一{}z</a>\n</r>", "x".repeat(33), "y".repeat(33));
+        let mut app = app(&long, 40, 10);
+        press(&mut app, &[Char('x'), Down, End]);
+        let rows = screen(&mut app, 40, 10);
+        assert!(rows[4].ends_with("yyyyz</a>"), "{rows:#?}");
+        assert_eq!(rows[3], "", "every line moves");
+        press(&mut app, &[Home]);
+        assert!(screen(&mut app, 40, 10)[4].starts_with(" ▎<a>xxx"));
+        // Half of a wide character at either edge is a blank.
+        press(&mut app, &[Down, Up]);
+        for _ in 0..40 {
+            press(&mut app, &[Right]);
+            let drawn = screen(&mut app, 40, 10);
+            assert!(drawn.iter().all(|row| row.width() <= 40), "{drawn:#?}");
+        }
+    }
+
+    #[test]
+    fn a_narrow_window_shows_only_the_text() {
+        let mut app = app(PRICES, 40, 10);
+        press(&mut app, &[Char('x')]);
+        let rows = screen(&mut app, 40, 10);
+        assert_eq!(rows[2], format!(" RAW PANE{:27}1:1", ""));
+        assert_eq!(rows[3], " ▎<catalog>");
+        assert_eq!(rows[9], " esc tree  f1 keys  ctrl+c quit");
+        for (width, height) in [(20, 6), (19, 6), (5, 2)] {
+            screen(&mut app, width, height);
+            type_text(&mut app, "x");
+        }
     }
 
     #[test]

@@ -36,6 +36,7 @@ Opens an XML file in the terminal to browse and edit. The file changes only when
 | `r` | turn into a comment, or back | |
 | `c`, `v` | copy, also to the system clipboard; insert the copy | |
 | `z`, `y` | undo, redo | same |
+| `x` | show the text of the file (Raw pane) | same |
 | `w` or `Ctrl+S` | save | same |
 | `?` | list of all keys | same |
 | `i` | hide or show the Detail panel (60 columns and wider) | same |
@@ -44,6 +45,10 @@ Opens an XML file in the terminal to browse and edit. The file changes only when
 
 In the search bar, `Enter` goes to a match, `Tab` turns the filter on or off and `Esc` ends the
 search. Searching and hiding never change the file.
+
+In the Raw pane every letter is typed into the text. The tree follows once the changes are applied:
+`Ctrl+S` applies and saves, `Esc` goes back to the tree and asks about changes, `F1` lists the keys.
+Text that is not well-formed is never saved.
 
 While typing a change, `Enter` saves, `Ctrl+J` starts a new line and `Esc` cancels. Text is written as typed,
 so `<` and `&` are `&lt;` and `&amp;`.

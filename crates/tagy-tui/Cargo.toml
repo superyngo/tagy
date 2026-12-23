@@ -16,4 +16,6 @@ crossterm = { version = "0.29", features = ["osc52"] }
 ratatui = "0.30"
 ratatui-textarea = "0.9"
 tempfile = "3"
+# Whole characters for the caret, as `ratatui` draws them.
+unicode-segmentation = "1"
 unicode-width = "0.2"

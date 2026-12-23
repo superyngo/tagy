@@ -124,6 +124,7 @@ fn typing_changes_the_text_but_not_the_document() {
     assert_eq!(raw(&session).caret, 3);
     put(&mut session, Intent::Cancel);
     assert_eq!(text(&session), "<r>é</r>");
+    assert_eq!(raw(&session).caret, 5, "where the typing began");
     assert!(!raw(&session).changed && !session.snapshot(0..0).unsaved);
 }
 

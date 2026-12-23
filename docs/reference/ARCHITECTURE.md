@@ -267,6 +267,9 @@ Uses only the public **Session** interface and keeps no copy of document state.
 - `src/field.rs`: `Field` — the box the user types in, around `ratatui-textarea`: a `Target` (what the
   text becomes), the keys, line endings, and the **Intent** to send. A refusal leaves it open.
   `Target::Search` is the search bar: the only one in the tree's title row, sent on every key.
+- `src/raw.rs`: the **Raw pane**'s caret movement, text selection and keys. `Raw::on_key` turns a key
+  into an `Action`; the text stays in the **Session**, asked for by the line (`Session::raw_line`).
+  `cells` says what each character looks like and in which column; plain ASCII lines skip it.
 - `src/app.rs`: `App` — the **Session**, its last **Snapshot**, scroll offsets, focus, panel shown,
   the chosen line of the **Detail panel**, what was copied, and the open `Field`, `Question` or
   list of keys — and `on_key`. Every

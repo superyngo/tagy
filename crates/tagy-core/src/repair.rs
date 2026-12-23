@@ -21,6 +21,8 @@ pub(crate) struct Repair {
     /// The text it is for, which the rows show too.
     old: String,
     faults: Vec<Fault>,
+    /// Where each fix ends in `text`.
+    ends: Vec<usize>,
     /// The errors by the number of their fault.
     errors: Vec<TextError>,
     hunks: Vec<Hunk>,
@@ -42,9 +44,9 @@ struct Hunk {
 }
 
 /// How much of a long line is shown around a change, in bytes.
-const AROUND: usize = 100;
+const AROUND: usize = 40;
 /// Changes on one long line get a hunk of their own from here on.
-const LONG: usize = 1000;
+const LONG: usize = 120;
 
 /// Finds the errors of `text`, which does not parse.
 pub(crate) fn find(text: &str) -> Errors {
@@ -74,7 +76,6 @@ impl Repair {
     fn new(old: &str, faults: Vec<Fault>, errors: Vec<TextError>) -> Option<Self> {
         let mut text = String::with_capacity(old.len() + 16 * faults.len());
         let mut done = 0;
-        // Where each fix ends in the new text.
         let mut ends = Vec::with_capacity(faults.len());
         for Fault { fix, .. } in &faults {
             text.push_str(old.get(done..fix.0.start)?);
@@ -91,6 +92,7 @@ impl Repair {
             text,
             old: old.to_string(),
             faults,
+            ends,
             errors,
             hunks,
             total_rows: 0,
@@ -136,24 +138,56 @@ impl Repair {
 
     fn rows_of<'a>(&'a self, hunk: &'a Hunk) -> impl Iterator<Item = RepairRow> + 'a {
         let errors = self.errors[hunk.faults.clone()].iter();
-        let lines = |text: &'a str, part: &Range<usize>, first_line: usize| {
-            let start = !is_line_start(text, part.start);
-            let end = !is_line_end(text, part.end);
-            let lines = text[part.clone()].split('\n');
-            let last = text[part.clone()].matches('\n').count();
-            lines.enumerate().map(move |(index, line)| {
+        let lines = |text: &'a str, part: &Range<usize>, places: Vec<Range<usize>>| {
+            let mut start = part.start;
+            let part = part.clone();
+            text[part.clone()].split('\n').map(move |line| {
+                let here = start..start + line.len();
+                start = here.end + 1;
                 let line = line.strip_suffix('\r').unwrap_or(line);
-                let before = if start && index == 0 { "…" } else { "" };
-                let after = if end && index == last { "…" } else { "" };
-                (first_line + index, format!("{before}{line}{after}"))
+                let cut = |at, is_edge: bool| if at && !is_edge { "…" } else { "" };
+                let before = cut(here.start == part.start, is_line_start(text, part.start));
+                let after = cut(here.end == part.end, is_line_end(text, part.end));
+                let changed = (places.iter())
+                    .map(|place| {
+                        let place = place.start.max(here.start)..place.end.min(here.end);
+                        let shift = |at: usize| (at + before.len()).saturating_sub(here.start);
+                        shift(place.start)..shift(place.end)
+                    })
+                    .filter(|place| !place.is_empty())
+                    .collect();
+                (format!("{before}{line}{after}"), changed)
             })
         };
-        let old = lines(&self.old, &hunk.old, hunk.old_line);
-        let new = lines(&self.text, &hunk.new, hunk.new_line);
+        let of_old = (hunk.faults.clone()).map(|i| self.faults[i].fix.0.clone());
+        let of_new =
+            (hunk.faults.clone()).map(|i| self.ends[i] - self.faults[i].fix.1.len()..self.ends[i]);
+        let old = lines(&self.old, &hunk.old, of_old.collect());
+        let new = lines(&self.text, &hunk.new, of_new.collect());
+        let row = |old: bool, line: usize, (text, changed)| match old {
+            true => RepairRow::Old {
+                line,
+                text,
+                changed,
+            },
+            false => RepairRow::New {
+                line,
+                text,
+                changed,
+            },
+        };
         errors
             .map(|error| RepairRow::Error(error.clone()))
-            .chain(old.map(|(line, text)| RepairRow::Old { line, text }))
-            .chain(new.map(|(line, text)| RepairRow::New { line, text }))
+            .chain(
+                (hunk.old_line..)
+                    .zip(old)
+                    .map(move |(n, l)| row(true, n, l)),
+            )
+            .chain(
+                (hunk.new_line..)
+                    .zip(new)
+                    .map(move |(n, l)| row(false, n, l)),
+            )
     }
 }
 
