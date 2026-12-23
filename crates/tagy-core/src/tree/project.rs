@@ -257,7 +257,12 @@ fn token_text_and_span(
     node.children_with_tokens()
         .find_map(|c| c.into_token().filter(|t| t.kind() == kind))
         .map(|t| (t.text().to_string(), span(t.text_range())))
-        .unwrap_or_else(|| (String::new(), 0..0))
+        .unwrap_or_else(|| {
+            // Empty: the content would stand right after the opening delimiter.
+            let open = node.first_token().expect("a node has its delimiters");
+            let at = span(open.text_range()).end;
+            (String::new(), at..at)
+        })
 }
 
 #[cfg(test)]

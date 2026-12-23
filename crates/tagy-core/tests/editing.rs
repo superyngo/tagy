@@ -900,16 +900,6 @@ fn a_content_edit_changes_only_its_own_bytes() {
         assert_eq!(session.serialize(), WIDE.replacen(from, to, 1), "{row}");
     }
 
-    // A Comment that was emptied takes no text again (BACKLOG O48), but
-    // nothing else may get it.
-    let mut session = load("<r><!----></r>");
-    let comment = id(&session, "");
-    for text in ["x", " "] {
-        let intent = Intent::EditComment(comment, text.into());
-        session.dispatch(intent).unwrap_err();
-        assert_eq!(session.serialize(), "<r><!----></r>");
-    }
-
     // Both tags of the Element that holds everything.
     let mut session = load(WIDE);
     let root = select(&mut session, "根 屬=\"甲\"");
@@ -919,6 +909,71 @@ fn a_content_edit_changes_only_its_own_bytes() {
     assert_eq!(session.serialize(), WIDE.replace('根', "r"));
     session.dispatch(Intent::Undo).unwrap();
     assert_eq!(session.serialize(), WIDE);
+}
+
+#[test]
+fn an_emptied_comment_or_cdata_text_takes_text_again() {
+    type Edit = fn(NodeId, String) -> Intent;
+    let cases: [(&str, &str, Edit); 2] = [
+        ("<!--", "-->", Intent::EditComment),
+        ("<![CDATA[", "]]>", Intent::EditText),
+    ];
+    for (open, close, edit) in cases {
+        // An edit before it moves where its content is.
+        for before in ["", "<a/>\n"] {
+            let with = |text: &str| format!("<r>{before}{open}{text}{close}<b/></r>");
+            let mut session = load(&with("é"));
+            open_all(&mut session);
+            let node = session.snapshot(0..9).rows[if before.is_empty() { 1 } else { 2 }].id;
+            for text in ["", "x", "", " ", "", "字"] {
+                session.dispatch(edit(node, text.into())).unwrap();
+                assert_eq!(session.serialize(), with(text));
+            }
+            for text in ["", " ", "", "x", "", "é"] {
+                session.dispatch(Intent::Undo).unwrap();
+                assert_eq!(session.serialize(), with(text));
+            }
+            session.dispatch(edit(node, String::new())).unwrap();
+            let root = session.snapshot(0..1).rows[0].id;
+            session
+                .dispatch(Intent::RenameTag(root, "root".into()))
+                .unwrap();
+            session.dispatch(edit(node, "y".into())).unwrap();
+            let renamed = with("y")
+                .replace("<r>", "<root>")
+                .replace("</r>", "</root>");
+            assert_eq!(session.serialize(), renamed);
+        }
+        // Empty in the file.
+        let mut session = load(&format!("<r>{open}{close}</r>"));
+        open_all(&mut session);
+        let node = session.snapshot(0..9).rows[1].id;
+        session.dispatch(edit(node, " ".into())).unwrap();
+        assert_eq!(session.serialize(), format!("<r>{open} {close}</r>"));
+    }
+}
+
+#[test]
+fn blank_text_cannot_move_outside_the_root() {
+    for text in ["<r> </r>", "<!--c--><r> </r><!--d-->"] {
+        let mut session = load(text);
+        open_all(&mut session);
+        let rows = session.snapshot(0..9).rows;
+        let blank = rows.iter().find(|r| r.depth == 1).unwrap().id;
+        for target in rows.iter().filter(|r| r.depth == 0) {
+            for position in [Before, After] {
+                let before = state(&session);
+                let refused = session
+                    .dispatch(Intent::MoveTo(blank, target.id, position))
+                    .unwrap_err();
+                assert_eq!(
+                    refused.message,
+                    "text cannot stand outside the root Element"
+                );
+                assert_eq!(state(&session), before);
+            }
+        }
+    }
 }
 
 #[test]

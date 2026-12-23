@@ -4,6 +4,7 @@
 
 ### 2026-12-23
 
+- fix: edit an emptied comment or CDATA text; refuse blank text beside the root — typing into an emptied comment was refused with "expected the root element"; `MoveTo` panicked (O47, O48)
 - perf: remember where the selected Node is; close O33 — an edit, delete or undo on 10 MB shows in 20-39 ms, about 400 ms before; the speed test now fails at 50 ms
 - perf: parse only the edited part for structural edits — insert, delete, move, wrap, unwrap, remark and their undo; a child of the root no longer costs the whole file (O33)
 - perf: parse only the edited part for content edits — text, comments, declarations, tags and Attributes, and their undo; an edit changes the tree in place (O33). Records that an empty comment cannot be edited (O48)

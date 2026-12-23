@@ -124,7 +124,8 @@ pub enum Intent {
     /// same Node, when `target` is `moved` itself or one of its own
     /// descendants, when `moved` is a document's only root Element, or
     /// when `Inside` targets a Leaf node or a self-closing Element (same
-    /// guard `InsertNode` has).
+    /// guard `InsertNode` has). Text of only spaces is refused beside the
+    /// root Element, like any other text.
     MoveTo(NodeId, NodeId, InsertPosition),
     /// Takes the last edit back: text, Node ids and selection. Refused when
     /// there is nothing to undo.
@@ -1196,6 +1197,13 @@ impl Session {
             return Err(refusal(
                 "cannot move a Node into itself or its own descendant",
             ));
+        }
+        // Spaces there would parse, but are no Node that could keep the ID.
+        let beside_root = target_path_before.len() == 1 && position != InsertPosition::Inside;
+        let is_blank = matches!(&moved_node.kind,
+            NodeKind::Leaf(LeafKind::Text { content, cdata: false, .. }) if content.trim().is_empty());
+        if beside_root && is_blank {
+            return Err(refusal("text cannot stand outside the root Element"));
         }
 
         let mut src_parent_path = moved_path;

@@ -140,11 +140,6 @@ impl Node {
 }
 
 fn shift(span: &mut Range<usize>, by: isize) {
-    // Where an empty Comment or CDATA section says its content is, wherever
-    // it stands (BACKLOG O48).
-    if *span == (0..0) {
-        return;
-    }
     span.start = span.start.wrapping_add_signed(by);
     span.end = span.end.wrapping_add_signed(by);
 }

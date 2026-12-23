@@ -81,16 +81,9 @@ fn structural_intents(id: NodeId, others: &[NodeId]) -> Vec<Intent> {
 fn check(body: &str) {
     let mut session = Session::load(&format!("<r>{body}</r>"), "x.xml").unwrap();
     open_all(&mut session);
-    let texts = state(&session).2;
-    let rows: Vec<NodeId> = texts.iter().map(|r| r.0).collect();
-    for (id, _, text) in texts {
+    let rows: Vec<NodeId> = state(&session).2.iter().map(|r| r.0).collect();
+    for &id in &rows {
         for intent in structural_intents(id, &rows) {
-            // Panics: BACKLOG O47.
-            let beside_root =
-                matches!(intent, Intent::MoveTo(_, to, Before | After) if to == rows[0]);
-            if beside_root && text.trim().is_empty() {
-                continue;
-            }
             session.dispatch(Intent::SelectNode(id)).unwrap();
             let before = state(&session);
             let what = format!("{intent:?} on {:?}", before.0);
