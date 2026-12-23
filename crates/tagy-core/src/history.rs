@@ -1,8 +1,7 @@
 //! Undo and redo (§Undo and redo): one [`Step`] per edit, holding only what
-//! changed. A step is found by comparing the document before and after, so
-//! nothing here knows any Intent.
+//! changed. Nothing here knows any Intent.
 
-use crate::edit;
+use crate::edit::{self, Edit, Run, Splice};
 use crate::tree::node::{Node, NodeId};
 
 /// Where two lists differ: at `at`, `old` was replaced by `new`.
@@ -13,14 +12,130 @@ struct Change<T> {
     new: T,
 }
 
+/// One [`Edit`] that has been made: how to take it back and make it again.
+#[derive(Debug)]
+pub(crate) struct Part {
+    undo: Vec<Splice>,
+    redo: Vec<Splice>,
+    /// The run as it is without the edit, and with it.
+    before: Run,
+    after: Run,
+    /// Over every Node id in the run, in document order: parsing gives the
+    /// Nodes back, but not their ids.
+    ids: Change<Vec<NodeId>>,
+}
+
 #[derive(Debug)]
 struct Step {
-    text: Change<String>,
-    /// Over every Node id in document order: reparsing gives the Nodes
-    /// back, but not their ids.
-    ids: Change<Vec<NodeId>>,
+    parts: Vec<Part>,
     selected_before: Option<NodeId>,
     selected_after: Option<NodeId>,
+}
+
+impl Part {
+    /// Makes `edit`.
+    pub fn make(text: &mut String, nodes: &mut Vec<Node>, edit: Edit) -> Self {
+        let Edit {
+            run: before,
+            splices,
+            nodes: new,
+        } = edit;
+        let (mut undo, mut redo) = (Vec::new(), Vec::new());
+        let mut growth = 0;
+        for splice in splices {
+            let change = text_change(&text[splice.range.clone()], &splice.text);
+            let at = splice.range.start + change.at;
+            let at_after = at.wrapping_add_signed(growth);
+            let old_end = at + change.old.len();
+            growth += change.new.len() as isize - change.old.len() as isize;
+            undo.push(Splice {
+                range: at_after..at_after + change.new.len(),
+                text: change.old,
+            });
+            redo.push(Splice {
+                range: at..old_end,
+                text: change.new,
+            });
+        }
+        let ids_after = if before.tags_only {
+            Vec::new()
+        } else {
+            edit::document_order_ids(&new)
+        };
+        let ids = ids_change(&run_ids(nodes, &before), &ids_after);
+        let after = Run {
+            range: before.range.start..before.range.start + new.len(),
+            ..before.clone()
+        };
+        edit::put(text, nodes, &before, &redo, new);
+        Self {
+            undo,
+            redo,
+            before,
+            after,
+            ids,
+        }
+    }
+
+    pub fn undo(&self, text: &mut String, nodes: &mut Vec<Node>) {
+        self.replace(
+            text,
+            nodes,
+            &self.after,
+            &self.undo,
+            (&self.ids.new, &self.ids.old),
+        );
+    }
+
+    pub fn redo(&self, text: &mut String, nodes: &mut Vec<Node>) {
+        self.replace(
+            text,
+            nodes,
+            &self.before,
+            &self.redo,
+            (&self.ids.old, &self.ids.new),
+        );
+    }
+
+    fn replace(
+        &self,
+        text: &mut String,
+        nodes: &mut Vec<Node>,
+        run: &Run,
+        splices: &[Splice],
+        (ids_from, ids_to): (&[NodeId], &[NodeId]),
+    ) {
+        let mut new = edit::parse_run(text, nodes, run, splices)
+            .expect("this exact text parsed when it was first reached");
+        if !run.tags_only {
+            let mut ids = run_ids(nodes, run);
+            let at = self.ids.at;
+            ids.splice(at..at + ids_from.len(), ids_to.iter().copied());
+            let assigned = edit::assign_ids(&mut new, &ids);
+            debug_assert!(assigned, "the same text gives the same number of Nodes");
+        }
+        edit::put(text, nodes, run, splices, new);
+    }
+
+    /// Whether the text or any id is another one now.
+    pub fn changes_something(&self) -> bool {
+        let mut texts = self.undo.iter().zip(&self.redo);
+        texts.any(|(a, b)| a.text != b.text) || self.ids.old != self.ids.new
+    }
+
+    /// Where the edit was made, as it is with the edit.
+    pub fn place(&self) -> &Run {
+        &self.after
+    }
+}
+
+/// The ids a [`Part`] of `run` keeps track of; none of them change when only
+/// tags do.
+fn run_ids(nodes: &[Node], run: &Run) -> Vec<NodeId> {
+    if run.tags_only {
+        return Vec::new();
+    }
+    edit::document_order_ids(&edit::children_at(nodes, &run.parent_path)[run.range.clone()])
 }
 
 #[derive(Debug)]
@@ -33,14 +148,6 @@ pub(crate) struct History {
     saved: Option<usize>,
 }
 
-/// The text, Nodes and selection an edit starts from or results in.
-#[derive(Clone, Copy)]
-pub(crate) struct State<'a> {
-    pub text: &'a str,
-    pub nodes: &'a [Node],
-    pub selected: Option<NodeId>,
-}
-
 impl History {
     /// For a document just loaded, so just as saved.
     pub fn new() -> Self {
@@ -51,25 +158,22 @@ impl History {
         }
     }
 
-    /// Records one edit and drops the steps that could be redone. Nothing
-    /// is recorded when neither the text nor any id changed.
-    pub fn record(&mut self, old: State, new: State) {
-        let ids = ids_change(
-            &edit::document_order_ids(old.nodes),
-            &edit::document_order_ids(new.nodes),
-        );
-        if old.text == new.text && ids.old == ids.new {
-            return;
-        }
+    /// Records one edit, made in `parts`, and drops the steps that could be
+    /// redone.
+    pub fn record(
+        &mut self,
+        parts: Vec<Part>,
+        selected_before: Option<NodeId>,
+        selected_after: Option<NodeId>,
+    ) {
         self.steps.truncate(self.applied);
         if self.saved.is_some_and(|saved| saved > self.applied) {
             self.saved = None;
         }
         self.steps.push(Step {
-            text: text_change(old.text, new.text),
-            ids,
-            selected_before: old.selected,
-            selected_after: new.selected,
+            parts,
+            selected_before,
+            selected_after,
         });
         self.applied += 1;
     }
@@ -90,53 +194,35 @@ impl History {
         self.saved = Some(self.applied);
     }
 
-    /// Takes the last edit back and returns what was selected before it.
-    /// `None` when there is nothing to undo.
-    pub fn undo(&mut self, text: &mut String, nodes: &mut Vec<Node>) -> Option<Option<NodeId>> {
+    /// Takes the last edit back and returns what was selected before it, and
+    /// where the edit was. `None` when there is nothing to undo.
+    pub fn undo(
+        &mut self,
+        text: &mut String,
+        nodes: &mut Vec<Node>,
+    ) -> Option<(Option<NodeId>, &Run)> {
         let step = &self.steps[self.applied.checked_sub(1)?];
-        replace(
-            text,
-            nodes,
-            step,
-            (&step.text.new, &step.text.old),
-            (&step.ids.new, &step.ids.old),
-        );
+        for part in step.parts.iter().rev() {
+            part.undo(text, nodes);
+        }
         self.applied -= 1;
-        Some(step.selected_before)
+        Some((step.selected_before, &step.parts[0].before))
     }
 
     /// Makes the last undone edit again and returns what was selected after
-    /// it. `None` when there is nothing to redo.
-    pub fn redo(&mut self, text: &mut String, nodes: &mut Vec<Node>) -> Option<Option<NodeId>> {
+    /// it, and where the edit is. `None` when there is nothing to redo.
+    pub fn redo(
+        &mut self,
+        text: &mut String,
+        nodes: &mut Vec<Node>,
+    ) -> Option<(Option<NodeId>, &Run)> {
         let step = self.steps.get(self.applied)?;
-        replace(
-            text,
-            nodes,
-            step,
-            (&step.text.old, &step.text.new),
-            (&step.ids.old, &step.ids.new),
-        );
+        for part in &step.parts {
+            part.redo(text, nodes);
+        }
         self.applied += 1;
-        Some(step.selected_after)
+        Some((step.selected_after, &step.parts[step.parts.len() - 1].after))
     }
-}
-
-/// Swaps each pair's first for its second at `step`'s two places.
-fn replace(
-    text: &mut String,
-    nodes: &mut Vec<Node>,
-    step: &Step,
-    (text_from, text_to): (&str, &str),
-    (ids_from, ids_to): (&[NodeId], &[NodeId]),
-) {
-    let at = step.text.at;
-    text.replace_range(at..at + text_from.len(), text_to);
-    let mut ids = edit::document_order_ids(nodes);
-    let at = step.ids.at;
-    ids.splice(at..at + ids_from.len(), ids_to.iter().copied());
-    *nodes = edit::reparse(text).expect("this exact text parsed when it was first reached");
-    let assigned = edit::assign_ids(nodes, &ids);
-    debug_assert!(assigned, "the same text gives the same number of Nodes");
 }
 
 fn text_change(old: &str, new: &str) -> Change<String> {

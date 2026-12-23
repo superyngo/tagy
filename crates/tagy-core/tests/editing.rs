@@ -860,24 +860,128 @@ fn a_trailing_comment_can_be_edited_and_deleted_by_its_id() {
     }
 }
 
+// --- Edits that parse only what they touch ---------------------------------
+
+/// Every content edit, on the root and deep inside, with wide characters and
+/// CRLF before, in and after it.
+const WIDE: &str =
+    "<?xml version=\"1.0\"?>\r\n<!--前-->\r\n<根 屬='甲'>\r\n  <子 a=\"é\">字<i/>尾</子>\r\n  \
+     <![CDATA[<乙>]]>\r\n  <?pi 丙?>\r\n  <!--註-->\r\n  <空/>\r\n</根>\r\n<!--後-->\r\n";
+
+#[test]
+fn a_content_edit_changes_only_its_own_bytes() {
+    #[rustfmt::skip]
+    let edits: [(&str, fn(NodeId) -> Intent, &str, &str); 11] = [
+        ("根 屬=\"甲\"", |id| Intent::SetAttribute(id, "屬".into(), "丁丁".into()), "屬='甲'", "屬='丁丁'"),
+        ("根 屬=\"甲\"", |id| Intent::SetAttribute(id, "新".into(), "1".into()), "屬='甲'", "屬='甲' 新=\"1\""),
+        ("根 屬=\"甲\"", |id| Intent::RemoveAttribute(id, "屬".into()), " 屬='甲'", ""),
+        ("子 a=\"é\"", |id| Intent::RenameAttribute(id, "a".into(), "名".into()), "a=\"é\"", "名=\"é\""),
+        ("空", |id| Intent::RenameTag(id, "x".into()), "<空/>", "<x/>"),
+        ("字", |id| Intent::EditText(id, "多行\r\n字".into()), "字", "多行\r\n字"),
+        ("<乙>", |id| Intent::EditText(id, "".into()), "<乙>", ""),
+        ("註", |id| Intent::EditComment(id, "".into()), "註", ""),
+        ("<?pi 丙?>", |id| Intent::EditDeclaration(id, "pi 戊戊".into()), "pi 丙", "pi 戊戊"),
+        ("前", |id| Intent::EditComment(id, "前前".into()), "前", "前前"),
+        ("後", |id| Intent::EditComment(id, "x".into()), "後", "x"),
+    ];
+    for (row, edit, from, to) in edits {
+        let mut session = load(WIDE);
+        open_all(&mut session);
+        let node = select(&mut session, row);
+        let before = state(&session);
+        session.dispatch(edit(node)).unwrap();
+        assert_eq!(session.serialize(), WIDE.replacen(from, to, 1), "{row}");
+        assert_eq!(selected(&session), Some(node), "{row}");
+        session.dispatch(Intent::Undo).unwrap();
+        assert_eq!(state(&session), before, "undo {row}");
+        session.dispatch(Intent::Redo).unwrap();
+        assert_eq!(session.serialize(), WIDE.replacen(from, to, 1), "{row}");
+    }
+
+    // A Comment that was emptied takes no text again (BACKLOG O48), but
+    // nothing else may get it.
+    let mut session = load("<r><!----></r>");
+    let comment = id(&session, "");
+    for text in ["x", " "] {
+        let intent = Intent::EditComment(comment, text.into());
+        session.dispatch(intent).unwrap_err();
+        assert_eq!(session.serialize(), "<r><!----></r>");
+    }
+
+    // Both tags of the Element that holds everything.
+    let mut session = load(WIDE);
+    let root = select(&mut session, "根 屬=\"甲\"");
+    session
+        .dispatch(Intent::RenameTag(root, "r".into()))
+        .unwrap();
+    assert_eq!(session.serialize(), WIDE.replace('根', "r"));
+    session.dispatch(Intent::Undo).unwrap();
+    assert_eq!(session.serialize(), WIDE);
+}
+
+#[test]
+fn a_refused_content_edit_changes_nothing() {
+    let refused: [(&str, fn(NodeId) -> Intent, &str); 4] = [
+        (
+            "子 a=\"é\"",
+            |id| Intent::SetAttribute(id, "a".into(), "<".into()),
+            "write < as &lt;",
+        ),
+        (
+            "根 屬=\"甲\"",
+            |id| Intent::SetAttribute(id, "b".into(), "&".into()),
+            "write & as &amp;",
+        ),
+        (
+            "字",
+            |id| Intent::EditText(id, "a & b".into()),
+            "write & as &amp;",
+        ),
+        (
+            "<?pi 丙?>",
+            |id| Intent::EditDeclaration(id, "pi?><x/><?pi".into()),
+            "this would add or remove other Nodes",
+        ),
+    ];
+    for (row, edit, reason) in refused {
+        let mut session = load(WIDE);
+        open_all(&mut session);
+        let comment = id(&session, "註");
+        session
+            .dispatch(Intent::EditComment(comment, "x".into()))
+            .unwrap();
+        session.dispatch(Intent::Undo).unwrap();
+        let node = select(&mut session, row);
+        let before = state(&session);
+        let refusal = session.dispatch(edit(node)).unwrap_err();
+        assert_eq!(refusal.message, reason, "{row}");
+        assert_eq!(state(&session), before, "{row}");
+        // The step that could be redone still can be.
+        let snapshot = session.snapshot(0..0);
+        assert!(!snapshot.can_undo && snapshot.can_redo, "{row}");
+        session.dispatch(Intent::Redo).unwrap();
+    }
+}
+
 // --- A long random sequence -----------------------------------------------
+
+fn open_all(session: &mut Session) {
+    while let Some(row) = rows(session)
+        .iter()
+        .find(|r| r.fold == Some(tagy_core::Fold::Collapsed))
+    {
+        session.dispatch(Intent::ToggleCollapse(row.id)).unwrap();
+    }
+}
 
 /// The tree the Session holds is the one its own text gives.
 fn assert_consistent(session: &Session) {
-    let open_all = |session: &mut Session| {
-        while let Some(row) = rows(session)
-            .iter()
-            .find(|r| r.fold == Some(tagy_core::Fold::Collapsed))
-        {
-            session.dispatch(Intent::ToggleCollapse(row.id)).unwrap();
-        }
-        rows(session)
-            .iter()
-            .map(|r| (r.depth, r.kind, r.text.clone()))
-            .collect::<Vec<_>>()
-    };
     let mut fresh = load(&session.serialize());
-    let fresh_rows = open_all(&mut fresh);
+    open_all(&mut fresh);
+    let fresh_rows: Vec<_> = rows(&fresh)
+        .into_iter()
+        .map(|r| (r.depth, r.kind, r.text))
+        .collect();
     // Rows the live Session shows must appear in the fresh one, in order.
     let mut fresh_rows = fresh_rows.iter();
     for row in rows(session) {

@@ -22,10 +22,9 @@ impl NodeId {
 /// A **Node**'s shape. Only an **Element** has children; every other Node is
 /// a **Leaf node**: no tag, no Attributes, no children (§Document tree).
 ///
-/// Every span below is a byte range into the Session's source text, captured
-/// once at `project` time (§Edit pipeline reparses the whole document and
-/// projects it again after every edit, so a span is never stale for longer
-/// than one Intent).
+/// Every span below is a byte range into the Session's source text. An edit
+/// projects the Nodes it touches again and moves the spans of every Node
+/// after them ([`Node::shift`]).
 #[derive(Debug, Clone, PartialEq)]
 pub enum NodeKind {
     Element {
@@ -97,4 +96,55 @@ pub struct Node {
     /// includes a delimiter — `InsertNode`/`DeleteNode` splice at this span
     /// instead (§Edit pipeline, §Node identity).
     pub span: Range<usize>,
+}
+
+impl Node {
+    /// Moves every span in this Node and its subtree.
+    pub(crate) fn shift(&mut self, by: isize) {
+        shift(&mut self.span, by);
+        match &mut self.kind {
+            NodeKind::Element {
+                open_tag_name_span,
+                close_tag_name_span,
+                open_tag_span,
+                ..
+            } => {
+                shift(open_tag_name_span, by);
+                shift(open_tag_span, by);
+                if let Some(span) = close_tag_name_span {
+                    shift(span, by);
+                }
+            }
+            NodeKind::Leaf(
+                LeafKind::Text { span, .. }
+                | LeafKind::Comment { span, .. }
+                | LeafKind::Declaration { span, .. },
+            ) => shift(span, by),
+        }
+        for child in &mut self.children {
+            child.shift(by);
+        }
+    }
+
+    /// Moves only where this Element ends: something inside it grew.
+    pub(crate) fn shift_end(&mut self, by: isize) {
+        self.span.end = self.span.end.wrapping_add_signed(by);
+        if let NodeKind::Element {
+            close_tag_name_span: Some(span),
+            ..
+        } = &mut self.kind
+        {
+            shift(span, by);
+        }
+    }
+}
+
+fn shift(span: &mut Range<usize>, by: isize) {
+    // Where an empty Comment or CDATA section says its content is, wherever
+    // it stands (BACKLOG O48).
+    if *span == (0..0) {
+        return;
+    }
+    span.start = span.start.wrapping_add_signed(by);
+    span.end = span.end.wrapping_add_signed(by);
 }

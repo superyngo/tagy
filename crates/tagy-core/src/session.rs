@@ -30,8 +30,8 @@
 //! hard load error — Repair and real Dialect detection are later work (see
 //! `docs/plan/2026-12-07-tagy-core-m1-plan.md`, "Not in M1").
 
-use crate::edit::{self, Refusal};
-use crate::history::{History, State};
+use crate::edit::{self, children_at, node_at, Edit, Refusal, Run, Splice};
+use crate::history::{History, Part};
 use crate::snapshot::{Crumb, Detail, DetailBody, Selection, Snapshot, TrailingComment};
 use crate::syntax::xml;
 use crate::tree::node::{LeafKind, Node, NodeId, NodeKind};
@@ -235,21 +235,23 @@ impl Session {
             Intent::Move(id, direction) => self.mv(id, direction),
             Intent::MoveTo(id, target, position) => self.move_to(id, target, position),
             Intent::Undo => {
-                let selected = self
+                let (selected, place) = self
                     .history
                     .undo(&mut self.text, &mut self.nodes)
                     .ok_or_else(|| refusal("nothing to undo"))?;
+                let path = selected.and_then(|id| edit::locate_near(&self.nodes, place, id));
                 self.check();
-                self.select_visible(selected);
+                self.select(selected, path);
                 Ok(())
             }
             Intent::Redo => {
-                let selected = self
+                let (selected, place) = self
                     .history
                     .redo(&mut self.text, &mut self.nodes)
                     .ok_or_else(|| refusal("nothing to redo"))?;
+                let path = selected.and_then(|id| edit::locate_near(&self.nodes, place, id));
                 self.check();
-                self.select_visible(selected);
+                self.select(selected, path);
                 Ok(())
             }
         }
@@ -262,26 +264,25 @@ impl Session {
         self.history.mark_saved();
     }
 
-    /// Every edit ends here: stores its result as one undo step and selects
-    /// `selected`, or the nearest Node that has a View row.
-    fn commit(&mut self, text: String, nodes: Vec<Node>, selected: Option<NodeId>) {
-        let selected = selected.and_then(|id| visible(&nodes, &text, id));
-        self.history.record(
-            State {
-                text: &self.text,
-                nodes: &self.nodes,
-                selected: self.selected,
-            },
-            State {
-                text: &text,
-                nodes: &nodes,
-                selected,
-            },
-        );
-        self.text = text;
-        self.nodes = nodes;
+    /// Makes `edit` and selects `selected`, or the nearest
+    /// Node that has a View row.
+    fn commit(&mut self, edit: Edit, selected: Option<NodeId>) {
+        let part = Part::make(&mut self.text, &mut self.nodes, edit);
+        let changed = part.changes_something();
+        self.finish(vec![part], changed, selected);
+    }
+
+    /// Every edit ends here, when it has been made in `parts`. It is one undo
+    /// step, unless neither the text nor any id has `changed`.
+    fn finish(&mut self, parts: Vec<Part>, changed: bool, selected: Option<NodeId>) {
         self.check();
-        self.select_visible(selected);
+        let place = parts[parts.len() - 1].place();
+        let path = selected.and_then(|id| visible(&self.nodes, &self.text, place, id));
+        let selected = path.as_ref().map(|path| node_at(&self.nodes, path).id);
+        if changed {
+            self.history.record(parts, self.selected, selected);
+        }
+        self.select(selected, path);
     }
 
     /// After every change, in debug builds only: it takes as long as a load.
@@ -292,15 +293,13 @@ impl Session {
         );
     }
 
-    /// Selects `id` and opens every collapsed Element around it.
-    fn select_visible(&mut self, id: Option<NodeId>) {
+    /// Selects `id`, which is at `path`, and opens every collapsed Element
+    /// around it.
+    fn select(&mut self, id: Option<NodeId>, path: Option<Vec<usize>>) {
         self.selected = id;
-        let Some(path) = id.and_then(|id| edit::locate(&self.nodes, id)) else {
-            return;
-        };
+        let path = path.unwrap_or_default();
         for depth in 1..path.len() {
-            let (&index, parent_path) = path[..depth].split_last().expect("depth starts at 1");
-            let ancestor = &children_at(&self.nodes, parent_path)[index];
+            let ancestor = node_at(&self.nodes, &path[..depth]);
             let default = view::default_collapsed(ancestor);
             if self.collapse.is_collapsed(ancestor.id, default) {
                 self.collapse.toggle(ancestor.id, default);
@@ -308,28 +307,31 @@ impl Session {
         }
     }
 
-    /// What to select once `siblings[gone]` have left `nodes`: the
+    /// Where `id` is, for an Intent that names it.
+    fn locate(&self, id: NodeId) -> Result<Vec<usize>, Refusal> {
+        edit::locate(&self.nodes, id).ok_or_else(|| refusal("no such Node"))
+    }
+
+    /// What to select once `edit` has taken away the siblings `gone`: the
     /// selection itself if it is still there, else the next sibling with a
     /// View row, else the previous one, else the parent.
-    fn selection_after_removal(
-        &self,
-        parent_path: &[usize],
-        gone: Range<usize>,
-        nodes: &[Node],
-    ) -> Option<NodeId> {
+    fn selection_after_removal(&self, edit: &Edit, gone: Range<usize>) -> Option<NodeId> {
         let selected = self.selected?;
-        if find(nodes, selected).is_some() {
+        let siblings = children_at(&self.nodes, &edit.run.parent_path);
+        let stays = |id: NodeId| {
+            find(&siblings[edit.run.range.clone()], id).is_none() || find(&edit.nodes, id).is_some()
+        };
+        if stays(selected) {
             return Some(selected);
         }
-        let siblings = children_at(&self.nodes, parent_path);
         (gone.end..siblings.len())
             .chain((0..gone.start).rev())
             .filter(|&i| view::has_row(siblings, i, &self.text))
             .map(|i| siblings[i].id)
-            .find(|&id| find(nodes, id).is_some())
+            .find(|&id| stays(id))
             .or_else(|| {
-                let (&index, grandparent_path) = parent_path.split_last()?;
-                Some(children_at(&self.nodes, grandparent_path)[index].id)
+                let path = &edit.run.parent_path;
+                (!path.is_empty()).then(|| node_at(&self.nodes, path).id)
             })
     }
 
@@ -338,16 +340,12 @@ impl Session {
     /// contain `]]>` (§CDATA — checked up front, since that's always wrong),
     /// or when the result doesn't reparse into the same tree shape.
     fn edit_text(&mut self, id: NodeId, new_content: String) -> Result<(), Refusal> {
-        let (span, is_cdata) = match find(&self.nodes, id) {
-            Some(Node {
-                kind: NodeKind::Leaf(LeafKind::Text { cdata, span, .. }),
-                ..
-            }) => (span.clone(), *cdata),
-            Some(_) => {
-                return Err(refusal("EditText targets a Text node"));
-            }
-            None => return Err(refusal("no such Node")),
+        let path = self.locate(id)?;
+        let NodeKind::Leaf(LeafKind::Text { cdata, span, .. }) = &node_at(&self.nodes, &path).kind
+        else {
+            return Err(refusal("EditText targets a Text node"));
         };
+        let (span, is_cdata) = (span.clone(), *cdata);
         if is_cdata && new_content.contains("]]>") {
             return Err(refusal("a CDATA section's content cannot contain ']]>'"));
         }
@@ -357,23 +355,29 @@ impl Session {
         if !is_cdata && new_content.is_empty() {
             return Err(refusal("text cannot be empty; delete it instead"));
         }
-        let old_nodes = self.nodes.clone();
-        let (new_text, new_nodes) =
-            edit::apply(&self.text, &old_nodes, vec![(span, new_content)], |nodes| {
-                edit::assert_same_shape_except(&old_nodes, nodes, id, &|old_kind, new_kind| match (
-                    old_kind, new_kind,
-                ) {
-                    (
-                        NodeKind::Leaf(LeafKind::Text { cdata: oc, .. }),
-                        NodeKind::Leaf(LeafKind::Text { cdata: nc, .. }),
-                    ) if oc == nc => Ok(()),
-                    _ => Err(
-                        "EditText must keep the Node a Text node with the same CDATA-ness"
-                            .to_string(),
-                    ),
-                })
-            })?;
-        self.commit(new_text, new_nodes, self.selected);
+        self.edit_content(&path, span, new_content, |old, new| match (old, new) {
+            (
+                NodeKind::Leaf(LeafKind::Text { cdata: oc, .. }),
+                NodeKind::Leaf(LeafKind::Text { cdata: nc, .. }),
+            ) if oc == nc => Ok(()),
+            _ => {
+                Err("EditText must keep the Node a Text node with the same CDATA-ness".to_string())
+            }
+        })
+    }
+
+    /// Shared by the three Intents that replace a Leaf node's content span;
+    /// `allow` is [`edit::apply`]'s.
+    fn edit_content(
+        &mut self,
+        path: &[usize],
+        range: Range<usize>,
+        text: String,
+        allow: impl Fn(&NodeKind, &NodeKind) -> Result<(), String>,
+    ) -> Result<(), Refusal> {
+        let splices = vec![Splice { range, text }];
+        let edit = edit::apply(&self.text, &self.nodes, path, false, splices, allow)?;
+        self.commit(edit, self.selected);
         Ok(())
     }
 
@@ -382,43 +386,38 @@ impl Session {
     /// new name doesn't reparse into a valid tag — no separate Name-validity
     /// check duplicated outside that one reparse-and-compare mechanism.
     fn rename_tag(&mut self, id: NodeId, new_tag: String) -> Result<(), Refusal> {
-        let (open_span, close_span) = match find(&self.nodes, id) {
-            Some(Node {
-                kind:
-                    NodeKind::Element {
-                        open_tag_name_span,
-                        close_tag_name_span,
-                        ..
-                    },
-                ..
-            }) => (open_tag_name_span.clone(), close_tag_name_span.clone()),
-            Some(_) => return Err(refusal("RenameTag targets an Element")),
-            None => return Err(refusal("no such Node")),
+        let path = self.locate(id)?;
+        let NodeKind::Element {
+            open_tag_name_span,
+            close_tag_name_span,
+            ..
+        } = &node_at(&self.nodes, &path).kind
+        else {
+            return Err(refusal("RenameTag targets an Element"));
         };
         check_name(&new_tag)?;
-        let mut replacements = vec![(open_span, new_tag.clone())];
-        if let Some(close_span) = close_span {
-            replacements.push((close_span, new_tag.clone()));
-        }
-        let old_nodes = self.nodes.clone();
-        let (new_text, new_nodes) = edit::apply(&self.text, &old_nodes, replacements, |nodes| {
-            edit::assert_same_shape_except(&old_nodes, nodes, id, &|old_kind, new_kind| match (
-                old_kind, new_kind,
-            ) {
-                (
-                    NodeKind::Element { attributes: oa, .. },
-                    NodeKind::Element {
-                        tag: nt,
-                        attributes: na,
-                        ..
-                    },
-                ) if oa == na && nt == &new_tag => Ok(()),
-                _ => Err(
-                    "RenameTag must keep the Node an Element with the same Attributes".to_string(),
-                ),
+        let splices = std::iter::once(open_tag_name_span)
+            .chain(close_tag_name_span)
+            .map(|range| Splice {
+                range: range.clone(),
+                text: new_tag.clone(),
             })
-        })?;
-        self.commit(new_text, new_nodes, self.selected);
+            .collect();
+        let allow = |old: &NodeKind, new: &NodeKind| match (old, new) {
+            (
+                NodeKind::Element { attributes: oa, .. },
+                NodeKind::Element {
+                    tag: nt,
+                    attributes: na,
+                    ..
+                },
+            ) if oa == na && nt == &new_tag => Ok(()),
+            _ => {
+                Err("RenameTag must keep the Node an Element with the same Attributes".to_string())
+            }
+        };
+        let edit = edit::apply(&self.text, &self.nodes, &path, true, splices, allow)?;
+        self.commit(edit, self.selected);
         Ok(())
     }
 
@@ -427,7 +426,7 @@ impl Session {
     /// one with both kinds is refused. A new Attribute goes last, after the
     /// same whitespace as the one before it.
     fn set_attribute(&mut self, id: NodeId, name: String, value: String) -> Result<(), Refusal> {
-        let (mut attributes, spans, name_end) = self.attributes_of(id, "SetAttribute")?;
+        let (path, mut attributes, spans, name_end) = self.attributes_of(id, "SetAttribute")?;
         check_name(&name)?;
         let index = attributes.iter().position(|(n, _)| *n == name);
         let quote = match index {
@@ -459,20 +458,25 @@ impl Session {
                 (end..end, added)
             }
         };
-        self.edit_open_tag(id, replacement, attributes, "SetAttribute")
+        self.edit_open_tag(&path, replacement, attributes, "SetAttribute")
     }
 
     /// `RemoveAttribute`: drops the Attribute and the whitespace before it
     /// (a no-op, not a Refusal, if it is already absent).
     fn remove_attribute(&mut self, id: NodeId, name: String) -> Result<(), Refusal> {
-        let (mut attributes, spans, _) = self.attributes_of(id, "RemoveAttribute")?;
+        let (path, mut attributes, spans, _) = self.attributes_of(id, "RemoveAttribute")?;
         let Some(index) = attributes.iter().position(|(n, _)| *n == name) else {
             return Ok(());
         };
         attributes.remove(index);
         let start = self.text[..spans[index].name.start].trim_end().len();
         let removed = start..spans[index].value.end;
-        self.edit_open_tag(id, (removed, String::new()), attributes, "RemoveAttribute")
+        self.edit_open_tag(
+            &path,
+            (removed, String::new()),
+            attributes,
+            "RemoveAttribute",
+        )
     }
 
     /// `RenameAttribute`: keeps the Attribute's value, changes only its
@@ -487,7 +491,7 @@ impl Session {
         old_name: String,
         new_name: String,
     ) -> Result<(), Refusal> {
-        let (mut attributes, spans, _) = self.attributes_of(id, "RenameAttribute")?;
+        let (path, mut attributes, spans, _) = self.attributes_of(id, "RenameAttribute")?;
         let Some(index) = attributes.iter().position(|(n, _)| *n == old_name) else {
             return Err(refusal(format!("no such Attribute '{old_name}'")));
         };
@@ -499,38 +503,32 @@ impl Session {
         }
         attributes[index].0 = new_name.clone();
         self.edit_open_tag(
-            id,
+            &path,
             (spans[index].name.clone(), new_name),
             attributes,
             "RenameAttribute",
         )
     }
 
-    /// An Element's Attributes, where each one is in the text, and where
+    /// Where an Element is, its Attributes, where each one is in the text, and where
     /// its open tag's Name ends — or a Refusal naming `intent_name`.
     fn attributes_of(
         &self,
         id: NodeId,
         intent_name: &'static str,
     ) -> Result<OpenTagAttributes, Refusal> {
-        match find(&self.nodes, id) {
-            Some(Node {
-                kind:
-                    NodeKind::Element {
-                        attributes,
-                        open_tag_span,
-                        open_tag_name_span,
-                        ..
-                    },
-                ..
-            }) => Ok((
-                attributes.clone(),
-                project::attribute_spans(&self.text, open_tag_span.clone()),
-                open_tag_name_span.end,
-            )),
-            Some(_) => Err(refusal(format!("{intent_name} targets an Element"))),
-            None => Err(refusal("no such Node")),
-        }
+        let path = self.locate(id)?;
+        let NodeKind::Element {
+            attributes,
+            open_tag_span,
+            open_tag_name_span,
+            ..
+        } = &node_at(&self.nodes, &path).kind
+        else {
+            return Err(refusal(format!("{intent_name} targets an Element")));
+        };
+        let spans = project::attribute_spans(&self.text, open_tag_span.clone());
+        Ok((path, attributes.clone(), spans, open_tag_name_span.end))
     }
 
     /// Shared by the three Attribute Intents: makes the one replacement and
@@ -538,33 +536,27 @@ impl Session {
     /// `attributes`.
     fn edit_open_tag(
         &mut self,
-        id: NodeId,
-        replacement: (Range<usize>, String),
+        path: &[usize],
+        (range, text): (Range<usize>, String),
         attributes: Vec<(String, String)>,
         intent_name: &'static str,
     ) -> Result<(), Refusal> {
-        let (new_text, new_nodes) =
-            edit::apply(&self.text, &self.nodes, vec![replacement], |nodes| {
-                edit::assert_same_shape_except(
-                    &self.nodes,
-                    nodes,
-                    id,
-                    &|old_kind, new_kind| match (old_kind, new_kind) {
-                        (
-                            NodeKind::Element { tag: ot, .. },
-                            NodeKind::Element {
-                                tag: nt,
-                                attributes: na,
-                                ..
-                            },
-                        ) if ot == nt && na == &attributes => Ok(()),
-                        _ => Err(format!(
-                            "{intent_name} must keep the Node an Element with the same tag"
-                        )),
-                    },
-                )
-            })?;
-        self.commit(new_text, new_nodes, self.selected);
+        let allow = |old: &NodeKind, new: &NodeKind| match (old, new) {
+            (
+                NodeKind::Element { tag: ot, .. },
+                NodeKind::Element {
+                    tag: nt,
+                    attributes: na,
+                    ..
+                },
+            ) if ot == nt && na == &attributes => Ok(()),
+            _ => Err(format!(
+                "{intent_name} must keep the Node an Element with the same tag"
+            )),
+        };
+        let splices = vec![Splice { range, text }];
+        let edit = edit::apply(&self.text, &self.nodes, path, true, splices, allow)?;
+        self.commit(edit, self.selected);
         Ok(())
     }
 
@@ -573,32 +565,23 @@ impl Session {
     /// and Remark — checked up front, since that's always wrong inside an
     /// XML comment, the same shape `edit_text` uses for CDATA's `]]>`).
     fn edit_comment(&mut self, id: NodeId, new_content: String) -> Result<(), Refusal> {
-        let span = match find(&self.nodes, id) {
-            Some(Node {
-                kind: NodeKind::Leaf(LeafKind::Comment { span, .. }),
-                ..
-            }) => span.clone(),
-            Some(_) => return Err(refusal("EditComment targets a Comment")),
-            None => return Err(refusal("no such Node")),
+        let path = self.locate(id)?;
+        let NodeKind::Leaf(LeafKind::Comment { span, .. }) = &node_at(&self.nodes, &path).kind
+        else {
+            return Err(refusal("EditComment targets a Comment"));
         };
         if new_content.contains("--") || new_content.ends_with('-') {
             return Err(refusal("a comment cannot contain -- or end in -"));
         }
-        let old_nodes = self.nodes.clone();
-        let (new_text, new_nodes) =
-            edit::apply(&self.text, &old_nodes, vec![(span, new_content)], |nodes| {
-                edit::assert_same_shape_except(&old_nodes, nodes, id, &|old_kind, new_kind| match (
-                    old_kind, new_kind,
-                ) {
-                    (
-                        NodeKind::Leaf(LeafKind::Comment { .. }),
-                        NodeKind::Leaf(LeafKind::Comment { .. }),
-                    ) => Ok(()),
-                    _ => Err("EditComment must keep the Node a Comment".to_string()),
-                })
-            })?;
-        self.commit(new_text, new_nodes, self.selected);
-        Ok(())
+        self.edit_content(&path, span.clone(), new_content, |old, new| {
+            match (old, new) {
+                (
+                    NodeKind::Leaf(LeafKind::Comment { .. }),
+                    NodeKind::Leaf(LeafKind::Comment { .. }),
+                ) => Ok(()),
+                _ => Err("EditComment must keep the Node a Comment".to_string()),
+            }
+        })
     }
 
     /// `EditDeclaration`: replaces a Declaration's body span, the
@@ -608,32 +591,22 @@ impl Session {
     /// no separate validity check duplicated outside that one mechanism
     /// (same precedent as `rename_tag`/`set_attribute`).
     fn edit_declaration(&mut self, id: NodeId, new_content: String) -> Result<(), Refusal> {
-        let span = match find(&self.nodes, id) {
-            Some(Node {
-                kind: NodeKind::Leaf(LeafKind::Declaration { span, .. }),
-                ..
-            }) => span.clone(),
-            Some(_) => return Err(refusal("EditDeclaration targets a Declaration")),
-            None => return Err(refusal("no such Node")),
+        let path = self.locate(id)?;
+        let NodeKind::Leaf(LeafKind::Declaration { span, .. }) = &node_at(&self.nodes, &path).kind
+        else {
+            return Err(refusal("EditDeclaration targets a Declaration"));
         };
-        let old_nodes = self.nodes.clone();
-        let (new_text, new_nodes) =
-            edit::apply(&self.text, &old_nodes, vec![(span, new_content)], |nodes| {
-                edit::assert_same_shape_except(&old_nodes, nodes, id, &|old_kind, new_kind| match (
-                    old_kind, new_kind,
-                ) {
-                    (
-                        NodeKind::Leaf(LeafKind::Declaration { kind: ok, .. }),
-                        NodeKind::Leaf(LeafKind::Declaration { kind: nk, .. }),
-                    ) if ok == nk => Ok(()),
-                    _ => Err(
-                        "EditDeclaration must keep the Node a Declaration of the same kind"
-                            .to_string(),
-                    ),
-                })
-            })?;
-        self.commit(new_text, new_nodes, self.selected);
-        Ok(())
+        self.edit_content(&path, span.clone(), new_content, |old, new| {
+            match (old, new) {
+                (
+                    NodeKind::Leaf(LeafKind::Declaration { kind: ok, .. }),
+                    NodeKind::Leaf(LeafKind::Declaration { kind: nk, .. }),
+                ) if ok == nk => Ok(()),
+                _ => Err(
+                    "EditDeclaration must keep the Node a Declaration of the same kind".to_string(),
+                ),
+            }
+        })
     }
 
     /// `InsertNode`: splices `text` (parsed as markup) in where
@@ -656,7 +629,7 @@ impl Session {
             return Err(refusal(message));
         }
         let first_new_id = self.next_id;
-        let (new_text, new_nodes) = edit::apply_structural(
+        let edit = edit::apply_structural(
             &self.text,
             offset..offset,
             text,
@@ -666,8 +639,8 @@ impl Session {
             &mut self.next_id,
         )
         .map_err(|_| cannot_stand(&parent_path))?;
-        let selected = first_new(&new_nodes, &parent_path, index, first_new_id).or(self.selected);
-        self.commit(new_text, new_nodes, selected);
+        let selected = first_new(&edit, index, first_new_id).or(self.selected);
+        self.commit(edit, selected);
         Ok(())
     }
 
@@ -682,8 +655,8 @@ impl Session {
         position: InsertPosition,
         text: String,
     ) -> Result<(usize, Vec<usize>, usize, String), Refusal> {
-        let node = find(&self.nodes, target).ok_or_else(|| refusal("no such Node"))?;
-        let path = edit::locate(&self.nodes, target).expect("target just found by find");
+        let path = self.locate(target)?;
+        let node = node_at(&self.nodes, &path);
         let (offset, parent_path, old_range) = insert_position(node, path, position)?;
         let index = old_range.start;
         let siblings = children_at(&self.nodes, &parent_path);
@@ -754,11 +727,11 @@ impl Session {
     /// on them (`whole_lines`, M22). Refused when the target doesn't exist, or is a document's
     /// only root Element (an XML document always needs exactly one).
     fn delete_node(&mut self, target: NodeId) -> Result<(), Refusal> {
-        let node = find(&self.nodes, target).ok_or_else(|| refusal("no such Node"))?;
+        let mut parent_path = self.locate(target)?;
+        let node = node_at(&self.nodes, &parent_path);
         let span = node.span.clone();
         let is_element = matches!(node.kind, NodeKind::Element { .. });
 
-        let mut parent_path = edit::locate(&self.nodes, target).expect("target just found by find");
         let index = parent_path.pop().expect("path to a Node is never empty");
 
         if parent_path.is_empty() && is_element {
@@ -806,7 +779,7 @@ impl Session {
         };
         let gone = leading_start..after_comment_index;
 
-        let (new_text, new_nodes) = edit::apply_structural(
+        let edit = edit::apply_structural(
             &self.text,
             whole_lines(&self.text, siblings[leading_start].span.start..extent_end),
             String::new(),
@@ -815,8 +788,8 @@ impl Session {
             gone.clone(),
             &mut self.next_id,
         )?;
-        let selected = self.selection_after_removal(&parent_path, gone, &new_nodes);
-        self.commit(new_text, new_nodes, selected);
+        let selected = self.selection_after_removal(&edit, gone);
+        self.commit(edit, selected);
         Ok(())
     }
 
@@ -829,16 +802,16 @@ impl Session {
     /// reparse and refused generically, the same convention `RenameTag`
     /// already uses).
     fn wrap(&mut self, target: NodeId, tag: String) -> Result<(), Refusal> {
-        let node = find(&self.nodes, target).ok_or_else(|| refusal("no such Node"))?;
+        let mut parent_path = self.locate(target)?;
+        let node = node_at(&self.nodes, &parent_path);
         let span = node.span.clone();
         let inner = self.text[span.clone()].to_string();
         check_name(&tag)?;
 
-        let mut parent_path = edit::locate(&self.nodes, target).expect("target just found by find");
         let index = parent_path.pop().expect("path to a Node is never empty");
 
         let first_new_id = self.next_id;
-        let (new_text, new_nodes) = edit::apply_structural(
+        let edit = edit::apply_structural(
             &self.text,
             span,
             format!("<{tag}>{inner}</{tag}>"),
@@ -847,8 +820,8 @@ impl Session {
             index..index + 1,
             &mut self.next_id,
         )?;
-        let wrapper = first_new(&new_nodes, &parent_path, index, first_new_id);
-        self.commit(new_text, new_nodes, wrapper);
+        let wrapper = first_new(&edit, index, first_new_id);
+        self.commit(edit, wrapper);
         Ok(())
     }
 
@@ -862,7 +835,8 @@ impl Session {
     /// exactly one root Element — the same blanket rule `DeleteNode`
     /// applies to the sole root Element).
     fn unwrap(&mut self, target: NodeId) -> Result<(), Refusal> {
-        let node = find(&self.nodes, target).ok_or_else(|| refusal("no such Node"))?;
+        let mut parent_path = self.locate(target)?;
+        let node = node_at(&self.nodes, &parent_path);
         if !matches!(node.kind, NodeKind::Element { .. }) {
             return Err(refusal("only an Element can be unwrapped"));
         }
@@ -873,7 +847,6 @@ impl Session {
             .map(|c| self.text[c.span.clone()].to_string())
             .collect();
 
-        let mut parent_path = edit::locate(&self.nodes, target).expect("target just found by find");
         let index = parent_path.pop().expect("path to a Node is never empty");
         if parent_path.is_empty() {
             return Err(refusal(
@@ -881,7 +854,7 @@ impl Session {
             ));
         }
 
-        let (new_text, new_nodes) = edit::apply_structural(
+        let edit = edit::apply_structural(
             &self.text,
             span,
             inner,
@@ -894,9 +867,9 @@ impl Session {
         let selected = (0..children.len())
             .filter(|&i| view::has_row(children, i, &self.text))
             .map(|i| children[i].id)
-            .find(|&id| find(&new_nodes, id).is_some())
-            .or_else(|| self.selection_after_removal(&parent_path, index..index + 1, &new_nodes));
-        self.commit(new_text, new_nodes, selected);
+            .find(|&id| find(&edit.nodes, id).is_some())
+            .or_else(|| self.selection_after_removal(&edit, index..index + 1));
+        self.commit(edit, selected);
         Ok(())
     }
 
@@ -918,10 +891,10 @@ impl Session {
         let mut parent_path: Option<Vec<usize>> = None;
         let mut entries: Vec<(usize, Range<usize>, bool)> = Vec::with_capacity(targets.len());
         for id in targets {
-            let node = find(&self.nodes, id).ok_or_else(|| refusal("no such Node"))?;
+            let mut path = self.locate(id)?;
+            let node = node_at(&self.nodes, &path);
             let is_element = matches!(node.kind, NodeKind::Element { .. });
             let span = node.span.clone();
-            let mut path = edit::locate(&self.nodes, id).expect("target just found by find");
             let index = path.pop().expect("path to a Node is never empty");
             match &parent_path {
                 None => parent_path = Some(path),
@@ -975,7 +948,7 @@ impl Session {
         }
 
         let first_new_id = self.next_id;
-        let (new_text, new_nodes) = edit::apply_structural(
+        let edit = edit::apply_structural(
             &self.text,
             start..end,
             format!("<!--{inner}-->"),
@@ -984,8 +957,8 @@ impl Session {
             min_index..max_index + 1,
             &mut self.next_id,
         )?;
-        let comment = first_new(&new_nodes, &parent_path, min_index, first_new_id);
-        self.commit(new_text, new_nodes, comment);
+        let comment = first_new(&edit, min_index, first_new_id);
+        self.commit(edit, comment);
         Ok(())
     }
 
@@ -998,29 +971,22 @@ impl Session {
     /// target doesn't exist, isn't a Comment, or the body doesn't reparse
     /// cleanly at that one point.
     fn unremark(&mut self, target: NodeId) -> Result<(), Refusal> {
-        let (span, content_span) = match find(&self.nodes, target) {
-            Some(Node {
-                kind:
-                    NodeKind::Leaf(LeafKind::Comment {
-                        span: content_span, ..
-                    }),
-                span,
-                ..
-            }) => (span.clone(), content_span.clone()),
-            Some(_) => return Err(refusal("Unremark targets a Comment")),
-            None => return Err(refusal("no such Node")),
+        let mut parent_path = self.locate(target)?;
+        let node = node_at(&self.nodes, &parent_path);
+        let NodeKind::Leaf(LeafKind::Comment { span: content, .. }) = &node.kind else {
+            return Err(refusal("Unremark targets a Comment"));
         };
+        let (span, content_span) = (node.span.clone(), content.clone());
         let inner = self.text[content_span].to_string();
         let markup = inner.contains('<');
         if let Some(message) = xml::content_error(&inner) {
             return Err(refusal(message));
         }
 
-        let mut parent_path = edit::locate(&self.nodes, target).expect("target just found by find");
         let index = parent_path.pop().expect("path to a Node is never empty");
 
         let first_new_id = self.next_id;
-        let (new_text, new_nodes) = edit::apply_structural(
+        let edit = edit::apply_structural(
             &self.text,
             span,
             inner,
@@ -1033,9 +999,9 @@ impl Session {
             true => cannot_stand(&parent_path),
             false => refusal("this comment holds no markup"),
         })?;
-        let selected = first_new(&new_nodes, &parent_path, index, first_new_id)
-            .or_else(|| self.selection_after_removal(&parent_path, index..index + 1, &new_nodes));
-        self.commit(new_text, new_nodes, selected);
+        let selected = first_new(&edit, index, first_new_id)
+            .or_else(|| self.selection_after_removal(&edit, index..index + 1));
+        self.commit(edit, selected);
         Ok(())
     }
 
@@ -1080,8 +1046,7 @@ impl Session {
     /// when the target doesn't exist, or has no such neighbor in that
     /// direction (already the first/last visible sibling).
     fn mv(&mut self, target: NodeId, direction: MoveDirection) -> Result<(), Refusal> {
-        let mut parent_path =
-            edit::locate(&self.nodes, target).ok_or_else(|| refusal("no such Node"))?;
+        let mut parent_path = self.locate(target)?;
         let index = parent_path.pop().expect("path to a Node is never empty");
         let siblings = children_at(&self.nodes, &parent_path);
 
@@ -1153,12 +1118,11 @@ impl Session {
             "{hi_own_comments_text}{b_text}{hi_own_trailing_text}{hi_trail_text}{true_middle_text}{lo_own_comments_text}{a_text}{lo_own_trailing_text}"
         );
 
-        let old_nodes = self.nodes.clone();
-        let (new_text, new_nodes) = edit::apply_structural(
+        let mut edit = edit::apply_structural(
             &self.text,
             start..end,
             replacement,
-            &old_nodes,
+            &self.nodes,
             &parent_path,
             lo_leading_start..hi_old_range_end,
             &mut self.next_id,
@@ -1168,12 +1132,13 @@ impl Session {
         // Both groups' places are known here: one first, one last.
         let hi_group = &siblings[hi_leading_start..hi_after_comment_index];
         let lo_group = &siblings[lo_leading_start..lo_after_comment_index];
-        let after = siblings.len() - hi_after_comment_index;
-        let lo_start = children_at(&new_nodes, &parent_path).len() - after - lo_group.len();
-        let new_nodes = edit::carry_moved_ids(&new_nodes, &parent_path, lo_leading_start, hi_group)
-            .and_then(|nodes| edit::carry_moved_ids(&nodes, &parent_path, lo_start, lo_group))
+        let hi_start = lo_leading_start - edit.run.range.start;
+        let after = edit.run.range.end - hi_after_comment_index;
+        let lo_start = edit.nodes.len() - after - lo_group.len();
+        edit::carry_moved_ids(&mut edit.nodes, hi_start, hi_group)
+            .and_then(|()| edit::carry_moved_ids(&mut edit.nodes, lo_start, lo_group))
             .map_err(|_| edit::joins_texts())?;
-        self.commit(new_text, new_nodes, self.selected);
+        self.commit(edit, self.selected);
         Ok(())
     }
 
@@ -1190,9 +1155,8 @@ impl Session {
     /// default path gives the newly spliced-in subtree(s) fresh ids, same
     /// as a plain `InsertNode`; `edit::carry_moved_ids` swaps those for
     /// the carried Node(s)' own old ones (§Node identity) at the known
-    /// destination position. Only once both steps succeed are
-    /// `self.text`/`self.nodes` updated — a Refusal at either one leaves
-    /// the document exactly as it was.
+    /// destination position. The second edit is worked out on the document
+    /// the first one leaves; when it is refused, the first is taken back.
     ///
     /// M12 grows the removal step with a best-effort carry of `moved`'s
     /// own **Trailing blank lines**; M13 grows it again with `moved`'s own
@@ -1215,14 +1179,10 @@ impl Session {
         if moved == target {
             return Err(refusal("cannot move a Node to itself"));
         }
-        let moved_node = find(&self.nodes, moved)
-            .ok_or_else(|| refusal("no such Node"))?
-            .clone();
-        find(&self.nodes, target).ok_or_else(|| refusal("no such Node"))?;
-
-        let moved_path = edit::locate(&self.nodes, moved).expect("target just found by find");
-        let target_path_before =
-            edit::locate(&self.nodes, target).expect("target just found by find");
+        let moved_path = self.locate(moved)?;
+        let target_path_before = self.locate(target)?;
+        let moved_node = node_at(&self.nodes, &moved_path);
+        let moved_span = moved_node.span.clone();
         if target_path_before.starts_with(moved_path.as_slice()) {
             return Err(refusal(
                 "cannot move a Node into itself or its own descendant",
@@ -1253,7 +1213,7 @@ impl Session {
         // that sweep, when it runs, starts from the swallowed comment's
         // own index instead (mirrors M18's `delete_node` composition).
         let (comment_end, after_comment_index) =
-            edit::widen_for_trailing_comment(siblings, &self.text, src_index, moved_node.span.end);
+            edit::widen_for_trailing_comment(siblings, &self.text, src_index, moved_span.end);
         let (widened_end, _) = edit::widen_for_trailing_blank(
             siblings,
             &self.text,
@@ -1270,26 +1230,64 @@ impl Session {
         // reaches `after_comment_index`, one slot past the moved Node
         // when a Trailing comment was swallowed above.
         let carried_old: Vec<Node> = siblings[leading_start..after_comment_index].to_vec();
-        let leading_text = self.text[splice_start..moved_node.span.start].to_string();
-        let moved_plus_comment_text = self.text[moved_node.span.start..comment_end].to_string();
-        let widened_text =
-            (widened_end > comment_end).then(|| self.text[comment_end..widened_end].to_string());
+        let moved_text = self.text[splice_start..comment_end].to_string();
+        let blank_lines = self.text[comment_end..widened_end].to_string();
 
-        let old_nodes = self.nodes.clone();
-        let (after_removal_text, after_removal_nodes) = edit::apply_structural(
+        let gone = leading_start..after_comment_index;
+        let removal = edit::apply_structural(
             &self.text,
             splice_start..widened_end,
             String::new(),
-            &old_nodes,
+            &self.nodes,
             &src_parent_path,
-            leading_start..after_comment_index,
+            gone.clone(),
             &mut self.next_id,
         )?;
+        let selected = self
+            .selected
+            .filter(|&id| find(&carried_old, id).is_some())
+            .or_else(|| self.selection_after_removal(&removal, gone));
 
-        let target_node = find(&after_removal_nodes, target)
+        let text_before = self.text.clone();
+        let removed = Part::make(&mut self.text, &mut self.nodes, removal);
+        let placement =
+            match self.place_moved(target, position, moved_text, &blank_lines, &carried_old) {
+                Ok(placement) => placement,
+                Err(refusal) => {
+                    removed.undo(&mut self.text, &mut self.nodes);
+                    self.check();
+                    return Err(refusal);
+                }
+            };
+        let placed = Part::make(&mut self.text, &mut self.nodes, placement);
+
+        // Moved to where it was is no step, unless ids changed places.
+        let mut changed = true;
+        if self.text == text_before {
+            let ids = edit::document_order_ids(&self.nodes);
+            placed.undo(&mut self.text, &mut self.nodes);
+            removed.undo(&mut self.text, &mut self.nodes);
+            changed = edit::document_order_ids(&self.nodes) != ids;
+            removed.redo(&mut self.text, &mut self.nodes);
+            placed.redo(&mut self.text, &mut self.nodes);
+        }
+        self.finish(vec![removed, placed], changed, selected);
+        Ok(())
+    }
+
+    /// The second half of `MoveTo`: puts what the first took out before,
+    /// after or inside `target`.
+    fn place_moved(
+        &mut self,
+        target: NodeId,
+        position: InsertPosition,
+        moved_text: String,
+        blank_lines: &str,
+        carried_old: &[Node],
+    ) -> Result<Edit, Refusal> {
+        let target_path = edit::locate(&self.nodes, target)
             .ok_or_else(|| refusal("the move target was lost by removing the moved Node"))?;
-        let target_path =
-            edit::locate(&after_removal_nodes, target).expect("target just found by find");
+        let target_node = node_at(&self.nodes, &target_path);
         let (offset, dest_parent_path, dest_old_range) =
             insert_position(target_node, target_path, position)?;
         let dest_index = dest_old_range.start;
@@ -1301,43 +1299,27 @@ impl Session {
         // whitespace already sitting there (the common `After` case
         // where the target isn't the last child) — a collision is
         // dropped, not refused, same convention M7/M11 use for their own
-        // hidden-whitespace edge cases. The comment itself, if any, is
-        // always part of `moved_plus_comment_text` in both branches —
-        // only the blank-line run is ever at risk.
-        let dest_siblings = children_at(&after_removal_nodes, &dest_parent_path);
+        // hidden-whitespace edge cases.
+        let dest_siblings = children_at(&self.nodes, &dest_parent_path);
         let collides = matches!(
             dest_siblings.get(dest_old_range.end),
             Some(ws) if edit::is_hidden_whitespace(ws)
         );
-        let tail_text = if collides {
-            moved_plus_comment_text
-        } else {
-            format!(
-                "{moved_plus_comment_text}{}",
-                widened_text.unwrap_or_default()
-            )
-        };
-        let insert_text = format!("{leading_text}{tail_text}");
+        let blank_lines = if collides { "" } else { blank_lines };
 
-        let before_insert_nodes = after_removal_nodes.clone();
-        let (final_text, inserted_nodes) = edit::apply_structural(
-            &after_removal_text,
+        let mut edit = edit::apply_structural(
+            &self.text,
             offset..offset,
-            insert_text,
-            &before_insert_nodes,
+            format!("{moved_text}{blank_lines}"),
+            &self.nodes,
             &dest_parent_path,
             dest_old_range,
             &mut self.next_id,
         )?;
-
-        let final_nodes =
-            edit::carry_moved_ids(&inserted_nodes, &dest_parent_path, dest_index, &carried_old)
-                .map_err(|_| edit::joins_texts())?;
-
-        let gone = leading_start..after_comment_index;
-        let selected = self.selection_after_removal(&src_parent_path, gone, &final_nodes);
-        self.commit(final_text, final_nodes, selected);
-        Ok(())
+        let start = dest_index - edit.run.range.start;
+        edit::carry_moved_ids(&mut edit.nodes, start, carried_old)
+            .map_err(|_| edit::joins_texts())?;
+        Ok(edit)
     }
 
     /// Windowed View rows, the total row count, and the selection (§The
@@ -1497,7 +1479,12 @@ fn cannot_stand(parent_path: &[usize]) -> Refusal {
 }
 
 /// What `Session::attributes_of` returns.
-type OpenTagAttributes = (Vec<(String, String)>, Vec<AttributeSpans>, usize);
+type OpenTagAttributes = (
+    Vec<usize>,
+    Vec<(String, String)>,
+    Vec<AttributeSpans>,
+    usize,
+);
 
 /// Where `InsertNode`'s text (or `MoveTo`'s moved Node) lands relative to
 /// `node`, as an offset plus the structural-replace mechanism's own
@@ -1550,28 +1537,22 @@ fn insert_position(
     }
 }
 
-/// The first Node of `parent_path`'s children, from `index` on, that the
-/// edit made.
-fn first_new(
-    nodes: &[Node],
-    parent_path: &[usize],
-    index: usize,
-    first_new_id: u32,
-) -> Option<NodeId> {
-    children_at(nodes, parent_path)[index..]
+/// The first Node, from the sibling at `index` on, that `edit` makes.
+fn first_new(edit: &Edit, index: usize, first_new_id: u32) -> Option<NodeId> {
+    edit.nodes[index - edit.run.range.start..]
         .iter()
         .find(|n| n.id.is_since(first_new_id) && !edit::is_hidden_whitespace(n))
         .map(|n| n.id)
 }
 
-/// `id` itself when it gives a View row; for a **Trailing comment**, the
-/// Node it belongs to; for hidden whitespace, the next sibling that gives a
-/// row, else the previous one, else the parent. `None` when there is no
-/// such Node.
-fn visible(nodes: &[Node], text: &str, id: NodeId) -> Option<NodeId> {
-    let path = edit::locate(nodes, id)?;
-    let (&index, parent_path) = path.split_last()?;
-    let siblings = children_at(nodes, parent_path);
+/// The path of `id` itself when it gives a View row; for a **Trailing
+/// comment**, of the Node it belongs to; for hidden whitespace, of the next
+/// sibling that gives a row, else the previous one, else the parent. `None`
+/// when there is no such Node. Fastest when `id` is close to `place`.
+fn visible(nodes: &[Node], text: &str, place: &Run, id: NodeId) -> Option<Vec<usize>> {
+    let mut path = edit::locate_near(nodes, place, id)?;
+    let index = path.pop()?;
+    let siblings = children_at(nodes, &path);
     let next = if edit::is_comment(&siblings[index]) {
         index..index + 1
     } else {
@@ -1580,13 +1561,8 @@ fn visible(nodes: &[Node], text: &str, id: NodeId) -> Option<NodeId> {
     let near = next
         .chain((0..index).rev())
         .find(|&i| view::has_row(siblings, i, text));
-    match near {
-        Some(i) => Some(siblings[i].id),
-        None => {
-            let (&parent, grandparent_path) = parent_path.split_last()?;
-            Some(children_at(nodes, grandparent_path)[parent].id)
-        }
-    }
+    path.extend(near);
+    (!path.is_empty()).then_some(path)
 }
 
 /// The spaces and tabs between the start of `pos`'s line and `pos`, or
@@ -1671,13 +1647,4 @@ fn find(nodes: &[Node], id: NodeId) -> Option<&Node> {
         }
     }
     None
-}
-
-/// Descends `path` from `nodes`, returning the children slice it names —
-/// `nodes` itself for an empty `path` (a top-level target's own siblings).
-fn children_at<'a>(nodes: &'a [Node], path: &[usize]) -> &'a [Node] {
-    match path {
-        [] => nodes,
-        [first, rest @ ..] => children_at(&nodes[*first].children, rest),
-    }
 }

@@ -4,6 +4,7 @@
 
 ### 2026-12-23
 
+- perf: parse only the edited part for content edits — text, comments, declarations, tags and Attributes, and their undo; an edit changes the tree in place (O33). Records that an empty comment cannot be edited (O48)
 - test: check the tree against its text after every edit — debug builds only; and a test of every small list of siblings, which found a panic in `MoveTo` (O47)
 - docs: draft tagy-core M24 plan (fast edits on large files) — an edit parses only the Nodes it touches; a prototype takes 7-9 ms on 10 MB before the Snapshot (O33)
 - feat: finish tagy-tui 2 (edit and save); close O40 — checked in a real terminal; the speed check also times edits (about 0.4 s on 10 MB, O33); a move that would join two texts says so instead of naming an internal check

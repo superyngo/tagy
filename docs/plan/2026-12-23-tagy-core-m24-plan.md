@@ -91,7 +91,7 @@ One commit each.
       four siblings (**Elements**, **Comments**, text, blanks) with every structural **Intent**, then
       undo and redo, and up to five as an ignored test. → verify: all pass on today's code; a
       position broken on purpose is caught.
-- [ ] **2. Content edits on a run.** Text, **Comments**, **Declarations**, tags, **Attributes**, and
+- [x] **2. Content edits on a run.** Text, **Comments**, **Declarations**, tags, **Attributes**, and
       their undo and redo. → verify: all tests pass unchanged; the root's own **Attribute**; Chinese
       text and CRLF before and inside the edit; a refused edit leaves text, tree and undo as they were.
 - [ ] **3. Structural edits on a run.** → verify: all tests pass unchanged; the first, last and only

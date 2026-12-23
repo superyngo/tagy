@@ -1,17 +1,17 @@
-//! The Edit pipeline mechanism (§Edit pipeline): splices one or more byte-
-//! range text replacements into a Session's source, reparses the whole
-//! document, and projects it again — the same two steps `Session::load`
-//! already does once. Returns the new `(text, nodes)` only if the result
-//! parses and the caller's shape check passes; otherwise a [`Refusal`], and
-//! the original Session (never seen by this module) is untouched.
+//! The Edit pipeline mechanism (§Edit pipeline): works out what one or more
+//! text replacements do to the tree, by parsing only the [`Run`] of siblings
+//! they touch. The result is an [`Edit`] that nothing has seen yet, or a
+//! [`Refusal`]; [`put`] then changes the text and the tree in place.
+//!
+//! A run can be parsed alone because XML content between two pieces of
+//! markup parses the same wherever it stands. Outside the root Element that
+//! is not so, and there the run is the whole document. So it is for a run
+//! that does not parse: the whole text then gives the reason.
 //!
 //! No **Intent**-specific knowledge lives here (§Testing Decisions: "a good
 //! test drives the Session only") — each mutating **Intent** in `session.rs`
-//! builds its own replacement(s) and shape check and calls [`apply`]. M2
-//! always reparses the *whole* document rather than the spec's "smallest
-//! enclosing Element" partial reparse — simpler, still correct, not yet
-//! measured against the 50 ms Intent budget (see the M2 plan's "Open
-//! questions").
+//! builds its own replacement(s) and shape check and calls [`apply`] or
+//! [`apply_structural`].
 
 use crate::syntax::xml;
 use crate::tree::node::{LeafKind, Node, NodeId, NodeKind};
@@ -26,34 +26,200 @@ pub struct Refusal {
     pub message: String,
 }
 
-/// Splices `replacements` (byte range, replacement text) into `text` —
-/// order doesn't matter, applied back-to-front so earlier ranges stay valid
-/// — reparses the result, and projects it. A content edit never changes the
-/// number of Nodes, so each new Node takes the id of the `old` one at its
-/// place in document order (§Node identity) — refused when the count
-/// differs. `shape_check` then inspects the new Nodes and returns `Err` with
-/// a reason if the edit produced something the caller's Intent does not
-/// accept.
+/// One text replacement, by its place before the edit.
+#[derive(Debug)]
+pub(crate) struct Splice {
+    pub range: Range<usize>,
+    pub text: String,
+}
+
+/// The siblings an edit replaces: `range` among the children at
+/// `parent_path`.
+#[derive(Debug, Clone)]
+pub(crate) struct Run {
+    pub parent_path: Vec<usize>,
+    pub range: Range<usize>,
+    /// Only the tags of the one Element in `range` change: its children are
+    /// not parsed again.
+    pub tags_only: bool,
+}
+
+/// An edit worked out but not made.
+#[derive(Debug)]
+pub(crate) struct Edit {
+    pub run: Run,
+    /// In source order.
+    pub splices: Vec<Splice>,
+    /// What takes the run's place, ids and spans as they are after the edit.
+    /// Without its children when the run is `tags_only`.
+    pub nodes: Vec<Node>,
+}
+
+/// Works out an edit of the content of the Node at `path`, or of its tags.
+/// Such an edit never changes the number of Nodes, so each new Node takes
+/// the id of the old one at its place in document order (§Node identity) —
+/// refused when the count differs. `allow` then gets the Node's old and new
+/// kind, and returns `Err` with a reason if the edit produced something the
+/// caller's Intent does not accept; no other Node may have changed.
 pub(crate) fn apply(
     text: &str,
-    old: &[Node],
-    mut replacements: Vec<(Range<usize>, String)>,
-    shape_check: impl FnOnce(&[Node]) -> Result<(), String>,
-) -> Result<(String, Vec<Node>), Refusal> {
-    replacements.sort_by_key(|(range, _)| std::cmp::Reverse(range.start));
-    let mut new_text = text.to_string();
-    for (range, replacement) in &replacements {
-        new_text.replace_range(range.clone(), replacement);
-    }
+    nodes: &[Node],
+    path: &[usize],
+    tags_only: bool,
+    splices: Vec<Splice>,
+    allow: impl Fn(&NodeKind, &NodeKind) -> Result<(), String>,
+) -> Result<Edit, Refusal> {
+    let (&index, parent_path) = path.split_last().expect("a path to a Node is never empty");
+    let run = Run {
+        parent_path: parent_path.to_vec(),
+        range: if parent_path.is_empty() && !tags_only {
+            0..nodes.len()
+        } else {
+            index..index + 1
+        },
+        tags_only,
+    };
+    let old = &children_at(nodes, parent_path)[run.range.clone()];
+    let target = node_at(nodes, path);
+    let mut new = parse_run(text, nodes, &run, &splices)?;
+    let checked = if tags_only {
+        allow(&target.kind, &new[0].kind)
+    } else if assign_ids(&mut new, &document_order_ids(old)) {
+        assert_same_shape_except(old, &new, target.id, &allow)
+    } else {
+        Err("this would add or remove other Nodes".to_string())
+    };
+    checked.map_err(|message| Refusal { message })?;
+    Ok(Edit {
+        run,
+        splices,
+        nodes: new,
+    })
+}
 
-    let mut nodes = reparse(&new_text)?;
-    if !assign_ids(&mut nodes, &document_order_ids(old)) {
-        return Err(Refusal {
-            message: "this would add or remove other Nodes".to_string(),
-        });
+/// What `run` parses to with `splices` made: spans as they are after the
+/// edit, ids only placeholders (except for `tags_only`).
+pub(crate) fn parse_run(
+    text: &str,
+    nodes: &[Node],
+    run: &Run,
+    splices: &[Splice],
+) -> Result<Vec<Node>, Refusal> {
+    let whole = || reparse(&spliced(text, 0..text.len(), splices));
+    if run.parent_path.is_empty() && !run.tags_only {
+        return whole();
     }
-    shape_check(&nodes).map_err(|message| Refusal { message })?;
-    Ok((new_text, nodes))
+    let old = &children_at(nodes, &run.parent_path)[run.range.clone()];
+    // The text to parse is in two pieces when children between them are
+    // left out.
+    let (first, second) = match old {
+        [node] if run.tags_only => tag_spans(node),
+        [first, ..] => {
+            let end = old.last().expect("it has a first").span.end;
+            (first.span.start..end, end..end)
+        }
+        [] => (splices[0].range.clone(), 0..0),
+    };
+    const OPEN: &str = "<_>";
+    let source = format!(
+        "{OPEN}{}{}</_>",
+        spliced(text, first.clone(), splices),
+        if run.tags_only {
+            spliced(text, second.clone(), splices)
+        } else {
+            String::new()
+        }
+    );
+    // An edit outside its run would change bytes the tree knows nothing of.
+    let inside = splices
+        .iter()
+        .all(|splice| within(&first, splice) || within(&second, splice));
+    let parsed = inside.then(|| reparse(&source).ok()).flatten();
+    let Some(mut parsed) = parsed else {
+        return Err(whole().err().unwrap_or_else(joins_texts));
+    };
+    let mut new = parsed.remove(0).children;
+    for node in &mut new {
+        node.shift(first.start as isize - OPEN.len() as isize);
+    }
+    if run.tags_only {
+        new[0].id = old[0].id;
+        new[0].shift_end(second.start as isize - first.end as isize);
+    }
+    Ok(new)
+}
+
+/// Where an Element's open tag is, and its close tag: empty, right after the
+/// open one, when it has none.
+fn tag_spans(node: &Node) -> (Range<usize>, Range<usize>) {
+    let NodeKind::Element {
+        open_tag_span,
+        close_tag_name_span,
+        ..
+    } = &node.kind
+    else {
+        unreachable!("only an Element has tags");
+    };
+    let close = match close_tag_name_span {
+        // `</` stands right before the name.
+        Some(name) => name.start - 2..node.span.end,
+        None => node.span.end..node.span.end,
+    };
+    (open_tag_span.clone(), close)
+}
+
+fn within(range: &Range<usize>, splice: &Splice) -> bool {
+    range.start <= splice.range.start && splice.range.end <= range.end
+}
+
+/// `text[range]` with the `splices` that fall in it made.
+fn spliced(text: &str, range: Range<usize>, splices: &[Splice]) -> String {
+    let mut out = String::with_capacity(range.len());
+    let mut from = range.start;
+    for splice in splices {
+        if within(&range, splice) {
+            out.push_str(&text[from..splice.range.start]);
+            out.push_str(&splice.text);
+            from = splice.range.end;
+        }
+    }
+    out.push_str(&text[from..range.end]);
+    out
+}
+
+/// Makes an edit: replaces the text and the run, and moves everything after
+/// them.
+pub(crate) fn put(
+    text: &mut String,
+    nodes: &mut Vec<Node>,
+    run: &Run,
+    splices: &[Splice],
+    mut new: Vec<Node>,
+) {
+    let mut growth = 0;
+    for splice in splices.iter().rev() {
+        growth += splice.text.len() as isize - splice.range.len() as isize;
+        text.replace_range(splice.range.clone(), &splice.text);
+    }
+    let shift_all = |nodes: &mut [Node], by: isize| {
+        if by != 0 {
+            nodes.iter_mut().for_each(|node| node.shift(by));
+        }
+    };
+    let mut siblings = nodes;
+    for &index in &run.parent_path {
+        shift_all(&mut siblings[index + 1..], growth);
+        siblings[index].shift_end(growth);
+        siblings = &mut siblings[index].children;
+    }
+    shift_all(&mut siblings[run.range.end..], growth);
+    if run.tags_only {
+        let old = &mut siblings[run.range.start];
+        let by = tag_spans(&new[0]).0.end as isize - tag_spans(old).0.end as isize;
+        new[0].children = std::mem::take(&mut old.children);
+        shift_all(&mut new[0].children, by);
+    }
+    siblings.splice(run.range.clone(), new);
 }
 
 /// Parses and projects `text`; the ids are only placeholders. The refusal
@@ -208,46 +374,81 @@ pub(crate) fn locate(nodes: &[Node], id: NodeId) -> Option<Vec<usize>> {
     None
 }
 
-/// Splices one replacement into `text`, reparses, and carries stable ids
-/// across the edit (§Node identity: "an Intent never changes the ID of a
-/// Node it did not create or delete") instead of `apply`'s shape-check-only
-/// contract. `parent_path` locates the one parent whose children changed
-/// (empty for the top-level list); `old_range` is the half-open range of
-/// that parent's *old* children the edit replaced — empty for a pure
-/// insert, non-empty for a pure delete. Used by `InsertNode`/`DeleteNode`,
-/// the first Intents that change Node count (§Edit pipeline's "expected
-/// tree" comparison and new-ID assignment, M4).
+/// Like [`locate`], but looks in and beside `run` first: that is where an
+/// edit usually leaves the selection.
+pub(crate) fn locate_near(nodes: &[Node], run: &Run, id: NodeId) -> Option<Vec<usize>> {
+    let siblings = children_at(nodes, &run.parent_path);
+    let from = run.range.start.saturating_sub(2);
+    let to = (run.range.end + 2).min(siblings.len());
+    match locate(&siblings[from..to], id) {
+        Some(mut rest) => {
+            rest[0] += from;
+            Some([run.parent_path.as_slice(), &rest].concat())
+        }
+        None => locate(nodes, id),
+    }
+}
+
+/// Descends `path` from `nodes`, returning the children slice it names —
+/// `nodes` itself for an empty `path` (a top-level target's own siblings).
+pub(crate) fn children_at<'a>(nodes: &'a [Node], path: &[usize]) -> &'a [Node] {
+    match path {
+        [] => nodes,
+        [first, rest @ ..] => children_at(&nodes[*first].children, rest),
+    }
+}
+
+/// The Node at `path`.
+pub(crate) fn node_at<'a>(nodes: &'a [Node], path: &[usize]) -> &'a Node {
+    let (&index, parent_path) = path.split_last().expect("a path to a Node is never empty");
+    &children_at(nodes, parent_path)[index]
+}
+
+/// Works out one replacement that changes which Nodes there are, and carries
+/// stable ids across it (§Node identity: "an Intent never changes the ID of
+/// a Node it did not create or delete"). `parent_path` locates the one
+/// parent whose children change (empty for the top-level list);
+/// `old_range` is the half-open range of that parent's *old* children the
+/// edit replaces — empty for a pure insert, non-empty for a pure delete.
 ///
-/// Nodes outside `old_range` keep their old id (their `kind`/`span` are
-/// still taken from the fresh reparse, since content after the edit point
-/// shifts even when it did not change) and are confirmed unchanged by
-/// content along the way; Nodes inside it are the edit's actual result and
-/// get ids freshly allocated from `next_id`, which only ever grows, never
-/// reused (§Node identity).
+/// Nodes outside `old_range` keep their old id and are confirmed unchanged
+/// by content along the way; Nodes inside it are the edit's actual result
+/// and get ids freshly allocated from `next_id`, which only ever grows,
+/// never reused (§Node identity).
 pub(crate) fn apply_structural(
     text: &str,
     splice_range: Range<usize>,
     replacement: String,
-    old_nodes: &[Node],
+    nodes: &[Node],
     parent_path: &[usize],
     old_range: Range<usize>,
     next_id: &mut u32,
-) -> Result<(String, Vec<Node>), Refusal> {
+) -> Result<Edit, Refusal> {
     let removed = replacement.is_empty().then(|| splice_range.clone());
-    let mut new_text = text.to_string();
-    new_text.replace_range(splice_range, &replacement);
-
-    let new_nodes = reparse(&new_text)?;
-    let nodes = structural_replace(
-        old_nodes,
-        &new_nodes,
-        parent_path,
-        old_range,
+    let siblings = children_at(nodes, parent_path);
+    let run = Run {
+        parent_path: parent_path.to_vec(),
+        range: 0..siblings.len(),
+        tags_only: false,
+    };
+    let splices = vec![Splice {
+        range: splice_range,
+        text: replacement,
+    }];
+    let new = parse_run(text, nodes, &run, &splices)?;
+    let nodes = splice(
+        &siblings[run.range.clone()],
+        &new,
+        old_range.start - run.range.start..old_range.end - run.range.start,
         removed.as_ref(),
         next_id,
     )
     .map_err(|_| joins_texts())?;
-    Ok((new_text, nodes))
+    Ok(Edit {
+        run,
+        splices,
+        nodes,
+    })
 }
 
 /// The refusal when the text parses, yet a Node beside the edit is not what
@@ -256,50 +457,6 @@ pub(crate) fn joins_texts() -> Refusal {
     Refusal {
         message: "this would join two texts into one".to_string(),
     }
-}
-
-/// Descends `parent_path` in lockstep through `old`/`new`, confirming every
-/// sibling beside the path matches by content and carrying its old id, then
-/// [`splice`]s the one list `old_range` names.
-fn structural_replace(
-    old: &[Node],
-    new: &[Node],
-    parent_path: &[usize],
-    old_range: Range<usize>,
-    removed: Option<&Range<usize>>,
-    next_id: &mut u32,
-) -> Result<Vec<Node>, String> {
-    let Some((&index, rest)) = parent_path.split_first() else {
-        return splice(old, new, old_range, removed, next_id);
-    };
-    if old.len() != new.len() {
-        return Err(
-            "the edit changed the number of sibling Nodes outside the edited point".to_string(),
-        );
-    }
-    let mut result = Vec::with_capacity(old.len());
-    for (i, (o, n)) in old.iter().zip(new.iter()).enumerate() {
-        if i == index {
-            same_kind(&o.kind, &n.kind)?;
-            let children = structural_replace(
-                &o.children,
-                &n.children,
-                rest,
-                old_range.clone(),
-                removed,
-                next_id,
-            )?;
-            result.push(Node {
-                id: o.id,
-                kind: n.kind.clone(),
-                children,
-                span: n.span.clone(),
-            });
-        } else {
-            result.push(carry_ids(o, n)?);
-        }
-    }
-    Ok(result)
 }
 
 /// Replaces `old[old_range]` with whatever `new` has in its place: the
@@ -1498,41 +1655,20 @@ fn carry_ids(old: &Node, new: &Node) -> Result<Node, String> {
     })
 }
 
-/// After `apply_structural`'s plain-insert path (M4) has given a freshly
-/// inserted subtree (or run of sibling subtrees) brand-new ids, swaps them
-/// for `old`'s own ids (recursively, each one's own whole subtree) onto
-/// `nodes`'s sibling range `start..start + old.len()` at `parent_path` —
-/// the one step `MoveTo` (M11) needs beyond `InsertNode`'s own mechanism,
-/// since a moved Node (and, from M13, any leading comments carried with
-/// it) keeps its identity instead of getting a new one (§Node identity).
-/// `parent_path` and `start` are the exact position `apply_structural`
-/// just placed the range at, never searched for — `MoveTo` always knows
-/// it already. A single-Node `old` (M11/M12's own call shape) is the
-/// one-element case of this same range, unchanged. Falls through as `Err`
-/// (mapped to a generic Refusal by the caller) if the freshly inserted
-/// content doesn't actually match `old` by content, pairwise — not
-/// expected, since the inserted text is `old`'s own original source text
-/// verbatim, but the same defensive convention `carry_ids`'s other
-/// callers already use.
+/// Gives `nodes[start..]` the ids of `old`, whole subtrees included, one Node
+/// each: moved Nodes keep their identity (§Node identity), also where
+/// [`splice`] took them for new. The caller knows where they landed. `Err`
+/// if they are not the same Nodes by content — not expected, since their
+/// text was moved as it was.
 pub(crate) fn carry_moved_ids(
-    nodes: &[Node],
-    parent_path: &[usize],
+    nodes: &mut [Node],
     start: usize,
     old: &[Node],
-) -> Result<Vec<Node>, String> {
-    let Some((&index, rest)) = parent_path.split_first() else {
-        let mut result = nodes.to_vec();
-        for (offset, o) in old.iter().enumerate() {
-            result[start + offset] = carry_ids(o, &nodes[start + offset])?;
-        }
-        return Ok(result);
-    };
-    let mut result = nodes.to_vec();
-    result[index] = Node {
-        children: carry_moved_ids(&nodes[index].children, rest, start, old)?,
-        ..nodes[index].clone()
-    };
-    Ok(result)
+) -> Result<(), String> {
+    for (offset, o) in old.iter().enumerate() {
+        nodes[start + offset] = carry_ids(o, &nodes[start + offset])?;
+    }
+    Ok(())
 }
 
 /// Assigns `n`, and every Node in its subtree, a never-before-used id from
