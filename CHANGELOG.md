@@ -4,6 +4,7 @@
 
 ### 2026-12-23
 
+- docs: draft tagy-tui 2 plan (edit and save) — keys, screens, saving, and the refusals a user meets when typing; O44 notes that cut then paste loses comments
 - feat: tagy-core M23 — a Trailing comment after a space belongs to its Node; close O46 — `<a/> <!--c-->` shows `c` in the Detail panel of `a`, and delete, cut and move take it along; a second comment on the line, invisible before, has its own row; a comment right after an open tag no longer goes with the Node on the next line
 - docs: draft tagy-core M23 plan (a Trailing comment after a space)
 - fix: a Trailing comment stays with its Node; close O45 — deleting the Node on the next line no longer deletes the comment, and moving either Node, or a leading comment past its own Node, no longer panics
