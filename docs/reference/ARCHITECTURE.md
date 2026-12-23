@@ -225,14 +225,21 @@ No `tagy-ffi`, `web/`, or `tagy-tauri` yet — each lands with the plan that fir
 Uses only the public **Session** interface and keeps no copy of document state.
 
 - `src/main.rs`: arguments, opening, the event loop. Everything that can fail before the screen
-  starts prints to stderr and exits 1. The host reads the file, asks before opening more than
-  50 MB, removes a UTF-8 byte-order mark (the core refuses one), and turns the core's byte offset
-  into line and column.
-- `src/app.rs`: `App` — the **Session**, its last **Snapshot**, scroll offsets, focus, panel shown —
-  and `on_key`. The held **Snapshot** covers the window and one page on each side, so a move of up
+  starts prints to stderr and exits 1. Asks before opening more than 50 MB. Turns bracketed paste
+  on, so that a pasted line break does not act as `Enter`, and off again also after a panic.
+- `src/file.rs`: `File` — reads, removes a UTF-8 byte-order mark (the core refuses one) and puts it
+  back when saving, and turns the core's byte offset into line and column. `save` writes a temporary
+  file beside the target and renames it over; permissions and a symbolic link stay, a read-only file
+  is refused, and a file another program changed is `SaveError::Changed`.
+- `src/field.rs`: `Field` — the box the user types in, around `ratatui-textarea`: a `Target` (what the
+  text becomes), the keys, line endings, and the **Intent** to send. A refusal leaves it open.
+- `src/app.rs`: `App` — the **Session**, its last **Snapshot**, scroll offsets, focus, panel shown,
+  the chosen line of the **Detail panel**, and the open `Field` or `Question` — and `on_key`. Every
+  edit is one **Intent**, then one new **Snapshot**. The held **Snapshot** covers the window and one page on each side, so a move of up
   to a page needs one new **Snapshot**.
-- `src/ui.rs`: `areas` (layout from the window size, `None` when too small), drawing, cutting and
-  wrapping by display width, and every string on the screen.
+- `src/ui.rs`: `areas` (layout from the window size, `None` when too small), `detail_view` (the
+  **Detail panel** as wrapped lines, and which `Part` each belongs to), drawing, cutting and
+  wrapping by display width, and the screen's fixed strings.
 
 ## Testing
 

@@ -4,6 +4,7 @@
 
 ### 2026-12-23
 
+- feat: tagy-tui edits values and saves — tagy-tui 2, task 2: `enter` edits a tag, text, Comment, Declaration, Attribute or Trailing comment in the Detail panel; Attributes are added, renamed and deleted; `z` and `y` undo and redo; `w` saves without risking the old file; unsaved changes and changes by another program are asked about
 - feat: tagy-core refusals say what to type; a Trailing comment has an ID — tagy-tui 2, task 1: `a < b` in text answers `write < as &lt;` instead of a parser message with a byte offset; `Detail::trailing_comment` gives the ID to edit or delete it with, and deleting it no longer leaves a space behind
 - docs: draft tagy-tui 2 plan (edit and save) — keys, screens, saving, and the refusals a user meets when typing; O44 notes that cut then paste loses comments
 - feat: tagy-core M23 — a Trailing comment after a space belongs to its Node; close O46 — `<a/> <!--c-->` shows `c` in the Detail panel of `a`, and delete, cut and move take it along; a second comment on the line, invisible before, has its own row; a comment right after an open tag no longer goes with the Node on the next line

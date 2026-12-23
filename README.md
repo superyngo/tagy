@@ -12,7 +12,7 @@ current architecture in [docs/reference/ARCHITECTURE.md](docs/reference/ARCHITEC
 cargo run --release -p tagy-tui -- file.xml
 ```
 
-Opens an XML file in the terminal to browse. Nothing changes the file yet.
+Opens an XML file in the terminal to browse and edit. The file changes only when you save.
 
 | Key | In the tree | In the Detail panel |
 |---|---|---|

@@ -12,4 +12,6 @@ path = "src/main.rs"
 tagy-core = { path = "../tagy-core" }
 clap = { version = "4", features = ["derive"] }
 ratatui = "0.30"
+ratatui-textarea = "0.9"
+tempfile = "3"
 unicode-width = "0.2"

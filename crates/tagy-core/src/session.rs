@@ -1464,7 +1464,9 @@ fn refusal(message: impl Into<String>) -> Refusal {
     }
 }
 
-fn check_name(name: &str) -> Result<(), Refusal> {
+/// Refuses what cannot be a tag or an **Attribute** name. For a host that
+/// asks for the name first and the value after it.
+pub fn check_name(name: &str) -> Result<(), Refusal> {
     if name.is_empty() {
         return Err(refusal("a name cannot be empty"));
     }

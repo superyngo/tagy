@@ -146,7 +146,7 @@ Each ends in one commit with its docs. After task 2 the program is usable.
 
 - [x] **1. Core.** Tests first for each row of the table and for the **Trailing comment**.
       → verify: tests fail, then pass; the random edit sequence passes; wasm builds.
-- [ ] **2. Edit values, undo, save, quit.** `e`, `n`, `a` and `d` in the **Detail panel**, `z`, `y`,
+- [x] **2. Edit values, undo, save, quit.** `e`, `n`, `a` and `d` in the **Detail panel**, `z`, `y`,
       `w`, the two questions. → verify: key tests on the **Snapshot** and the drawn screen; file
       tests for the byte-order mark, CRLF, permissions, symbolic link, read-only, a failed write and
       a file changed on disk; saving without an edit gives the same bytes.

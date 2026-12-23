@@ -1,12 +1,15 @@
 //! What the screen shows and how keys change it. Document state stays in the
-//! `Session`; this holds only the view: scroll, focus, panel shown.
+//! `Session`; this holds only the view: scroll, focus, panel shown, and the
+//! text being typed.
 
 use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyEventKind, KeyModifiers};
 use ratatui::layout::Size;
-use ratatui::text::Line;
-use tagy_core::{Fold, Intent, NodeId, Selection, Session, Snapshot, ViewRow};
+use tagy_core::{check_name, DetailBody, Fold, Intent, NodeId, Selection};
+use tagy_core::{Refusal, Session, Snapshot, ViewRow};
 
-use crate::ui::{self, Areas, Palette};
+use crate::field::{Field, Outcome, Target};
+use crate::file::{File, SaveError};
+use crate::ui::{self, Areas, DetailView, Palette, Part};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Focus {
@@ -14,9 +17,18 @@ pub enum Focus {
     Detail,
 }
 
+/// Asked on the bottom row; other keys do nothing until it is answered.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Question {
+    /// Leave with unsaved changes?
+    Quit,
+    /// Write over another program's change? Then leave, when `quit`.
+    Overwrite { quit: bool },
+}
+
 pub struct App {
     session: Session,
-    pub file_name: String,
+    pub file: File,
     pub palette: Palette,
     size: Size,
     /// `None` while the window is too small to draw in.
@@ -31,13 +43,20 @@ pub struct App {
     pub focus: Focus,
     pub show_detail: bool,
     /// Wrapped to the Detail panel's width.
-    pub detail_lines: Vec<Line<'static>>,
+    pub detail: DetailView,
     pub detail_top: usize,
+    /// The chosen one of `detail.parts`.
+    pub part: usize,
+    /// Open while the user types.
+    pub field: Option<Field>,
+    pub question: Option<Question>,
+    /// Shown on the bottom row until the next key.
+    pub notice: Option<String>,
     pub quit: bool,
 }
 
 impl App {
-    pub fn new(mut session: Session, file_name: String, color: bool) -> Self {
+    pub fn new(mut session: Session, file: File, color: bool) -> Self {
         // A cursor from the start: select the first row.
         if let Some(row) = session.snapshot(0..1).rows.first() {
             let _ = session.dispatch(Intent::SelectNode(row.id));
@@ -45,7 +64,7 @@ impl App {
         Self {
             snapshot: session.snapshot(0..0),
             session,
-            file_name,
+            file,
             palette: Palette { color },
             size: Size::ZERO,
             areas: None,
@@ -53,8 +72,12 @@ impl App {
             top: 0,
             focus: Focus::Tree,
             show_detail: true,
-            detail_lines: Vec::new(),
+            detail: DetailView::default(),
             detail_top: 0,
+            part: 0,
+            field: None,
+            question: None,
+            notice: None,
             quit: false,
         }
     }
@@ -93,30 +116,225 @@ impl App {
         self.areas.as_ref().map_or(0, |areas| areas.page)
     }
 
+    /// The field is in the Detail panel, wherever it was opened from.
+    pub fn shown_focus(&self) -> Focus {
+        match self.field {
+            Some(_) => Focus::Detail,
+            None => self.focus,
+        }
+    }
+
+    pub fn unsaved(&self) -> bool {
+        self.snapshot.unsaved
+    }
+
+    pub fn can_undo(&self) -> bool {
+        self.snapshot.can_undo
+    }
+
     pub fn on_key(&mut self, key: KeyEvent) {
         if key.kind == KeyEventKind::Release {
             return;
         }
+        self.notice = None;
+        if self.question.is_some() {
+            self.on_answer(key.code);
+            return;
+        }
+        if self.field.is_some() {
+            self.on_field_key(key);
+            return;
+        }
         if key.modifiers.contains(KeyModifiers::CONTROL) {
-            self.quit |= key.code == KeyCode::Char('c');
+            match key.code {
+                KeyCode::Char('c') => self.leave(),
+                KeyCode::Char('s') => self.save(false, false),
+                _ => {}
+            }
             return;
         }
         if key.code == KeyCode::Char('q') {
-            self.quit = true;
+            self.leave();
             return;
         }
         if self.areas.is_none() {
             return;
         }
-        if key.code == KeyCode::Char('i') && self.size.width >= ui::TWO_REGIONS {
-            self.show_detail = !self.show_detail;
-            self.focus = Focus::Tree;
-            self.refresh();
+        match key.code {
+            KeyCode::Char('i') if self.size.width >= ui::TWO_REGIONS => {
+                self.show_detail = !self.show_detail;
+                self.focus = Focus::Tree;
+                self.refresh();
+            }
+            KeyCode::Char('w') => self.save(false, false),
+            KeyCode::Char('z') => self.edit(Intent::Undo),
+            KeyCode::Char('y') => self.edit(Intent::Redo),
+            KeyCode::Char('e') | KeyCode::Enter => {
+                let part = match self.focus {
+                    Focus::Tree => 0,
+                    Focus::Detail => self.part,
+                };
+                self.open_part(part);
+            }
+            code => match self.focus {
+                Focus::Tree => self.on_tree_key(code),
+                Focus::Detail => self.on_detail_key(code),
+            },
+        }
+    }
+
+    pub fn on_paste(&mut self, text: &str) {
+        self.notice = None;
+        if let Some(field) = &mut self.field {
+            field.paste(text);
+        }
+    }
+
+    fn leave(&mut self) {
+        if self.unsaved() {
+            self.question = Some(Question::Quit);
+        } else {
+            self.quit = true;
+        }
+    }
+
+    fn on_answer(&mut self, code: KeyCode) {
+        let question = self.question.take();
+        match (question, code) {
+            (_, KeyCode::Esc) => {}
+            (Some(Question::Quit), KeyCode::Char('s')) => self.save(false, true),
+            (Some(Question::Quit), KeyCode::Char('d')) => self.quit = true,
+            (Some(Question::Overwrite { quit }), KeyCode::Char('o')) => self.save(true, quit),
+            _ => self.question = question,
+        }
+    }
+
+    fn save(&mut self, overwrite: bool, quit: bool) {
+        match self.file.save(&self.session.serialize(), overwrite) {
+            Ok(()) => {
+                self.session.mark_saved();
+                self.quit = quit;
+                self.notice = Some("saved".into());
+                self.refresh();
+            }
+            Err(SaveError::Changed) => self.question = Some(Question::Overwrite { quit }),
+            Err(SaveError::Failed(message)) => self.notice = Some(format!("not saved: {message}")),
+        }
+    }
+
+    /// Sends an edit that has no field; a refusal goes to the bottom row.
+    fn edit(&mut self, intent: Intent) {
+        if let Err(Refusal { message }) = self.session.dispatch(intent) {
+            self.notice = Some(message);
+        }
+        self.refresh();
+    }
+
+    /// Opens the field for a line of the Detail panel.
+    fn open_part(&mut self, part: usize) {
+        let Some(selection) = self.selection() else {
+            return;
+        };
+        let (id, detail) = (selection.id, &selection.detail);
+        // Hidden, the panel has no parts yet: its first one is known anyway.
+        let part = self.detail.parts.get(part).map_or(Part::Content, |p| p.0);
+        let (target, id, content) = match (part, &detail.body) {
+            (Part::Comment, _) => match &detail.trailing_comment {
+                Some(comment) => (Target::Comment, comment.id, comment.content.clone()),
+                None => return,
+            },
+            (Part::Content, DetailBody::Element { tag, .. }) => (Target::Tag, id, tag.clone()),
+            (Part::Attribute(index), DetailBody::Element { attributes, .. }) => {
+                let (name, value) = attributes[index].clone();
+                (Target::Value(name), id, value)
+            }
+            (_, DetailBody::Element { .. }) => (Target::NewName, id, String::new()),
+            (_, DetailBody::Text { content, .. }) => (Target::Text, id, content.clone()),
+            (_, DetailBody::Comment { content }) => (Target::Comment, id, content.clone()),
+            (_, DetailBody::Declaration { body, .. }) => (Target::Declaration, id, body.clone()),
+        };
+        self.open_field(target, id, &content);
+    }
+
+    fn open_field(&mut self, target: Target, id: NodeId, content: &str) {
+        self.field = Some(Field::new(target, id, content, self.file.crlf));
+        self.refresh();
+    }
+
+    fn on_field_key(&mut self, key: KeyEvent) {
+        let Some(field) = &mut self.field else {
+            return;
+        };
+        // Unseen in a window that is too small, so only cancelling works.
+        if self.areas.is_none() && !matches!(key.code, KeyCode::Esc) {
             return;
         }
-        match self.focus {
-            Focus::Tree => self.on_tree_key(key.code),
-            Focus::Detail => self.on_detail_key(key.code),
+        match field.on_key(key) {
+            Outcome::Open => {}
+            Outcome::Cancel => self.close_field(),
+            Outcome::Submit => self.submit(),
+        }
+    }
+
+    fn close_field(&mut self) {
+        self.field = None;
+        self.refresh();
+    }
+
+    fn submit(&mut self) {
+        let Some(field) = &self.field else {
+            return;
+        };
+        if field.target == Target::NewName {
+            let (id, name) = (field.id, field.text());
+            match self.check_new_name(&name) {
+                Ok(()) => self.open_field(Target::Value(name), id, ""),
+                Err(message) => self.refuse(message),
+            }
+            return;
+        }
+        let new_attribute =
+            matches!(&field.target, Target::Value(name) if !self.has_attribute(name));
+        if !field.changed() && !new_attribute {
+            self.close_field();
+            return;
+        }
+        match self.session.dispatch(field.intent()) {
+            Ok(()) => {
+                self.close_field();
+                if new_attribute {
+                    // It went last, just before the line for the next one.
+                    let add = |part: &(Part, _)| part.0 == Part::Add;
+                    let next = self.detail.parts.iter().position(add);
+                    self.choose_part(next.map_or(0, |next| next - 1));
+                }
+            }
+            Err(Refusal { message }) => self.refuse(message),
+        }
+    }
+
+    fn refuse(&mut self, message: String) {
+        if let Some(field) = &mut self.field {
+            field.error = Some(message);
+        }
+    }
+
+    fn check_new_name(&self, name: &str) -> Result<(), String> {
+        check_name(name).map_err(|refusal| refusal.message)?;
+        if self.has_attribute(name) {
+            return Err(format!("'{name}' is already here; edit its value"));
+        }
+        Ok(())
+    }
+
+    fn has_attribute(&self, name: &str) -> bool {
+        self.attributes().iter().any(|(n, _)| n == name)
+    }
+
+    pub fn attributes(&self) -> &[(String, String)] {
+        match self.selection().map(|selection| &selection.detail.body) {
+            Some(DetailBody::Element { attributes, .. }) => attributes,
+            _ => &[],
         }
     }
 
@@ -152,17 +370,78 @@ impl App {
     }
 
     fn on_detail_key(&mut self, code: KeyCode) {
-        if matches!(code, KeyCode::Tab | KeyCode::Esc) {
-            self.focus = Focus::Tree;
-            self.refresh();
-        } else if let Some(top) = moved(code, self.detail_top, self.detail_end(), self.page()) {
+        let Some(id) = self.selection().map(|selection| selection.id) else {
+            return;
+        };
+        let part = self.chosen_part();
+        match (code, part) {
+            (KeyCode::Tab | KeyCode::Esc, _) => {
+                self.focus = Focus::Tree;
+                self.refresh();
+            }
+            (KeyCode::Char('n'), Some(Part::Attribute(index))) => {
+                let name = self.attributes()[index].0.clone();
+                self.open_field(Target::Name(name.clone()), id, &name);
+            }
+            (KeyCode::Char('a'), Some(_)) if self.is_element() => {
+                self.open_field(Target::NewName, id, "");
+            }
+            (KeyCode::Char('d') | KeyCode::Delete, Some(Part::Attribute(index))) => {
+                let name = self.attributes()[index].0.clone();
+                self.edit(Intent::RemoveAttribute(id, name));
+            }
+            (KeyCode::Char('d') | KeyCode::Delete, Some(Part::Comment)) => {
+                let comment = self
+                    .selection()
+                    .and_then(|s| s.detail.trailing_comment.as_ref());
+                if let Some(id) = comment.map(|comment| comment.id) {
+                    self.edit(Intent::DeleteNode(id));
+                }
+            }
+            (KeyCode::PageUp | KeyCode::PageDown, _) => self.scroll_detail(code),
+            _ if self.detail.parts.len() > 1 => {
+                let last = self.detail.parts.len() - 1;
+                if let Some(part) = moved(code, self.part, last, self.page()) {
+                    self.choose_part(part);
+                }
+            }
+            _ => self.scroll_detail(code),
+        }
+    }
+
+    pub fn is_element(&self) -> bool {
+        matches!(
+            self.selection().map(|selection| &selection.detail.body),
+            Some(DetailBody::Element { .. })
+        )
+    }
+
+    pub fn chosen_part(&self) -> Option<Part> {
+        Some(self.detail.parts.get(self.part)?.0)
+    }
+
+    fn scroll_detail(&mut self, code: KeyCode) {
+        if let Some(top) = moved(code, self.detail_top, self.detail_end(), self.page()) {
             self.detail_top = top;
+        }
+    }
+
+    /// Chooses a line and scrolls to it.
+    fn choose_part(&mut self, part: usize) {
+        self.part = part.min(self.detail.parts.len().saturating_sub(1));
+        let Some((_, lines)) = self.detail.parts.get(self.part) else {
+            return;
+        };
+        let (page, total) = (self.page(), self.detail.lines.len());
+        // Its last line, then its first: a long one shows from the top.
+        for line in [lines.end - 1, lines.start] {
+            self.detail_top = keep_visible(self.detail_top, line, page, total);
         }
     }
 
     /// The largest useful `detail_top`; 0 when everything fits.
     pub fn detail_end(&self) -> usize {
-        self.detail_lines.len().saturating_sub(self.page())
+        self.detail.lines.len().saturating_sub(self.page())
     }
 
     fn toggle(&mut self) {
@@ -204,7 +483,8 @@ impl App {
     /// Takes a new Snapshot with the selected row in it, and wraps the Detail
     /// panel's lines again.
     fn refresh(&mut self) {
-        self.areas = ui::areas(self.size, self.focus, self.show_detail);
+        let shown = self.shown_focus();
+        self.areas = ui::areas(self.size, shown, self.show_detail || self.field.is_some());
         let before = self.selection().map(|selection| selection.id);
         let page = self.page();
         self.take_snapshot();
@@ -216,18 +496,23 @@ impl App {
             }
         }
 
-        let detail = self.areas.as_ref().and_then(|areas| areas.detail);
-        self.detail_lines = match (self.selection(), detail) {
-            (Some(selection), Some(area)) => {
-                ui::detail_lines(&selection.detail, area.width - 1, &self.palette)
-            }
-            _ => Vec::new(),
+        let width = self.areas.as_ref().and_then(|areas| areas.detail);
+        self.detail = match (self.selection(), width) {
+            (Some(selection), Some(area)) => ui::detail_view(
+                &selection.detail,
+                area.width - 1,
+                shown == Focus::Detail,
+                &self.palette,
+            ),
+            _ => DetailView::default(),
         };
-        self.detail_top = if self.selection().map(|selection| selection.id) == before {
-            self.detail_top.min(self.detail_end())
+        if self.selection().map(|selection| selection.id) == before {
+            self.detail_top = self.detail_top.min(self.detail_end());
+            self.part = self.part.min(self.detail.parts.len().saturating_sub(1));
         } else {
-            0
-        };
+            self.detail_top = 0;
+            self.part = 0;
+        }
     }
 }
 
@@ -263,7 +548,7 @@ pub mod tests {
 
     pub fn app(xml: &str, width: u16, height: u16) -> App {
         let session = Session::load(xml, "a.xml").expect("well-formed");
-        let mut app = App::new(session, "a.xml".into(), true);
+        let mut app = App::new(session, File::new("a.xml".as_ref()), true);
         app.resize(Size::new(width, height));
         app
     }
@@ -272,6 +557,16 @@ pub mod tests {
         for &code in codes {
             app.on_key(KeyEvent::new(code, KeyModifiers::NONE));
         }
+    }
+
+    pub fn type_text(app: &mut App, text: &str) {
+        for c in text.chars() {
+            press(app, &[Char(c)]);
+        }
+    }
+
+    fn control(app: &mut App, c: char) {
+        app.on_key(KeyEvent::new(Char(c), KeyModifiers::CONTROL));
     }
 
     use KeyCode::*;
@@ -432,5 +727,319 @@ pub mod tests {
             press(&mut a, &[Down, Right, Tab, Char('q')]);
             assert!(a.quit);
         }
+    }
+
+    // --- Editing ----------------------------------------------------------
+
+    /// Opens every row, selects the one showing `text`, runs `keys`, and
+    /// gives the document.
+    fn edited(xml: &str, text: &str, keys: &dyn Fn(&mut App)) -> String {
+        let mut app = app_at(xml, text);
+        keys(&mut app);
+        app.session.serialize()
+    }
+
+    fn app_at(xml: &str, text: &str) -> App {
+        let mut app = app(xml, 80, 24);
+        let closed = |app: &App| {
+            let mut rows = app.visible_rows();
+            let row = rows.find(|row| row.fold == Some(Fold::Collapsed));
+            row.map(|row| row.id)
+        };
+        while let Some(id) = closed(&app) {
+            app.select(id);
+            app.toggle();
+        }
+        let found = app.visible_rows().find(|row| row.text == text);
+        let id = found.unwrap_or_else(|| panic!("no row {text:?}")).id;
+        app.select(id);
+        app
+    }
+
+    fn error(app: &App) -> Option<&str> {
+        app.field.as_ref()?.error.as_deref()
+    }
+
+    #[test]
+    fn enter_edits_every_kind_from_the_tree() {
+        let xml = "<?p x?><r><a k=\"1\">t</a><!--c--><b/><!--d--></r>";
+        let add = |app: &mut App| {
+            press(app, &[Enter]);
+            type_text(app, "2");
+            press(app, &[Enter]);
+            assert!(app.field.is_none(), "{:?}", error(app));
+            press(app, &[Char('z'), Char('e'), Char('2'), Enter]);
+            assert_eq!(app.focus, Focus::Tree);
+        };
+        for (row, from, to) in [
+            ("<?p x?>", "<?p x?>", "<?p x2?>"),
+            ("a k=\"1\"", "<a k=\"1\">t</a>", "<a2 k=\"1\">t</a2>"),
+            ("t", ">t<", ">t2<"),
+            ("b", "<b/>", "<b2/>"),
+        ] {
+            assert_eq!(edited(xml, row, &add), xml.replace(from, to));
+        }
+        // A Comment with a row of its own.
+        let xml = "<r>\n  <!--c-->\n</r>";
+        assert_eq!(edited(xml, "c", &add), xml.replace("c", "c2"));
+    }
+
+    #[test]
+    fn attributes_are_added_changed_renamed_and_deleted() {
+        let xml = "<r><a k=\"1\" m=\"2\"/></r>";
+        let check = |keys: &dyn Fn(&mut App), expected: &str| {
+            let mut app = app_at(xml, "a k=\"1\" m=\"2\"");
+            press(&mut app, &[Tab]);
+            keys(&mut app);
+            assert!(app.field.is_none(), "{:?}", error(&app));
+            assert_eq!(app.session.serialize(), format!("<r><a{expected}/></r>"));
+            press(&mut app, &[Char('z')]);
+            assert_eq!(app.session.serialize(), xml, "one undo step");
+        };
+        check(
+            &|app| {
+                press(app, &[Down, Down, Enter]);
+                type_text(app, "&amp;");
+                press(app, &[Enter]);
+            },
+            " k=\"1\" m=\"2&amp;\"",
+        );
+        check(
+            &|app| press(app, &[Down, Char('n'), Backspace, Char('j'), Enter]),
+            " j=\"1\" m=\"2\"",
+        );
+        check(&|app| press(app, &[Down, Char('d')]), " m=\"2\"");
+        for open in [&[Char('a')][..], &[End, Enter]] {
+            check(
+                &|app| {
+                    press(app, open);
+                    type_text(app, "n");
+                    press(app, &[Enter]);
+                    type_text(app, "3");
+                    press(app, &[Enter]);
+                    assert_eq!(app.chosen_part(), Some(Part::Attribute(2)));
+                },
+                " k=\"1\" m=\"2\" n=\"3\"",
+            );
+        }
+        // An empty value is a value.
+        check(
+            &|app| press(app, &[Char('a'), Char('n'), Enter, Enter]),
+            " k=\"1\" m=\"2\" n=\"\"",
+        );
+        assert_eq!(
+            edited(xml, "a k=\"1\" m=\"2\"", &|app| {
+                press(app, &[Tab, Char('a'), Char('n'), Enter, Char('3'), Esc]);
+            }),
+            xml,
+            "cancelled before the value"
+        );
+    }
+
+    #[test]
+    fn a_new_attribute_name_is_checked_before_its_value() {
+        let mut app = app_at("<r k=\"1\"/>", "r k=\"1\"");
+        press(&mut app, &[Tab, Char('a'), Enter]);
+        assert_eq!(error(&app), Some("a name cannot be empty"));
+        press(&mut app, &[Char('1'), Enter]);
+        assert_eq!(error(&app), Some("not a valid name: '1'"));
+        press(&mut app, &[Backspace, Char('k'), Enter]);
+        assert_eq!(error(&app), Some("'k' is already here; edit its value"));
+    }
+
+    #[test]
+    fn the_trailing_comment_is_edited_and_deleted() {
+        for (xml, row, down) in [
+            ("<r><a/> <!--c--></r>", "a", 2),
+            ("<r>one <!--c--></r>", "one ", 1),
+        ] {
+            let mut app = app_at(xml, row);
+            press(&mut app, &[Tab]);
+            press(&mut app, &vec![Down; down]);
+            assert_eq!(app.chosen_part(), Some(Part::Comment));
+            press(&mut app, &[Enter, Char('2'), Enter]);
+            assert_eq!(app.session.serialize(), xml.replace("c", "c2"));
+            press(&mut app, &[Char('d')]);
+            assert!(!app.session.serialize().contains("<!--"));
+            assert_eq!(app.notice, None);
+        }
+    }
+
+    #[test]
+    fn an_unchanged_field_makes_no_edit() {
+        let xml = "<r><a>one\r\ntwo</a></r>";
+        let mut app = app_at(xml, "one\r\ntwo");
+        press(&mut app, &[Enter, Enter]);
+        assert!(app.field.is_none() && !app.can_undo());
+        press(&mut app, &[Enter, Char('x'), Backspace, Enter]);
+        assert!(!app.can_undo());
+        press(&mut app, &[Enter, Char('x'), Esc]);
+        assert_eq!(app.session.serialize(), xml);
+    }
+
+    #[test]
+    fn new_lines_are_typed_and_pasted_as_the_file_ends_its_lines() {
+        for eol in ["\n", "\r\n"] {
+            let xml = format!("<r>{eol}  <a>t</a>{eol}</r>");
+            let mut app = app_at(&xml, "t");
+            app.file.crlf = eol == "\r\n";
+            press(&mut app, &[Enter]);
+            control(&mut app, 'j');
+            type_text(&mut app, "q");
+            app.on_key(KeyEvent::new(Enter, KeyModifiers::ALT));
+            app.on_paste("u\rv\r\nw");
+            assert!(app.field.is_some(), "a pasted line break is not Enter");
+            press(&mut app, &[Enter]);
+            let text = ["t", "q", "u", "v", "w"].join(eol);
+            assert_eq!(
+                app.session.serialize(),
+                xml.replace(">t<", &format!(">{text}<"))
+            );
+        }
+        // A name is one line.
+        let mut app = app_at("<r/>", "r");
+        press(&mut app, &[Enter]);
+        control(&mut app, 'j');
+        app.on_paste("a\nb");
+        assert_eq!(error(&app), Some("a name is one line"));
+        press(&mut app, &[Char('s'), Enter]);
+        assert_eq!(app.session.serialize(), "<rs/>");
+        // Without a field nothing happens.
+        app.on_paste("dddq");
+        assert_eq!(
+            (app.session.serialize().as_str(), app.quit),
+            ("<rs/>", false)
+        );
+    }
+
+    #[test]
+    fn a_field_has_the_usual_editing_keys() {
+        let typed = |keys: &dyn Fn(&mut App)| {
+            let mut app = app_at("<r><a>one two three</a></r>", "one two three");
+            press(&mut app, &[Enter]);
+            keys(&mut app);
+            app.field.as_ref().map(|field| field.text())
+        };
+        let one = |text: &str| Some(text.to_string());
+        assert_eq!(typed(&|app| control(app, 'w')), one("one two "));
+        assert_eq!(typed(&|app| control(app, 'u')), one(""));
+        assert_eq!(
+            typed(&|app| {
+                control(app, 'a');
+                type_text(app, "q");
+                control(app, 'k');
+            }),
+            one("q")
+        );
+        assert_eq!(
+            typed(&|app| {
+                press(app, &[Home, Delete, End, Left, Backspace]);
+                control(app, 'z');
+            }),
+            one("ne two three")
+        );
+        assert_eq!(typed(&|app| control(app, 'c')), None, "cancels");
+        assert_eq!(
+            typed(&|app| press(app, &[Char('q'), Tab])),
+            one("one two threeq")
+        );
+    }
+
+    #[test]
+    fn undo_and_redo_tell_when_there_is_nothing_left() {
+        let mut app = app("<r/>", 80, 24);
+        press(&mut app, &[Char('z')]);
+        assert_eq!(app.notice.as_deref(), Some("nothing to undo"));
+        press(&mut app, &[Enter, Char('s'), Enter, Char('z')]);
+        assert_eq!(
+            (app.session.serialize().as_str(), app.unsaved()),
+            ("<r/>", false)
+        );
+        press(&mut app, &[Char('y'), Char('y')]);
+        assert_eq!(app.session.serialize(), "<rs/>");
+        assert_eq!(app.notice.as_deref(), Some("nothing to redo"));
+        press(&mut app, &[Down]);
+        assert_eq!(app.notice, None);
+    }
+
+    // --- Saving and leaving -------------------------------------------------
+
+    fn on_disk(folder: &tempfile::TempDir) -> App {
+        let path = folder.path().join("a.xml");
+        std::fs::write(&path, "<r/>").unwrap();
+        let mut file = File::new(&path);
+        let session = file.load().unwrap();
+        let mut app = App::new(session, file, true);
+        app.resize(Size::new(80, 24));
+        app
+    }
+
+    fn content(app: &App) -> String {
+        std::fs::read_to_string(&app.file.path).unwrap()
+    }
+
+    #[test]
+    fn w_and_ctrl_s_save() {
+        let folder = tempfile::tempdir().unwrap();
+        let mut app = on_disk(&folder);
+        press(&mut app, &[Enter, Char('s'), Enter]);
+        assert!(app.unsaved());
+        press(&mut app, &[Char('w')]);
+        assert_eq!((content(&app).as_str(), app.unsaved()), ("<rs/>", false));
+        assert_eq!(app.notice.as_deref(), Some("saved"));
+        press(&mut app, &[Char('z')]);
+        assert!(app.unsaved(), "undo leads away from the saved state");
+        control(&mut app, 's');
+        assert_eq!((content(&app).as_str(), app.unsaved()), ("<r/>", false));
+        press(&mut app, &[Char('q')]);
+        assert!(app.quit);
+    }
+
+    #[test]
+    fn leaving_with_unsaved_changes_asks() {
+        let folder = tempfile::tempdir().unwrap();
+        let mut app = on_disk(&folder);
+        press(&mut app, &[Enter, Char('s'), Enter, Char('q')]);
+        assert_eq!((app.quit, app.question), (false, Some(Question::Quit)));
+        press(&mut app, &[Enter, Char('q'), Char('x')]);
+        control(&mut app, 'c');
+        assert_eq!((app.quit, app.question), (false, Some(Question::Quit)));
+        press(&mut app, &[Esc]);
+        assert_eq!((app.quit, app.question), (false, None));
+        control(&mut app, 'c');
+        assert_eq!(app.question, Some(Question::Quit));
+        press(&mut app, &[Char('d')]);
+        assert_eq!((app.quit, content(&app).as_str()), (true, "<r/>"));
+
+        let mut app = on_disk(&folder);
+        press(&mut app, &[Enter, Char('s'), Enter, Char('q'), Char('s')]);
+        assert_eq!((app.quit, content(&app).as_str()), (true, "<rs/>"));
+    }
+
+    #[test]
+    fn saving_over_another_programs_change_asks() {
+        let folder = tempfile::tempdir().unwrap();
+        let mut app = on_disk(&folder);
+        press(&mut app, &[Enter, Char('s'), Enter]);
+        std::fs::write(&app.file.path, "<other/>").unwrap();
+        press(&mut app, &[Char('q'), Char('s')]);
+        assert_eq!(app.question, Some(Question::Overwrite { quit: true }));
+        press(&mut app, &[Esc]);
+        assert_eq!((app.quit, app.unsaved()), (false, true));
+        assert_eq!(content(&app), "<other/>");
+        press(&mut app, &[Char('w'), Char('o')]);
+        assert_eq!((content(&app).as_str(), app.unsaved()), ("<rs/>", false));
+    }
+
+    #[test]
+    fn a_failed_save_keeps_the_changes_and_the_program_open() {
+        let folder = tempfile::tempdir().unwrap();
+        let mut app = on_disk(&folder);
+        press(&mut app, &[Enter, Char('s'), Enter]);
+        folder.close().unwrap();
+        press(&mut app, &[Char('q'), Char('s')]);
+        assert!(!app.quit && app.unsaved());
+        let notice = app.notice.as_deref().unwrap();
+        assert!(notice.starts_with("not saved: "), "{notice}");
     }
 }
