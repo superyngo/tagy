@@ -1,7 +1,7 @@
 //! Projects a parsed rowan `DOCUMENT` syntax node into the Document tree.
 
 use super::node::{DeclarationKind, LeafKind, Node, NodeId, NodeKind};
-use crate::syntax::{SyntaxKind::*, SyntaxNode};
+use crate::syntax::{xml, SyntaxKind::*, SyntaxNode};
 use rowan::{NodeOrToken, TextRange};
 use std::ops::Range;
 
@@ -197,6 +197,37 @@ fn tag_and_attributes(tag_node: &SyntaxNode) -> (String, Vec<(String, String)>, 
     (tag, attributes, name_span)
 }
 
+/// Where one Attribute is in the source; `value` includes its quotes.
+pub struct AttributeSpans {
+    pub name: Range<usize>,
+    pub value: Range<usize>,
+}
+
+/// Where the Attributes of the open tag at `open_tag` in `text` are, in
+/// source order. Parsed on demand instead of kept on every Node.
+pub fn attribute_spans(text: &str, open_tag: Range<usize>) -> Vec<AttributeSpans> {
+    // The parser reports the missing close tag, after the tag itself.
+    let root = xml::syntax_node(xml::parse(&text[open_tag.clone()]).green);
+    let at = |range| {
+        let range = span(range);
+        range.start + open_tag.start..range.end + open_tag.start
+    };
+    root.descendants()
+        .filter(|n| n.kind() == ATTRIBUTE)
+        .filter_map(|n| {
+            let token = |kind| {
+                n.children_with_tokens()
+                    .find_map(|c| c.into_token().filter(|t| t.kind() == kind))
+                    .map(|t| at(t.text_range()))
+            };
+            Some(AttributeSpans {
+                name: token(NAME)?,
+                value: token(STRING)?,
+            })
+        })
+        .collect()
+}
+
 fn attribute(attr_node: &SyntaxNode) -> (String, String) {
     let mut name = String::new();
     let mut value = String::new();
@@ -232,7 +263,6 @@ fn token_text_and_span(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::syntax::xml;
 
     fn project_str(src: &str) -> Vec<Node> {
         let result = xml::parse(src);

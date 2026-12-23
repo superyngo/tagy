@@ -97,17 +97,21 @@ fn push<'a>(
     out: &mut Vec<Row<'a>>,
 ) {
     let node = &siblings[index];
-    if crate::edit::is_hidden_whitespace(node) {
-        return; // W7: no row; always a Leaf, so nothing to recurse into either (M16)
-    }
-    if crate::edit::is_trailing_comment(siblings, index, text) {
-        return; // M17: no row; always a Leaf, so nothing to recurse into either
+    if !has_row(siblings, index, text) {
+        return; // always a Leaf, so nothing to recurse into either
     }
     let fold = fold(node, collapse);
     out.push(Row { node, depth, fold });
     if fold == Some(Fold::Expanded) {
         push_siblings(&node.children, depth + 1, collapse, text, out);
     }
+}
+
+/// Whether `siblings[index]` gives a View row, when its parent is open:
+/// hidden whitespace (W7, M16) and a **Trailing comment** (M17) do not.
+pub(crate) fn has_row(siblings: &[Node], index: usize, text: &str) -> bool {
+    !crate::edit::is_hidden_whitespace(&siblings[index])
+        && !crate::edit::is_trailing_comment(siblings, index, text)
 }
 
 /// `None` when `node` has no child row to show. Checking for hidden

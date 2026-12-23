@@ -218,7 +218,7 @@ fn set_attribute_adds_a_new_attribute_touching_only_the_open_tag() {
     let tag_end = tag_start + QUOTING_A_TAG.len();
     let span = changed_span(&text, &new_text);
     assert!(span.start >= tag_start && span.end <= tag_end);
-    assert!(new_text.contains("<a single=\"value\" double=\"value\" extra=\"val\"/>"));
+    assert!(new_text.contains("<a single='value' double=\"value\" extra=\"val\"/>"));
 }
 
 #[test]
@@ -237,7 +237,7 @@ fn set_attribute_edits_an_existing_attributes_value() {
     let tag_end = tag_start + QUOTING_A_TAG.len();
     let span = changed_span(&text, &new_text);
     assert!(span.start >= tag_start && span.end <= tag_end);
-    assert!(new_text.contains("<a single=\"value\" double=\"newval\"/>"));
+    assert!(new_text.contains("<a single='value' double=\"newval\"/>"));
 }
 
 #[test]
@@ -457,7 +457,7 @@ fn rename_attribute_renames_keeping_the_value() {
     let tag_end = tag_start + QUOTING_A_TAG.len();
     let span = changed_span(&text, &new_text);
     assert!(span.start >= tag_start && span.end <= tag_end);
-    assert!(new_text.contains("<a solo=\"value\" double=\"value\"/>"));
+    assert!(new_text.contains("<a solo='value' double=\"value\"/>"));
 }
 
 #[test]
@@ -528,7 +528,7 @@ fn insert_node_before_adds_a_sibling_keeping_every_other_id() {
         .unwrap();
     let new_text = session.serialize();
 
-    assert!(new_text.contains("<book id=\"b2\"/><book id=\"b1\" lang=\"en\">"));
+    assert!(new_text.contains("<book id=\"b2\"/>\n  <book id=\"b1\" lang=\"en\">"));
     assert_eq!(row_id(&session, "catalog"), catalog_id);
     assert_eq!(row_id(&session, "book id=\"b1\" lang=\"en\""), book_id);
     assert_eq!(row_id(&session, "title"), title_id);
@@ -554,7 +554,7 @@ fn insert_node_after_adds_a_sibling() {
         .unwrap();
     let new_text = session.serialize();
 
-    assert!(new_text.contains("</book><book id=\"b2\"/>"));
+    assert!(new_text.contains("</book>\n  <book id=\"b2\"/>"));
     assert_eq!(row_id(&session, "book id=\"b1\" lang=\"en\""), book_id);
 }
 
@@ -574,7 +574,7 @@ fn insert_node_inside_appends_as_the_last_child() {
         .unwrap();
     let new_text = session.serialize();
 
-    assert!(new_text.contains("<edition>2</edition></book>"));
+    assert!(new_text.contains("<edition>2</edition>\n  </book>"));
     assert_eq!(row_id(&session, "price currency=\"USD\""), price_id);
 }
 
@@ -630,7 +630,7 @@ fn insert_node_refuses_text_that_merges_with_an_adjacent_text_node() {
 }
 
 #[test]
-fn delete_node_removes_exactly_its_span_keeping_other_ids() {
+fn delete_node_removes_exactly_its_lines_keeping_other_ids() {
     let text = fixture("basic.xml");
     let mut session = Session::load(&text, "basic.xml").unwrap();
     let book_id = row_id(&session, "book id=\"b1\" lang=\"en\"");
@@ -640,11 +640,9 @@ fn delete_node_removes_exactly_its_span_keeping_other_ids() {
 
     let book_start = text.find("<book").unwrap();
     let book_end = text.find("</book>").unwrap() + "</book>".len();
-    let expected = format!("{}{}", &text[..book_start], &text[book_end..]);
-    assert_eq!(
-        new_text, expected,
-        "deleting book must remove exactly its span"
-    );
+    let line_start = text[..book_start].rfind('\n').unwrap();
+    let expected = format!("{}{}", &text[..line_start], &text[book_end..]);
+    assert_eq!(new_text, expected, "deleting book must remove its lines");
 }
 
 #[test]
@@ -681,7 +679,7 @@ fn delete_node_merges_boundary_whitespace_from_a_middle_sibling() {
     session.dispatch(Intent::DeleteNode(b_id)).unwrap();
     let new_text = session.serialize();
 
-    assert_eq!(new_text, "<root>\n  <a/>\n  \n  <c/>\n</root>");
+    assert_eq!(new_text, "<root>\n  <a/>\n  <c/>\n</root>");
     assert_eq!(row_id(&session, "root"), root_id);
     assert_eq!(row_id(&session, "a"), a_id);
     assert_eq!(row_id(&session, "c"), c_id);
@@ -1237,7 +1235,8 @@ fn cut_returns_the_copied_text_and_removes_exactly_that_node() {
     let book_start = text.find("<book").unwrap();
     let book_end = text.find("</book>").unwrap() + "</book>".len();
     let expected_cut = text[book_start..book_end].to_string();
-    let expected_text = format!("{}{}", &text[..book_start], &text[book_end..]);
+    let line_start = text[..book_start].rfind('\n').unwrap();
+    let expected_text = format!("{}{}", &text[..line_start], &text[book_end..]);
 
     let cut = session.cut(book_id).unwrap();
 
@@ -1286,7 +1285,7 @@ fn delete_node_removes_its_trailing_blank_line_run() {
     // same double-separator merge M4 already accepts for an ordinary delete
     // (`delete_node_merges_boundary_whitespace_from_a_middle_sibling`), not
     // the untouched three-blank-line run a Node-only delete would have left.
-    assert_eq!(new_text, "<root>\n  <a/>\n  \n  <c/>\n</root>");
+    assert_eq!(new_text, "<root>\n  <a/>\n  <c/>\n</root>");
     assert_eq!(row_id(&session, "root"), root_id);
     assert_eq!(row_id(&session, "a"), a_id);
     assert_eq!(row_id(&session, "c"), c_id);
@@ -1325,7 +1324,7 @@ fn cut_removes_the_blank_line_run_but_returns_only_the_targets_own_text() {
     let cut = session.cut(b_id).unwrap();
 
     assert_eq!(cut, "<b/>");
-    assert_eq!(session.serialize(), "<root>\n  <a/>\n  \n  <c/>\n</root>");
+    assert_eq!(session.serialize(), "<root>\n  <a/>\n  <c/>\n</root>");
 }
 
 // --- Extent: leading comments (M10) ---------------------------------------
@@ -1344,7 +1343,7 @@ fn delete_node_removes_a_leading_comment_directly_above_it() {
     // The comment goes with b; the separator above the comment (ws1) and
     // the separator after b (ws3) merge, the same boundary merge M4
     // already accepts for an ordinary delete.
-    assert_eq!(session.serialize(), "<root>\n  <a/>\n  \n</root>");
+    assert_eq!(session.serialize(), "<root>\n  <a/>\n</root>");
     assert_eq!(row_id(&session, "root"), root_id);
     assert_eq!(row_id(&session, "a"), a_id);
 }
@@ -1358,7 +1357,7 @@ fn delete_node_removes_a_stack_of_leading_comments() {
         .dispatch(Intent::DeleteNode(row_id(&session, "b")))
         .unwrap();
 
-    assert_eq!(session.serialize(), "<root>\n  <a/>\n  \n</root>");
+    assert_eq!(session.serialize(), "<root>\n  <a/>\n</root>");
 }
 
 #[test]
@@ -1375,7 +1374,7 @@ fn delete_node_leaves_a_leading_comment_alone_across_a_blank_line() {
     // part of b's Extent, so only b itself is removed.
     assert_eq!(
         session.serialize(),
-        "<root>\n  <a/>\n  <!-- c -->\n\n  \n</root>"
+        "<root>\n  <a/>\n  <!-- c -->\n\n</root>"
     );
 }
 
@@ -1391,7 +1390,7 @@ fn delete_node_does_not_sweep_a_comment_that_follows_it() {
     // The scan only ever looks backward from a target; a Comment after it
     // is some other Node's own leading comment (or nobody's), never swept
     // in from here.
-    assert_eq!(session.serialize(), "<root>\n  \n  <!-- c -->\n</root>");
+    assert_eq!(session.serialize(), "<root>\n  <!-- c -->\n</root>");
 }
 
 #[test]
@@ -1406,7 +1405,7 @@ fn delete_node_removes_both_a_leading_comment_and_a_trailing_blank_run() {
         .dispatch(Intent::DeleteNode(row_id(&session, "b")))
         .unwrap();
 
-    assert_eq!(session.serialize(), "<root>\n  <a/>\n  \n  <c/>\n</root>");
+    assert_eq!(session.serialize(), "<root>\n  <a/>\n  <c/>\n</root>");
     assert_eq!(row_id(&session, "root"), root_id);
     assert_eq!(row_id(&session, "a"), a_id);
     assert_eq!(row_id(&session, "c"), c_id);
@@ -1420,7 +1419,7 @@ fn cut_removes_the_leading_comment_but_returns_only_the_targets_own_text() {
     let cut = session.cut(row_id(&session, "b")).unwrap();
 
     assert_eq!(cut, "<b/>");
-    assert_eq!(session.serialize(), "<root>\n  <a/>\n  \n</root>");
+    assert_eq!(session.serialize(), "<root>\n  <a/>\n</root>");
 }
 
 // --- MoveTo (M11) -----------------------------------------------------------
@@ -2498,7 +2497,7 @@ fn delete_node_removes_a_trailing_comment_and_a_trailing_blank_run_after_it() {
     // The Trailing comment goes with b, then the blank-line run right
     // after that comment goes too — Extent's own order (Node, Trailing
     // comment, Trailing blank lines).
-    assert_eq!(session.serialize(), "<root>\n  <a/>\n  \n  <c/>\n</root>");
+    assert_eq!(session.serialize(), "<root>\n  <a/>\n  <c/>\n</root>");
     assert_eq!(row_id(&session, "a"), a_id);
     assert_eq!(row_id(&session, "c"), c_id);
 }
@@ -2529,10 +2528,7 @@ fn delete_node_does_not_sweep_a_leading_comment_of_another_node() {
 
     // The comment is a's own leading comment, not b's Trailing comment —
     // M10's own sweep is unaffected by this change.
-    assert_eq!(
-        session.serialize(),
-        "<root>\n  <!-- c -->\n  <a/>\n  \n</root>"
-    );
+    assert_eq!(session.serialize(), "<root>\n  <!-- c -->\n  <a/>\n</root>");
 }
 
 #[test]

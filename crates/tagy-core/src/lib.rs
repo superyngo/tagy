@@ -1,4 +1,5 @@
 mod edit;
+mod history;
 mod session;
 mod snapshot;
 mod syntax;

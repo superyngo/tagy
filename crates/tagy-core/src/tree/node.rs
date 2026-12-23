@@ -12,6 +12,11 @@ impl NodeId {
     pub(crate) fn new(index: u32) -> Self {
         Self(index)
     }
+
+    /// Whether this id was handed out at or after `next_id`.
+    pub(crate) fn is_since(self, next_id: u32) -> bool {
+        self.0 >= next_id
+    }
 }
 
 /// A **Node**'s shape. Only an **Element** has children; every other Node is
@@ -35,8 +40,8 @@ pub enum NodeKind {
         /// (`RenameTag`).
         close_tag_name_span: Option<Range<usize>>,
         /// Span of the whole open tag, e.g. `<name attr="v">` or
-        /// `<name attr="v"/>` (`SetAttribute`/`RemoveAttribute`, which
-        /// rewrite it in full — see the M2 plan's "Open questions").
+        /// `<name attr="v"/>`. The **Attribute** Intents parse it again for
+        /// the places of its Attributes.
         open_tag_span: Range<usize>,
     },
     Leaf(LeafKind),

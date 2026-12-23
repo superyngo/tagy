@@ -1,0 +1,666 @@
+//! M22: undo and redo, the selection after an edit, and edits that keep the
+//! file's layout. Drives the Session only.
+
+use tagy_core::{DetailBody, InsertPosition, Intent, MoveDirection, NodeId, Session, ViewRow};
+use InsertPosition::{After, Before, Inside};
+
+fn load(text: &str) -> Session {
+    Session::load(text, "x.xml").unwrap()
+}
+
+fn rows(session: &Session) -> Vec<ViewRow> {
+    session.snapshot(0..usize::MAX).rows
+}
+
+fn id(session: &Session, text: &str) -> NodeId {
+    rows(session)
+        .iter()
+        .find(|r| r.text == text)
+        .unwrap_or_else(|| panic!("no row {text:?}"))
+        .id
+}
+
+fn select(session: &mut Session, text: &str) -> NodeId {
+    let node = id(session, text);
+    session.dispatch(Intent::SelectNode(node)).unwrap();
+    node
+}
+
+fn selected(session: &Session) -> Option<NodeId> {
+    session.snapshot(0..0).selection.map(|s| s.id)
+}
+
+/// The text of the selected row; panics when the selection has no row.
+fn selected_row(session: &Session) -> String {
+    let row = session.snapshot(0..0).selection.expect("a selection").row;
+    rows(session)[row.expect("the selection has a row")]
+        .text
+        .clone()
+}
+
+/// Everything undo must bring back: the text, each row's id, depth, text
+/// and fold state, and the selection.
+fn state(session: &Session) -> String {
+    let rows: Vec<String> = rows(session)
+        .iter()
+        .map(|r| format!("{:?} {} {:?} {:?}", r.id, r.depth, r.text, r.fold))
+        .collect();
+    format!(
+        "{}\n{}\n{:?}",
+        session.serialize(),
+        rows.join("\n"),
+        selected(session)
+    )
+}
+
+const MIXED: &str = "<?xml version=\"1.0\"?>\n<r>\n  <a k='1'/>\n  <b><c/><d/></b>\n\n  \
+     <!--<note/>-->\n  <e/> <!-- side -->\n  <t>one <i>two</i></t>\n  <p><q/></p>\n</r>\n";
+
+type Edit = fn(&Session) -> Intent;
+
+const EVERY_EDIT: [(&str, Edit); 15] = [
+    ("EditText", |s| Intent::EditText(id(s, "one "), "é ".into())),
+    ("RenameTag", |s| Intent::RenameTag(id(s, "b"), "bb".into())),
+    ("SetAttribute", |s| {
+        Intent::SetAttribute(id(s, "a k=\"1\""), "k".into(), "2".into())
+    }),
+    ("RemoveAttribute", |s| {
+        Intent::RemoveAttribute(id(s, "a k=\"1\""), "k".into())
+    }),
+    ("RenameAttribute", |s| {
+        Intent::RenameAttribute(id(s, "a k=\"1\""), "k".into(), "j".into())
+    }),
+    ("EditComment", |s| {
+        Intent::EditComment(id(s, "<note/>"), " x ".into())
+    }),
+    ("EditDeclaration", |s| {
+        Intent::EditDeclaration(
+            id(s, "<?xml version=\"1.0\"?>"),
+            "xml version=\"1.1\"".into(),
+        )
+    }),
+    ("InsertNode", |s| {
+        Intent::InsertNode(id(s, "e"), After, "<n><m/></n>".into())
+    }),
+    ("DeleteNode", |s| Intent::DeleteNode(id(s, "b"))),
+    ("Wrap", |s| Intent::Wrap(id(s, "e"), "w".into())),
+    ("Unwrap", |s| Intent::Unwrap(id(s, "b"))),
+    ("Remark", |s| {
+        Intent::Remark(vec![id(s, "a k=\"1\""), id(s, "b")])
+    }),
+    ("Unremark", |s| Intent::Unremark(id(s, "<note/>"))),
+    ("Move", |s| Intent::Move(id(s, "b"), MoveDirection::Down)),
+    ("MoveTo", |s| Intent::MoveTo(id(s, "c"), id(s, "p"), Inside)),
+];
+
+// --- Undo and redo --------------------------------------------------------
+
+#[test]
+fn undo_and_redo_restore_text_ids_rows_and_selection_for_every_edit() {
+    for (name, edit) in EVERY_EDIT {
+        let mut session = load(MIXED);
+        // Open the mixed-content Element; select a Node most edits leave.
+        let t = id(&session, "t");
+        session.dispatch(Intent::ToggleCollapse(t)).unwrap();
+        select(&mut session, "b");
+        let before = state(&session);
+
+        let intent = edit(&session);
+        session
+            .dispatch(intent)
+            .unwrap_or_else(|e| panic!("{name}: {}", e.message));
+        let after = state(&session);
+        assert_ne!(session.serialize(), MIXED, "{name} changed nothing");
+        selected_row(&session);
+
+        for _ in 0..2 {
+            session.dispatch(Intent::Undo).unwrap();
+            assert_eq!(state(&session), before, "undo {name}");
+            session.dispatch(Intent::Redo).unwrap();
+            assert_eq!(state(&session), after, "redo {name}");
+        }
+    }
+}
+
+#[test]
+fn cut_is_one_step() {
+    let mut session = load(MIXED);
+    let b = id(&session, "b");
+    assert_eq!(session.cut(b).unwrap(), "<b><c/><d/></b>");
+    session.dispatch(Intent::Undo).unwrap();
+    assert_eq!(session.serialize(), MIXED);
+    assert!(!session.snapshot(0..0).can_undo);
+}
+
+#[test]
+fn undo_and_redo_refuse_when_there_is_nothing_to_do() {
+    let mut session = load(MIXED);
+    for (intent, reason) in [
+        (Intent::Undo, "nothing to undo"),
+        (Intent::Redo, "nothing to redo"),
+    ] {
+        assert_eq!(session.dispatch(intent).unwrap_err().message, reason);
+    }
+}
+
+#[test]
+fn a_new_edit_drops_the_steps_that_could_be_redone() {
+    let mut session = load("<r><a/></r>");
+    let a = id(&session, "a");
+    session.dispatch(Intent::RenameTag(a, "b".into())).unwrap();
+    session.dispatch(Intent::Undo).unwrap();
+    assert!(session.snapshot(0..0).can_redo);
+    session.dispatch(Intent::RenameTag(a, "c".into())).unwrap();
+    assert!(!session.snapshot(0..0).can_redo);
+    assert!(session.dispatch(Intent::Redo).is_err());
+    assert_eq!(session.serialize(), "<r><c/></r>");
+}
+
+#[test]
+fn edits_that_change_nothing_and_view_changes_are_not_steps() {
+    let mut session = load(MIXED);
+    let (a, b) = (id(&session, "a k=\"1\""), id(&session, "b"));
+    for intent in [
+        Intent::SetAttribute(a, "k".into(), "1".into()),
+        Intent::RemoveAttribute(a, "absent".into()),
+        Intent::RenameAttribute(a, "k".into(), "k".into()),
+        Intent::RenameTag(b, "b".into()),
+        Intent::SelectNode(b),
+        Intent::ToggleCollapse(b),
+    ] {
+        session.dispatch(intent).unwrap();
+    }
+    let snapshot = session.snapshot(0..0);
+    assert!(!snapshot.can_undo && !snapshot.unsaved);
+}
+
+/// Swapping two identical Nodes leaves the text as it was, but not the ids.
+#[test]
+fn moving_past_an_identical_sibling_can_be_undone() {
+    let mut session = load("<r><a/><a/><b/></r>");
+    let first = select(&mut session, "a");
+    session
+        .dispatch(Intent::RenameTag(id(&session, "b"), "c".into()))
+        .unwrap();
+    let before = state(&session);
+    for _ in 0..2 {
+        session
+            .dispatch(Intent::Move(first, MoveDirection::Down))
+            .unwrap();
+    }
+    assert_eq!(session.serialize(), "<r><a/><c/><a/></r>");
+    for _ in 0..2 {
+        session.dispatch(Intent::Undo).unwrap();
+    }
+    assert_eq!(state(&session), before);
+}
+
+#[test]
+fn unsaved_follows_the_saved_state_through_undo_and_redo() {
+    let mut session = load("<r><a/></r>");
+    let a = id(&session, "a");
+    let rename = |to: &str| Intent::RenameTag(a, to.into());
+    let unsaved = |s: &Session| s.snapshot(0..0).unsaved;
+    assert!(!unsaved(&session));
+
+    session.dispatch(rename("b")).unwrap();
+    assert!(unsaved(&session));
+    session.mark_saved();
+    assert!(!unsaved(&session));
+    session.dispatch(rename("c")).unwrap();
+    assert!(unsaved(&session));
+    session.dispatch(Intent::Undo).unwrap();
+    assert!(!unsaved(&session));
+    session.dispatch(Intent::Undo).unwrap();
+    assert!(unsaved(&session));
+    session.dispatch(Intent::Redo).unwrap();
+    assert!(!unsaved(&session));
+
+    // Past the save, a new edit makes the saved state unreachable, even
+    // with the same number of steps applied.
+    session.dispatch(Intent::Undo).unwrap();
+    session.dispatch(rename("d")).unwrap();
+    assert!(unsaved(&session));
+    session.dispatch(Intent::Undo).unwrap();
+    assert!(unsaved(&session));
+}
+
+// --- Selection after an edit ----------------------------------------------
+
+fn selected_after(text: &str, start: &str, edit: impl Fn(NodeId) -> Intent) -> String {
+    let mut session = load(text);
+    let node = select(&mut session, start);
+    session.dispatch(edit(node)).unwrap();
+    selected_row(&session)
+}
+
+#[test]
+fn an_insert_selects_the_first_inserted_node() {
+    let text = "<r>\n  <a/>\n  <b/>\n</r>";
+    for (start, position) in [("a", Before), ("a", After), ("r", Inside)] {
+        let row = selected_after(text, start, |id| {
+            Intent::InsertNode(id, position, "<n/><m/>".into())
+        });
+        assert_eq!(row, "n", "{position:?}");
+    }
+}
+
+#[test]
+fn a_delete_selects_the_next_sibling_else_the_previous_else_the_parent() {
+    let text = "<r>\n  <a/>\n\n  <b/><!-- side -->\n  <c/>\n</r>";
+    assert_eq!(selected_after(text, "a", Intent::DeleteNode), "b");
+    assert_eq!(selected_after(text, "b", Intent::DeleteNode), "c");
+    // The comment beside b has no row, so it is skipped.
+    assert_eq!(selected_after(text, "c", Intent::DeleteNode), "b");
+    assert_eq!(
+        selected_after("<r>\n  <a/>\n</r>", "a", Intent::DeleteNode),
+        "r"
+    );
+}
+
+#[test]
+fn a_delete_keeps_a_selection_it_did_not_remove() {
+    let mut session = load("<r><a/><b><c/></b></r>");
+    let (a, b) = (id(&session, "a"), id(&session, "b"));
+    let r = select(&mut session, "r");
+    session.dispatch(Intent::DeleteNode(a)).unwrap();
+    assert_eq!(selected(&session), Some(r));
+    // Deleting the parent removes the selected child too.
+    select(&mut session, "c");
+    session.dispatch(Intent::DeleteNode(b)).unwrap();
+    assert_eq!(selected(&session), Some(r));
+}
+
+#[test]
+fn wrap_unwrap_remark_and_unremark_select_their_result() {
+    let text = "<r>\n  <a>\n    <b/>\n  </a>\n  <e></e>\n  <c/>\n</r>";
+    let wrap = |id| Intent::Wrap(id, "w".into());
+    assert_eq!(selected_after(text, "a", wrap), "w");
+    assert_eq!(selected_after(text, "a", Intent::Unwrap), "b");
+    assert_eq!(selected_after(text, "e", Intent::Unwrap), "c");
+    let remark = |id| Intent::Remark(vec![id]);
+    assert_eq!(selected_after(text, "c", remark), "<c/>");
+    let unremark = Intent::Unremark;
+    let commented = "<r>\n  <a/>\n  <!--<b/><c/>-->\n</r>";
+    assert_eq!(selected_after(commented, "<b/><c/>", unremark), "b");
+}
+
+#[test]
+fn moves_and_content_edits_keep_the_selection() {
+    let text = "<r>\n  <a/>\n  <b/>\n</r>";
+    let down = |id| Intent::Move(id, MoveDirection::Down);
+    assert_eq!(selected_after(text, "a", down), "a");
+    let rename = |id| Intent::RenameTag(id, "z".into());
+    assert_eq!(selected_after(text, "a", rename), "z");
+}
+
+/// A comment put right after a Node becomes its Trailing comment, and text
+/// can become hidden whitespace. Neither has a row.
+#[test]
+fn the_selection_goes_to_the_nearest_row_when_its_own_has_gone() {
+    let insert = |id| Intent::InsertNode(id, After, "<!--c-->".into());
+    assert_eq!(selected_after("<r><a/><b/></r>", "a", insert), "a");
+    let blank = |id| Intent::EditText(id, "\n".into());
+    assert_eq!(selected_after("<r><a/> <b/></r>", " ", blank), "b");
+}
+
+#[test]
+fn an_insert_into_a_closed_element_opens_it() {
+    let mut session = load("<r>\n  <a><b/></a>\n</r>");
+    let (r, a) = (id(&session, "r"), id(&session, "a"));
+    for node in [a, r] {
+        session.dispatch(Intent::ToggleCollapse(node)).unwrap();
+    }
+    session
+        .dispatch(Intent::InsertNode(a, Inside, "<n/>".into()))
+        .unwrap();
+    assert_eq!(selected_row(&session), "n");
+}
+
+// --- Whitespace -----------------------------------------------------------
+
+/// Inserts `<n/>` and checks the result; then deletes it again, which must
+/// give back `restored`.
+fn check_insert(text: &str, at: &str, position: InsertPosition, expected: &str, restored: &str) {
+    let mut session = load(text);
+    let target = id(&session, at);
+    session
+        .dispatch(Intent::InsertNode(target, position, "<n/>".into()))
+        .unwrap();
+    assert_eq!(session.serialize(), expected, "{position:?} {at}");
+    let inserted = id(&session, "n");
+    session.dispatch(Intent::DeleteNode(inserted)).unwrap();
+    assert_eq!(session.serialize(), restored, "delete after {position:?}");
+}
+
+#[test]
+fn an_insert_gets_its_own_line_and_deleting_it_leaves_no_trace() {
+    #[rustfmt::skip]
+    let cases = [
+        ("<r>\n  <a/>\n  <b/>\n</r>", "a", Before, "<r>\n  <n/>\n  <a/>\n  <b/>\n</r>"),
+        ("<r>\n  <a/>\n  <b/>\n</r>", "a", After, "<r>\n  <a/>\n  <n/>\n  <b/>\n</r>"),
+        ("<r>\n  <a/>\n  <b/>\n</r>", "b", Before, "<r>\n  <a/>\n  <n/>\n  <b/>\n</r>"),
+        ("<r>\n  <a/>\n  <b/>\n</r>", "b", After, "<r>\n  <a/>\n  <b/>\n  <n/>\n</r>"),
+        ("<r>\n  <a/>\n  <b/>\n</r>", "r", Inside, "<r>\n  <a/>\n  <b/>\n  <n/>\n</r>"),
+        // Tabs, and CRLF.
+        ("<r>\r\n\t<a/>\r\n</r>", "a", Before, "<r>\r\n\t<n/>\r\n\t<a/>\r\n</r>"),
+        ("<r>\r\n\t<a/>\r\n</r>", "a", After, "<r>\r\n\t<a/>\r\n\t<n/>\r\n</r>"),
+        // Blank lines above and below stay.
+        ("<r>\n\n  <a/>\n\n</r>", "a", Before, "<r>\n\n  <n/>\n  <a/>\n\n</r>"),
+        // A comment stays with the Node it belongs to.
+        ("<r>\n  <!--c-->\n  <a/>\n</r>", "a", Before, "<r>\n  <n/>\n  <!--c-->\n  <a/>\n</r>"),
+        // Inside a line nothing is added.
+        ("<r><a/> <b/></r>", "a", After, "<r><a/><n/> <b/></r>"),
+        ("<r><a/> <b/></r>", "b", Before, "<r><a/> <n/><b/></r>"),
+        ("<r>\n  <a/><b/>\n</r>", "a", After, "<r>\n  <a/><n/><b/>\n</r>"),
+        // Beside the root: no whitespace Nodes there.
+        ("<!--c-->\n<r/>\n", "r", Before, "<!--c-->\n<n/>\n<r/>\n"),
+    ];
+    for (text, at, position, expected) in cases {
+        if at == "r" && position == Before {
+            // Only one root is allowed, so a comment stands in for `<n/>`.
+            let mut session = load(text);
+            let r = id(&session, "r");
+            session
+                .dispatch(Intent::InsertNode(r, Before, "<!--n-->".into()))
+                .unwrap();
+            assert_eq!(session.serialize(), expected.replace("<n/>", "<!--n-->"));
+            let n = id(&session, "n");
+            session.dispatch(Intent::DeleteNode(n)).unwrap();
+            assert_eq!(session.serialize(), text);
+            continue;
+        }
+        check_insert(text, at, position, expected, text);
+    }
+}
+
+/// Only the insert is checked: deleting `<n/>` again takes the comment
+/// above it along (BACKLOG O45).
+#[test]
+fn an_insert_goes_after_the_trailing_comment_of_the_node_before_it() {
+    #[rustfmt::skip]
+    let cases = [
+        ("<r>\n  <a/><!--c-->\n</r>", "a", After, "<r>\n  <a/><!--c-->\n  <n/>\n</r>"),
+        ("<r>\n  <a/> <!--c-->\n</r>", "a", After, "<r>\n  <a/> <!--c-->\n  <n/>\n</r>"),
+        ("<r>\n  <a/> <!--c-->\n</r>", "r", Inside, "<r>\n  <a/> <!--c-->\n  <n/>\n</r>"),
+        ("<r>\n  <x/><!--c-->\n  <a/>\n</r>", "a", Before, "<r>\n  <x/><!--c-->\n  <n/>\n  <a/>\n</r>"),
+        ("<r>\n  <x/> <!--c-->\n  <a/>\n</r>", "a", Before, "<r>\n  <x/> <!--c-->\n  <n/>\n  <a/>\n</r>"),
+    ];
+    for (text, at, position, expected) in cases {
+        let mut session = load(text);
+        let target = id(&session, at);
+        session
+            .dispatch(Intent::InsertNode(target, position, "<n/>".into()))
+            .unwrap();
+        assert_eq!(session.serialize(), expected, "{position:?} {at}");
+    }
+}
+
+#[test]
+fn an_insert_into_an_empty_parent_goes_one_level_deeper() {
+    #[rustfmt::skip]
+    let cases = [
+        // The unit comes from the file.
+        ("<r>\n    <a></a>\n</r>", "a", "<r>\n    <a>\n        <n/>\n    </a>\n</r>", "<r>\n    <a>\n    </a>\n</r>"),
+        ("<r>\r\n\t<a>\r\n\t</a>\r\n</r>", "a", "<r>\r\n\t<a>\r\n\t\t<n/>\r\n\t</a>\r\n</r>", "<r>\r\n\t<a>\r\n\t</a>\r\n</r>"),
+        // Nothing to go by: two spaces.
+        ("<r></r>", "r", "<r>\n  <n/>\n</r>", "<r>\n</r>"),
+        // A parent inside a line stays on it.
+        ("<r><a></a></r>", "a", "<r><a><n/></a></r>", "<r><a></a></r>"),
+    ];
+    for (text, at, expected, restored) in cases {
+        check_insert(text, at, Inside, expected, restored);
+    }
+}
+
+#[test]
+fn plain_text_goes_in_as_typed() {
+    let mut session = load("<r>\n  <a></a>\n</r>");
+    let a = id(&session, "a");
+    session
+        .dispatch(Intent::InsertNode(a, Inside, "hi ".into()))
+        .unwrap();
+    assert_eq!(session.serialize(), "<r>\n  <a>hi </a>\n</r>");
+    assert_eq!(selected_row(&session), "hi ");
+}
+
+#[test]
+fn pasted_markup_loses_its_last_line_break() {
+    let mut session = load("<r>\n  <a/>\n</r>");
+    let a = id(&session, "a");
+    session
+        .dispatch(Intent::InsertNode(a, After, "<b>\n    <c/>\n</b>\n".into()))
+        .unwrap();
+    assert_eq!(
+        session.serialize(),
+        "<r>\n  <a/>\n  <b>\n    <c/>\n</b>\n</r>"
+    );
+}
+
+#[test]
+fn a_delete_takes_whole_lines() {
+    #[rustfmt::skip]
+    let cases = [
+        ("<r>\n  <a/>\n\n  <b/>\n\n  <c/>\n</r>", "b", "<r>\n  <a/>\n\n  <c/>\n</r>"),
+        ("<r>\n  <a/>\n\n  <b/>\n</r>", "b", "<r>\n  <a/>\n\n</r>"),
+        ("<r>\r\n  <a/>\r\n\r\n  <b/>\r\n</r>", "a", "<r>\r\n  <b/>\r\n</r>"),
+        // Spaces after the Node go too.
+        ("<r>\n  <a/>  \n  <b/>\n</r>", "a", "<r>\n  <b/>\n</r>"),
+        ("<r>\n  <!--c-->\n  <a/><!--d-->\n\n  <b/>\n</r>", "a", "<r>\n  <b/>\n</r>"),
+        // Text on the lines around it keeps its own line break.
+        ("<r>one\n  <a/>\n  two</r>", "a", "<r>one\n  two</r>"),
+        // Not alone on its line.
+        ("<r>\n  <a/><b/>\n</r>", "b", "<r>\n  <a/>\n</r>"),
+        ("<r>\n  <a/><b/>\n</r>", "a", "<r>\n  <b/>\n</r>"),
+        // Outside the root, where whitespace is not a Node; and first in
+        // the file, with no line break before it.
+        ("<?xml version=\"1.0\"?>\n<!--a-->\n<r/>\n", "a", "<?xml version=\"1.0\"?>\n<r/>\n"),
+        ("<r/>\n<!--a-->", "a", "<r/>"),
+        ("<!--a-->\n\n<r/>\n", "a", "<r/>\n"),
+    ];
+    for (text, at, expected) in cases {
+        let mut session = load(text);
+        if rows(&session).iter().all(|r| r.text != at) {
+            let r = id(&session, "r");
+            session.dispatch(Intent::ToggleCollapse(r)).unwrap();
+        }
+        let node = id(&session, at);
+        session.dispatch(Intent::DeleteNode(node)).unwrap();
+        assert_eq!(session.serialize(), expected, "from {text:?}");
+        assert_consistent(&session);
+        session.dispatch(Intent::Undo).unwrap();
+        assert_eq!(session.serialize(), text);
+    }
+}
+
+// --- Attributes -----------------------------------------------------------
+
+/// Runs one Attribute edit on the open tag `tag` (with and without a close
+/// tag) and compares the whole tag.
+fn check_attribute(tag: &str, edit: impl Fn(NodeId) -> Intent, expected: &str) {
+    for close in ["/>", "></a>"] {
+        let mut session = load(&format!("<r>{tag}{close}</r>"));
+        let a = rows(&session)[1].id;
+        session.dispatch(edit(a)).unwrap();
+        assert_eq!(session.serialize(), format!("<r>{expected}{close}</r>"));
+    }
+}
+
+fn set(name: &'static str, value: &'static str) -> impl Fn(NodeId) -> Intent {
+    move |id| Intent::SetAttribute(id, name.into(), value.into())
+}
+
+fn remove(name: &'static str) -> impl Fn(NodeId) -> Intent {
+    move |id| Intent::RemoveAttribute(id, name.into())
+}
+
+#[test]
+fn an_attribute_edit_changes_only_that_attribute() {
+    let tag = "<a k='say \"hi\"'\n   j = \"it's\"\n   m='1' ";
+    let rename = |id| Intent::RenameAttribute(id, "j".into(), "jj".into());
+    #[rustfmt::skip]
+    let edits: [(&dyn Fn(NodeId) -> Intent, &str); 6] = [
+        (&set("j", "2"), "<a k='say \"hi\"'\n   j = \"2\"\n   m='1' "),
+        (&set("n", "2"), "<a k='say \"hi\"'\n   j = \"it's\"\n   m='1'\n   n=\"2\" "),
+        (&rename, "<a k='say \"hi\"'\n   jj = \"it's\"\n   m='1' "),
+        (&remove("k"), "<a\n   j = \"it's\"\n   m='1' "),
+        (&remove("j"), "<a k='say \"hi\"'\n   m='1' "),
+        (&remove("m"), "<a k='say \"hi\"'\n   j = \"it's\" "),
+    ];
+    for (edit, expected) in edits {
+        check_attribute(tag, edit, expected);
+    }
+    check_attribute("<a", set("k", "1"), "<a k=\"1\"");
+}
+
+#[test]
+fn a_value_switches_quotes_only_when_it_has_to() {
+    check_attribute("<a k='1'", set("k", "say \"hi\""), "<a k='say \"hi\"'");
+    check_attribute("<a k='1'", set("k", "it's"), "<a k=\"it's\"");
+    check_attribute("<a k=\"1\"", set("k", "say \"hi\""), "<a k='say \"hi\"'");
+    check_attribute("<a", set("k", "say \"hi\""), "<a k='say \"hi\"'");
+
+    let mut session = load("<r><a k='1'/></r>");
+    let a = id(&session, "a k=\"1\"");
+    let both = set("k", "it's \"it\"")(a);
+    let err = session.dispatch(both).unwrap_err();
+    assert!(err.message.contains("&quot;"), "{}", err.message);
+    assert_eq!(session.serialize(), "<r><a k='1'/></r>");
+}
+
+// --- A long random sequence -----------------------------------------------
+
+/// The tree the Session holds is the one its own text gives.
+fn assert_consistent(session: &Session) {
+    let open_all = |session: &mut Session| {
+        while let Some(row) = rows(session)
+            .iter()
+            .find(|r| r.fold == Some(tagy_core::Fold::Collapsed))
+        {
+            session.dispatch(Intent::ToggleCollapse(row.id)).unwrap();
+        }
+        rows(session)
+            .iter()
+            .map(|r| (r.depth, r.kind, r.text.clone()))
+            .collect::<Vec<_>>()
+    };
+    let mut fresh = load(&session.serialize());
+    let fresh_rows = open_all(&mut fresh);
+    // Rows the live Session shows must appear in the fresh one, in order.
+    let mut fresh_rows = fresh_rows.iter();
+    for row in rows(session) {
+        assert!(
+            fresh_rows.any(|(d, k, t)| (*d, *k, t) == (row.depth, row.kind, &row.text)),
+            "row {row:?} is not in the reloaded document"
+        );
+    }
+    let mut ids: Vec<String> = rows(session)
+        .iter()
+        .map(|r| format!("{:?}", r.id))
+        .collect();
+    let count = ids.len();
+    ids.sort();
+    ids.dedup();
+    assert_eq!(ids.len(), count, "two rows share an id");
+}
+
+/// xorshift: the same sequence on every run and platform.
+struct Random(u64);
+
+impl Random {
+    fn below(&mut self, n: usize) -> usize {
+        self.0 ^= self.0 << 13;
+        self.0 ^= self.0 >> 7;
+        self.0 ^= self.0 << 17;
+        (self.0 % n as u64) as usize
+    }
+}
+
+fn random_intent(session: &Session, random: &mut Random) -> Intent {
+    let rows = rows(session);
+    let mut any = || rows[random.below(rows.len())].id;
+    let (id, other) = (any(), any());
+    let next = random.below(1000);
+    let position = [Before, After, Inside][next % 3];
+    let name = ["k", "j", "m"][next % 3].to_string();
+    match random.below(12) {
+        0 => Intent::EditText(id, format!("text é{next}")),
+        1 => Intent::RenameTag(id, format!("t{next}")),
+        2 => Intent::SetAttribute(id, name, ["1", "it's", "\"q\""][next % 3].into()),
+        3 => Intent::RemoveAttribute(id, name),
+        4 => Intent::RenameAttribute(id, name, "z".into()),
+        5 | 6 => Intent::InsertNode(id, position, format!("<n{next}>\n  x</n{next}>")),
+        7 => Intent::DeleteNode(id),
+        8 => Intent::Wrap(id, "w".into()),
+        9 => Intent::Unwrap(id),
+        10 => Intent::Move(id, [MoveDirection::Up, MoveDirection::Down][next % 2]),
+        _ => Intent::MoveTo(id, other, position),
+    }
+}
+
+/// Without Comments: moving a Node next to one can panic (BACKLOG O45).
+#[test]
+fn a_long_random_sequence_undoes_to_the_start_and_redoes_to_the_end() {
+    let text = MIXED
+        .replace("  <!--<note/>-->\n", "")
+        .replace(" <!-- side -->", "");
+    assert!(!text.contains("<!--"));
+    for seed in 1..=5 {
+        let mut random = Random(seed);
+        let mut session = load(&text);
+        let r = id(&session, "r");
+        session.dispatch(Intent::SelectNode(r)).unwrap();
+        let mut texts = vec![session.serialize()];
+        for _ in 0..300 {
+            let intent = random_intent(&session, &mut random);
+            let before = session.serialize();
+            let could_undo = session.snapshot(0..0).can_undo;
+            if session.dispatch(intent.clone()).is_err() {
+                assert_eq!(session.serialize(), before, "a refusal changed the text");
+                assert_eq!(session.snapshot(0..0).can_undo, could_undo);
+                continue;
+            }
+            assert_consistent(&session);
+            let after = format!("{before}\n=> {intent:?}\n=> {}", session.serialize());
+            assert!(selected(&session).is_some(), "no selection: {after}");
+            selected_row(&session);
+            if session.serialize() != before {
+                texts.push(session.serialize());
+            }
+        }
+        assert!(texts.len() > 50, "seed {seed}: only {} edits", texts.len());
+
+        let first_ids = |s: &Session| rows(s).iter().map(|r| r.id).collect::<Vec<_>>();
+        let end = (session.serialize(), first_ids(&session));
+        while session.snapshot(0..0).can_undo {
+            session.dispatch(Intent::Undo).unwrap();
+            assert_consistent(&session);
+        }
+        assert_eq!(session.serialize(), text);
+        assert!(!session.snapshot(0..0).unsaved);
+        let fresh = load(&text);
+        assert_eq!(id(&session, "r"), id(&fresh, "r"));
+        while session.snapshot(0..0).can_redo {
+            session.dispatch(Intent::Redo).unwrap();
+            assert_consistent(&session);
+        }
+        assert_eq!(session.serialize(), end.0);
+        assert_eq!(first_ids(&session), end.1);
+    }
+}
+
+#[test]
+fn the_detail_panel_follows_an_undone_edit() {
+    let mut session = load("<r><a/></r>");
+    let a = select(&mut session, "a");
+    session.dispatch(set("k", "1")(a)).unwrap();
+    session.dispatch(Intent::Undo).unwrap();
+    let body = session.snapshot(0..0).selection.unwrap().detail.body;
+    assert_eq!(
+        body,
+        DetailBody::Element {
+            tag: "a".into(),
+            attributes: vec![]
+        }
+    );
+}

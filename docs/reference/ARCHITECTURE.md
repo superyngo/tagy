@@ -43,21 +43,13 @@ No `tagy-ffi`, `web/`, or `tagy-tauri` yet — each lands with the plan that fir
   and projects the same way, then `structural_replace` carries every untouched Node's old id
   across the edit (locating it by `locate`'s index path, since the fresh reparse's ids are
   meaningless) and `splice` assigns fresh ids, recursively, to the one parent/range the edit
-  actually touched. `splice` also tolerates five special shapes, ahead of that default: a delete
-  whose two immediate neighbors are both plain Text Nodes merges them into one on reparse (two
-  text runs joining once whatever separated them is gone) — `merge_boundary_text` carries it
-  rather than refusing it; a delete of a target plus a hidden-whitespace sibling right after it
-  (§Extent's **Trailing blank lines**, M9) gets swallowed with it — `blank_trim_shape` carries
-  the surviving sibling's id forward, or (mirroring `merge_boundary_text`'s own boundary check)
-  the *other* neighbor's id when that neighbor is also plain Text and merges in on reparse;
-  `trailing_blank_run_len` is the one new helper, returning the byte length of the blank-line run
-  to swallow from a hidden-whitespace Node's own content (0 when it has fewer than two line
-  breaks, the ordinary one-line separator `merge_boundary_text` already covers). `blank_trim_shape`
-  only ever looks at `old_range`'s last Node and what sits immediately outside `old_range`, so a
-  wider `old_range` that also swallows one or more leading comments ahead of the target (§Extent's
-  **leading comments**, M10) needs no change there — `is_comment` is M10's one new helper, used in
-  `session.rs` to scan backward for a Comment-plus-separator chain stacked above a delete's
-  target; a `Wrap`/`Unwrap` of a single Node — `wrap_shape`/`unwrap_shape`
+  actually touched. `splice` also tolerates special shapes, ahead of that default: a removal, whose
+  spliced-out text may reach into the plain Text on either side (a delete's line break, indentation
+  and **Trailing blank lines**) and joins what is left of the two — `removal_shape` (M22) carries
+  the left one's id, or the right one's when nothing of the left is left;
+  `trailing_blank_run_len` returns the byte length of the blank-line run in a hidden-whitespace
+  Node's own content (0 when it has fewer than two line breaks);
+  a `Wrap`/`Unwrap` of a single Node — `wrap_shape`/`unwrap_shape`
   (M5) carry the surviving Node(s)' ids across the shape change, `unwrap_shape` additionally
   tolerating the same kind of boundary text merge at either (or both) edges of the hoisted
   children, since hoisting them can newly put a plain Text child next to a plain Text Node that
@@ -74,7 +66,7 @@ No `tagy-ffi`, `web/`, or `tagy-tauri` yet — each lands with the plan that fir
   one side needs widening") forward for its own Trailing blank lines, via `widen_for_trailing_
   blank` (M9/M12, unchanged) — the captured run merges into the untouched separator between the
   swapped pair when one exists (carrying *that* separator's own old id, the same "surviving
-  neighbor" convention `blank_trim_shape` already established), or stands alone with a fresh id
+  neighbor" convention `removal_shape` follows), or stands alone with a fresh id
   when the pair is directly adjacent. `move_leading_comments_shape` (M15) handles the other case
   neither of those does: when `mv`'s own swap widens `lo`'s own start backward and `hi`'s own
   matching ahead, each past its own leading-comment chain (`edit::widen_for_leading_comments`,
@@ -129,11 +121,20 @@ No `tagy-ffi`, `web/`, or `tagy-tauri` yet — each lands with the plan that fir
   check needed, since prepending a Comment's own markup delimiter can't merge with adjacent Text
   the way M12's plain-Text Trailing-blank-line tail could (see the M13 plan, "Why always
   carried, no best-effort drop needed"). No new `splice` shape for either: the removal side
-  still matches `blank_trim_shape` exactly as `delete_node` does, and `MoveTo`'s insertion stays
+  still matches `removal_shape` exactly as `delete_node` does, and `MoveTo`'s insertion stays
   a 0-width splice `splice`'s own default path already handles.
+- `src/history.rs`: undo and redo (M22). A `Step` is the changed stretch of the text and of the
+  document-order id list, before and after, plus both selections; it is found by comparing the two
+  documents, so no Intent needs undo code of its own. Undo puts the text back, reparses, and hands
+  the stored ids out again. Also tracks which step was last saved.
 - `src/session.rs` / `src/snapshot.rs`: the Session seam — the only public surface (`Session::
-  load`, `dispatch`, `snapshot`, `serialize`, `copy`, `cut`, `trailing_comment`) and the
-  Snapshot/View row shapes hosts read. The Snapshot also carries the selection (M21): its index
+  load`, `dispatch`, `snapshot`, `serialize`, `mark_saved`, `copy`, `cut`, `trailing_comment`) and
+  the Snapshot/View row shapes hosts read. Every edit ends in `Session::commit`, which records the
+  undo step, moves the selection to a Node with a View row, and opens closed ancestors (M22).
+  `placed_insert` and `whole_lines` give an inserted Node its own indented line and take a deleted
+  one's whole lines; `MoveTo` uses neither. The Attribute Intents change only that Attribute's
+  bytes, found by `project::attribute_spans`. The Snapshot carries `can_undo`, `can_redo` and
+  `unsaved`. The Snapshot also carries the selection (M21): its index
   among all rows, the Breadcrumb, and the Detail panel content, for every Node kind;
   `ToggleCollapse` moves the selection to the collapsed Element when it would hide it. Current scope: one Source format (XML, strict parse).
   Intents: `SelectNode`/
@@ -305,6 +306,9 @@ Uses only the public **Session** interface and keeps no copy of document state.
   confirming this is byte-for-byte M15's own swap.
 - `tests/snapshot.rs`: Session-seam tests for the M21 Snapshot — fold state, selection, Breadcrumb,
   Detail panel content.
+- `tests/editing.rs`: Session-seam tests for M22 — undo and redo of every Intent, selection,
+  whitespace, Attributes, and long random edit sequences from fixed seeds, without **Comments**
+  until BACKLOG O45 is fixed.
 - `tests/no_fs_gate.rs`: fails if `tagy-core`'s runtime code uses `std::fs`, `std::process`, or
   `std::env`.
 - Unit tests under `src/syntax/xml.rs`, `src/tree/project.rs`, and `src/tree/view.rs` cover parser

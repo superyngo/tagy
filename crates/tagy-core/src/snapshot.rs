@@ -18,6 +18,11 @@ pub struct Snapshot {
     pub total_rows: usize,
     /// `None` when nothing is selected, or the selected Node is gone.
     pub selection: Option<Selection>,
+    pub can_undo: bool,
+    pub can_redo: bool,
+    /// The document differs from what was loaded or last saved
+    /// (`Session::mark_saved`).
+    pub unsaved: bool,
 }
 
 /// One row of the flattened Document tree. An Element row shows the tag and

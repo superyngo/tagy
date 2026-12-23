@@ -4,6 +4,7 @@
 
 ### 2026-12-23
 
+- feat: tagy-core M22 — undo, redo, and edits that are safe to save; close O28, O42, O43, open O45, O46 — every edit is one undo step that restores text, IDs and selection; `Snapshot` tells `can_undo`, `can_redo`, `unsaved`; the selection always lands on a visible row; inserts get their own indented line, deletes take whole lines, Attribute edits leave the other Attributes alone
 - fix: content edits after a structural edit; close O41 — `edit::apply` compared freshly numbered IDs with the live ones, so after any insert, delete or move every text, tag, Attribute, Comment and Declaration edit was refused; M22 plan approved
 - docs: draft tagy-core M22 plan (undo, redo, safe edits), open O40–O44 — step 3 splits into core (O28) and TUI (O40); diagnosis of O41, content edits refused after any structural edit; awaiting approval before code starts
 - feat: tagy-tui 1 — read-only terminal host; close O27, open O37–O39 — `tagy <FILE>` browses an XML file: tree, Detail panel, Breadcrumb, key hints; one region under 60 columns; load errors as `file:line:column`; a question above 50 MB; a key on a 10 MB file draws in under 50 ms. Mouse, panel width and languages are left for later

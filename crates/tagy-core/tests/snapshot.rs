@@ -142,12 +142,14 @@ fn a_selected_node_under_a_collapsed_element_has_no_row() {
 }
 
 #[test]
-fn deleting_the_selected_node_leaves_no_selection() {
+fn deleting_the_selected_node_selects_its_neighbor() {
     let mut session = load("<r><a/><b/></r>");
     let a = row(&session, "a").id;
+    let b = row(&session, "b").id;
     select(&mut session, a);
     session.dispatch(Intent::DeleteNode(a)).unwrap();
-    assert_eq!(session.snapshot(0..0).selection, None);
+    let selection = session.snapshot(0..0).selection.unwrap();
+    assert_eq!((selection.id, selection.row), (b, Some(1)));
 }
 
 #[test]
