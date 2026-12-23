@@ -84,7 +84,7 @@ What tagy proposes:
 | Error | Proposed change |
 |---|---|
 | no end tag | put it in before the end tag that closes the **Element** around it, or at the end |
-| an end tag that closes nothing | take it out |
+| an end tag that closes nothing | take it out, or correct it when it is nearly the open **Element**'s name |
 | an **Attribute** value without quotes, or without its closing quote | put them in |
 | an **Attribute** without a value | give it its own name as value, as HTML does |
 | the same **Attribute** twice | take out the second |
@@ -176,7 +176,7 @@ Each ends in one commit with its docs.
       verify: tests first. Random text edits, each with Apply, undo and redo, give the same tree as
       a new load and distinct IDs; unchanged **Nodes** keep theirs; caret to **Node** and back on
       nested, mixed and CRLF files.
-- [ ] **3. Core: Repair.** Rule 7 and the table. → verify: a test for each row of the table and for
+- [x] **3. Core: Repair.** Rule 7 and the table. → verify: a test for each row of the table and for
       each error without a proposal; every single-character deletion from the test files gives a
       proposal that parses, or none, and never a crash; the same on the W3C files that are not
       well-formed, with the share that gets a proposal reported.

@@ -1,7 +1,7 @@
 //! Nesting has a limit: the parser and every walk over the tree call
 //! themselves for each level, and a crash would lose unsaved work.
 
-use tagy_core::{InsertPosition, Intent, LoadError, NodeId, Session};
+use tagy_core::{InsertPosition, Intent, NodeId, Session};
 
 const LIMIT: usize = 1000;
 
@@ -10,14 +10,18 @@ fn nested(levels: usize) -> String {
 }
 
 fn load(text: &str) -> Session {
-    Session::load(text, "deep.xml").expect("loads")
+    let session = Session::load(text, "deep.xml").expect("opens");
+    assert_eq!(session.errors(), []);
+    session
 }
 
-fn message(result: Result<Session, LoadError>) -> (usize, String) {
-    match result {
-        Err(LoadError::NotWellFormed { pos, message }) => (pos, message),
-        other => panic!("expected an error, got {other:?}"),
-    }
+/// The column and reason of the error that leaves no way to go on.
+fn error(text: &str) -> (usize, String) {
+    let session = Session::load(text, "deep.xml").expect("opens");
+    let snapshot = session.snapshot(0..0);
+    assert!(snapshot.repair.is_none() && snapshot.raw.is_some_and(|raw| !raw.has_tree));
+    let error = session.errors().pop().expect("an error");
+    (error.column, error.message)
 }
 
 /// The innermost Element, the last one with a row.
@@ -29,17 +33,17 @@ fn innermost(session: &Session) -> NodeId {
 #[test]
 fn a_level_too_many_is_an_error_at_that_tag() {
     load(&nested(LIMIT));
-    let (pos, message) = message(Session::load(&nested(LIMIT + 1), "deep.xml"));
-    assert_eq!(pos, LIMIT * "<a>".len());
+    let (column, message) = error(&nested(LIMIT + 1));
+    assert_eq!(column, LIMIT * "<a>".len() + 1);
     assert_eq!(message, "more than 1000 Elements inside each other");
 }
 
 /// The two files that crashed the release build.
 #[test]
 fn very_deep_files_are_errors() {
-    message(Session::load(&nested(18_000), "deep.xml"));
+    error(&nested(18_000));
     let unclosed = format!("<r>{}</r>", "line<br>".repeat(30_000));
-    message(Session::load(&unclosed, "deep.xml"));
+    error(&unclosed);
 }
 
 /// In a debug build and on a test's 2 MB stack, both the tightest there is.

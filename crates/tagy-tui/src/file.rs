@@ -53,13 +53,16 @@ impl File {
         self.crlf = text
             .find('\n')
             .is_some_and(|newline| text[..newline].ends_with('\r'));
-        Session::load(text, &self.name).map_err(|error| match error {
-            LoadError::UnrecognizedExtension => ": only .xml files open for now".into(),
-            LoadError::NotWellFormed { pos, message } => {
-                let (line, column) = line_column(text, pos);
-                format!(":{line}:{column}: {message}")
-            }
-        })
+        let session = Session::load(text, &self.name).map_err(|error| match error {
+            LoadError::UnrecognizedExtension => ": only .xml files open for now",
+        })?;
+        match session.errors().first() {
+            Some(error) => Err(format!(
+                ":{}:{}: {}",
+                error.line, error.column, error.message
+            )),
+            None => Ok(session),
+        }
     }
 
     /// Writes beside the target, then renames over it: a crash leaves the old
@@ -128,20 +131,6 @@ fn link_target(path: &Path) -> PathBuf {
         path = path.parent().unwrap_or(Path::new("")).join(next);
     }
     path
-}
-
-/// 1-based line and column, in characters, of a byte offset.
-fn line_column(text: &str, pos: usize) -> (usize, usize) {
-    let before = &text.as_bytes()[..pos.min(text.len())];
-    let line = before.iter().filter(|&&byte| byte == b'\n').count() + 1;
-    let column = before
-        .iter()
-        .rev()
-        .take_while(|&&byte| byte != b'\n')
-        .filter(|&&byte| byte & 0xC0 != 0x80)
-        .count()
-        + 1;
-    (line, column)
 }
 
 #[cfg(test)]
@@ -241,13 +230,5 @@ mod tests {
         assert!(file.save("<b/>", false).is_ok());
         assert!(link.symlink_metadata().unwrap().is_symlink());
         assert_eq!(std::fs::read(&real.path).unwrap(), b"<b/>");
-    }
-
-    #[test]
-    fn line_and_column_count_characters() {
-        assert_eq!(line_column("<a>\n  <b></a>", 9), (2, 6));
-        assert_eq!(line_column("一二x", 6), (1, 3));
-        assert_eq!(line_column("a", 99), (1, 2));
-        assert_eq!(line_column("", 0), (1, 1));
     }
 }

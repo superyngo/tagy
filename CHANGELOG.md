@@ -4,6 +4,7 @@
 
 ### 2026-12-23
 
+- feat: propose a repair for a file that is not well-formed, in the core — `tagy` itself still prints the first error, until its screen is there
 - feat: edit the document as text in the core — the Raw pane's buffer, Apply and Cancel, and the Node at the caret
 - fix: refuse nesting deeper than 1000 levels instead of crashing; close O51 — a very deep file, or one with many unclosed tags, overflowed the stack
 - docs: draft the Raw pane and Repair plan (tagy-core M26, tagy-tui 4) — records a crash on deep nesting (O51)

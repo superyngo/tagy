@@ -66,7 +66,7 @@ fn a_file_that_is_not_utf8_is_refused() {
 #[test]
 fn a_file_that_does_not_parse_gives_line_and_column() {
     let path = file("bad.xml", b"<a>\n  <b></a>");
-    fails(&path, &format!("{path}:2:6: expected </b>, found </a>"));
+    fails(&path, &format!("{path}:2:3: <b> has no end tag"));
 }
 
 #[test]

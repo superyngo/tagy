@@ -24,6 +24,9 @@ pub(crate) struct Buffer {
     applied: usize,
     /// Whether the next letter may join the last step.
     open: bool,
+    /// Where the text did not parse, and why. They move with the text around
+    /// them until the next Apply.
+    errors: Vec<(usize, String)>,
 }
 
 impl Buffer {
@@ -35,7 +38,23 @@ impl Buffer {
             steps: Vec::new(),
             applied: 0,
             open: false,
+            errors: Vec::new(),
         }
+    }
+
+    /// Marks the errors, in source order, and puts the caret at the first.
+    pub fn mark(&mut self, errors: Vec<(usize, String)>) {
+        if let Some((first, _)) = errors.first() {
+            self.caret = *first;
+        }
+        self.errors = errors;
+    }
+
+    /// The first error in `line`, which is a line's place.
+    pub fn error_in(&self, line: &Range<usize>) -> Option<&str> {
+        let first = self.errors.partition_point(|(at, _)| *at < line.start);
+        let (at, message) = self.errors.get(first)?;
+        (*at <= line.end).then_some(message)
     }
 
     /// Shows `document` again and forgets what was typed. The caret stays as
@@ -145,6 +164,13 @@ impl Buffer {
         let breaks = new.match_indices('\n');
         self.lines
             .splice(first..last, breaks.map(|(i, _)| range.start + i + 1));
+        for (at, _) in &mut self.errors {
+            if *at >= range.end {
+                *at = at.wrapping_add_signed(growth);
+            } else if *at > range.start {
+                *at = range.start;
+            }
+        }
         self.caret = range.start + new.len();
         debug_assert_eq!(self.lines, line_starts(self.text(document)));
     }

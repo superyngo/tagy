@@ -18,7 +18,8 @@ No `tagy-ffi`, `web/`, or `tagy-tauri` yet — each lands with the plan that fir
 - `src/syntax/`: the rowan syntax layer. `mod.rs` holds the `SyntaxKind` vocabulary and the
   `rowan::Language` impl (one vocabulary per Source format; XML-only so far). `xml.rs` is a
   hand-written strict-mode XML lexer/parser, ported from `spike/parse/src/xml.rs`'s strict
-  profile — well-formedness only, no DTD validation, no lenient/Repair healing yet. More than
+  profile — well-formedness only, no DTD validation. `faults` runs the same parser past every error with a sure
+  fix, for a **Repair**. More than
   `MAX_DEPTH` (1,000) Elements inside each other is an error: the parser and the walks over the
   tree recurse, and a part parsed for an edit counts the levels around it.
 - `src/tree/`: the Document tree. `node.rs` defines `Node`/`NodeId`/`NodeKind` (W8, §Document
@@ -150,6 +151,12 @@ No `tagy-ffi`, `web/`, or `tagy-tauri` yet — each lands with the plan that fir
   `Part` to undo. `match_ids` keeps the id of a Node with the same text, and of an Element with the
   same open tag, or tag. `Session::path_at` gives the Node at the caret; its ancestors open only on
   `ShowTree`. The **Snapshot** then has `raw` instead of rows, for the lines in the window.
+- `src/repair.rs`: the **Repair** proposal (M26): every error with its line and column, the text with
+  all fixes made, which the strict parser has to accept or there is no proposal, and the rows that
+  show it, built only for the window. `Session::load` opens any text: without a tree (`nodes` is
+  empty) either `Session::repair` waits for `AcceptRepair` or `DeclineRepair`, or the **Raw pane** has
+  the errors marked. The first tree has no undo step before it. `Session::errors` is for a host that
+  cannot ask.
 - `src/session.rs` / `src/snapshot.rs`: the Session seam — the only public surface (`Session::
   load`, `dispatch`, `snapshot`, `serialize`, `mark_saved`, `copy`, `cut`, `trailing_comment`) and
   the Snapshot/View row shapes hosts read. Every edit ends in `Session::finish`, which records the
@@ -353,6 +360,8 @@ Uses only the public **Session** interface and keeps no copy of document state.
   whitespace, Attributes, and long random edit sequences from fixed seeds.
 - `tests/raw.rs`: the **Raw pane** — typing, undo, ids, the caret's Node, and random changes of the
   text, each compared with a new load in a debug build.
+- `tests/repair.rs`: every error with its fix, the rows, accepting and declining, and that every
+  proposal parses, for thousands of broken texts; the W3C ones with `--include-ignored`.
 - `tests/siblings.rs`: every list of up to four siblings, with every structural Intent on every row,
   undone and redone; an ignored test does five (M24).
 - `tests/no_fs_gate.rs`: fails if `tagy-core`'s runtime code uses `std::fs`, `std::process`, or

@@ -158,6 +158,14 @@ impl History {
         }
     }
 
+    /// For a document that is not what is on disk.
+    pub fn never_saved() -> Self {
+        Self {
+            saved: None,
+            ..Self::new()
+        }
+    }
+
     /// Records one edit, made in `parts`, and drops the steps that could be
     /// redone.
     pub fn record(

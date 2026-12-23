@@ -86,7 +86,8 @@ fn unrecognized_extension_is_a_load_error() {
 }
 
 #[test]
-fn malformed_xml_is_a_load_error() {
-    let err = Session::load("<a><b></a>", "file.xml").unwrap_err();
-    assert!(matches!(err, LoadError::NotWellFormed { .. }));
+fn malformed_xml_waits_for_an_answer() {
+    let session = Session::load("<a><b></a>", "file.xml").unwrap();
+    assert!(session.snapshot(0..0).repair.is_some());
+    assert_eq!(session.errors().len(), 1);
 }

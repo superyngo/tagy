@@ -25,17 +25,19 @@
 //! Node-only like `Move`'s own `Up`/`Down` — see
 //! `docs/plan/2026-12-09-tagy-core-m11-plan.md`. M22 adds `Undo`/`Redo`, a
 //! selection that follows every edit, and edits that keep the file's
-//! layout — see `docs/plan/2026-12-23-tagy-core-m22-plan.md`. A file
-//! that does not parse, or whose extension isn't recognized, is still a
-//! hard load error — Repair and real Dialect detection are later work (see
-//! `docs/plan/2026-12-07-tagy-core-m1-plan.md`, "Not in M1").
+//! layout — see `docs/plan/2026-12-23-tagy-core-m22-plan.md`. M26 adds the
+//! **Raw pane** and **Repair** — see
+//! `docs/plan/2026-12-23-raw-pane-repair-plan.md`. A file whose extension
+//! isn't recognized is still a hard load error: real Dialect detection is
+//! later work.
 
 use crate::buffer::Buffer;
 use crate::edit::{self, children_at, node_at, Edit, Refusal, Run, Splice};
 use crate::history::{History, Part};
+use crate::repair::{self, Repair};
 use crate::snapshot::{
-    Crumb, Detail, DetailBody, RawLine, RawPane, SearchState, Selection, Snapshot, TrailingComment,
-    ViewRow,
+    Crumb, Detail, DetailBody, RawLine, RawPane, SearchState, Selection, Snapshot, TextError,
+    TrailingComment, ViewRow,
 };
 use crate::syntax::xml;
 use crate::tree::node::{Found, LeafKind, Node, NodeId, NodeKind};
@@ -49,8 +51,6 @@ use std::ops::Range;
 pub enum LoadError {
     /// `file_name`'s extension isn't recognized (M1: only `.xml`).
     UnrecognizedExtension,
-    /// The file is not well-formed XML.
-    NotWellFormed { pos: usize, message: String },
 }
 
 /// M1's read-only Intents (select, toggle collapse) plus M2/M3's content-
@@ -166,11 +166,19 @@ pub enum Intent {
     /// unless something typed is not applied yet.
     MoveCaret(usize),
     /// Makes the text of the **Raw pane** the document, as one undo step.
-    /// Every Node whose text is still there keeps its id. Refused when the
-    /// text does not parse.
+    /// Every Node whose text is still there keeps its id. When the text does
+    /// not parse, a **Repair** waits for an answer (`Snapshot::repair`) and
+    /// the document stays as it is; without one to propose this is refused,
+    /// with the errors marked.
     Apply,
     /// Drops what was typed since the last `Apply`.
     Cancel,
+    /// Makes the repaired text the document: a new one after opening, which
+    /// is not saved yet, or one undo step after an `Apply`.
+    AcceptRepair,
+    /// Goes to the **Raw pane** with the text as it was and its errors
+    /// marked.
+    DeclineRepair,
     /// Marks the spaces and tabs at the end of each line, or stops.
     ToggleWhitespace,
 }
@@ -244,38 +252,115 @@ pub struct Session {
     /// While the **Raw pane** is shown.
     raw: Option<Buffer>,
     whitespace_shown: bool,
+    /// While it waits for an answer.
+    repair: Option<Repair>,
 }
 
 impl Session {
+    /// Opens any text. One that is not well-formed has no tree yet: a
+    /// **Repair** waits for an answer, or, without one to propose, the **Raw
+    /// pane** shows the text with its errors marked.
     pub fn load(text: &str, file_name: &str) -> Result<Self, LoadError> {
         if !file_name.ends_with(".xml") {
             return Err(LoadError::UnrecognizedExtension);
         }
-        let result = xml::parse(text);
-        if let Some(err) = result.error {
-            return Err(LoadError::NotWellFormed {
-                pos: err.pos,
-                message: err.message,
-            });
-        }
-        let root = xml::syntax_node(result.green);
-        let (nodes, next_id) = project::project(&root);
-        Ok(Self {
+        let mut session = Self {
             text: text.to_string(),
-            nodes,
+            nodes: Vec::new(),
             collapse: CollapseState::default(),
             search: Search::default(),
             filter: None,
             selected: None,
             selected_path: Vec::new(),
-            next_id,
+            next_id: 0,
             history: History::new(),
             raw: None,
             whitespace_shown: false,
-        })
+            repair: None,
+        };
+        if let Err(errors) = session.first_tree(text) {
+            // The Raw pane marks them; the reason is no refusal here.
+            let _ = session.propose(text, errors);
+        }
+        Ok(session)
+    }
+
+    /// Makes `text` the document and gives it its first tree.
+    fn first_tree(&mut self, text: &str) -> Result<(), xml::XmlError> {
+        let result = xml::parse(text);
+        if let Some(error) = result.error {
+            return Err(error);
+        }
+        (self.nodes, self.next_id) = project::project(&xml::syntax_node(result.green));
+        if self.text != text {
+            self.text = text.to_string();
+        }
+        self.search.count_all(&mut self.nodes, &self.text);
+        Ok(())
+    }
+
+    /// Asks about a **Repair** of `text`, which does not parse. Without one,
+    /// marks the errors in the **Raw pane** and refuses.
+    fn propose(&mut self, text: &str, error: xml::XmlError) -> Result<(), Refusal> {
+        let errors = repair::find(text);
+        if errors.repair.is_some() {
+            self.repair = errors.repair;
+            return Ok(());
+        }
+        let first = errors.list.first();
+        let message = first.map_or(error.message, |(_, first)| {
+            format!("line {}: {}", first.line, first.message)
+        });
+        self.mark(errors);
+        Err(refusal(message))
+    }
+
+    /// Shows the **Raw pane** with `errors` marked.
+    fn mark(&mut self, errors: repair::Errors) {
+        let list = errors.list.into_iter();
+        let list = list.map(|(at, error)| (at, error.message)).collect();
+        let text = &self.text;
+        self.raw.get_or_insert_with(|| Buffer::new(text)).mark(list);
+    }
+
+    fn has_tree(&self) -> bool {
+        !self.nodes.is_empty()
+    }
+
+    /// Why the opened text has no tree, in source order; empty when it has
+    /// one. For a host that cannot ask about a **Repair**.
+    pub fn errors(&self) -> Vec<TextError> {
+        if self.has_tree() {
+            return Vec::new();
+        }
+        let list = repair::find(&self.text).list.into_iter();
+        list.map(|(_, error)| error).collect()
+    }
+
+    fn accept_repair(&mut self) -> Result<(), Refusal> {
+        let repair = self.repair.take().ok_or_else(no_repair)?;
+        let caret = self.raw.as_ref().map_or(0, Buffer::caret);
+        self.apply_text(&repair.text, repair.moved(caret))
+    }
+
+    fn decline_repair(&mut self) -> Result<(), Refusal> {
+        self.repair.take().ok_or_else(no_repair)?;
+        let text = self
+            .raw
+            .as_ref()
+            .map_or(&*self.text, |b| b.text(&self.text));
+        let errors = repair::find(text);
+        self.mark(errors);
+        Ok(())
     }
 
     pub fn dispatch(&mut self, intent: Intent) -> Result<(), Refusal> {
+        if self.repair.is_some() {
+            let answers = matches!(intent, Intent::AcceptRepair | Intent::DeclineRepair);
+            if !answers {
+                return Err(refusal("accept or decline the changes first"));
+            }
+        }
         if intent.edits_tree() {
             self.check_applied()?;
         }
@@ -408,9 +493,14 @@ impl Session {
             Intent::Cancel => {
                 let buffer = self.raw.as_mut().ok_or_else(no_raw_pane)?;
                 buffer.reset(&self.text);
+                if !self.has_tree() {
+                    self.mark(repair::find(&self.text));
+                }
                 self.select_at_caret();
                 Ok(())
             }
+            Intent::AcceptRepair => self.accept_repair(),
+            Intent::DeclineRepair => self.decline_repair(),
             Intent::ToggleWhitespace => {
                 self.whitespace_shown = !self.whitespace_shown;
                 Ok(())
@@ -430,6 +520,9 @@ impl Session {
 
     fn show_tree(&mut self) -> Result<(), Refusal> {
         self.check_applied()?;
+        if !self.has_tree() {
+            return Err(refusal("there is no tree until the errors are fixed"));
+        }
         self.raw = None;
         // The Raw pane selects Nodes without opening the tree around them.
         if let Some(path) = self.selected.and_then(|id| self.locate(id).ok()) {
@@ -460,13 +553,30 @@ impl Session {
 
     fn apply_buffer(&mut self) -> Result<(), Refusal> {
         let buffer = self.raw.as_ref().ok_or_else(no_raw_pane)?;
-        let caret = buffer.caret();
-        let new_text = buffer.text(&self.text);
-        let edit = edit::apply_text(&self.text, &self.nodes, new_text, &mut self.next_id);
-        let Some(edit) = edit.map_err(|error| refusal(error.message))? else {
-            // What was typed is what was there: nothing to apply.
+        let new_text = buffer.text(&self.text).to_string();
+        self.apply_text(&new_text, buffer.caret())
+    }
+
+    /// Makes `new_text` the document, with the caret of the **Raw pane** at
+    /// `caret`.
+    fn apply_text(&mut self, new_text: &str, caret: usize) -> Result<(), Refusal> {
+        if !self.has_tree() {
+            if let Err(error) = self.first_tree(new_text) {
+                return self.propose(new_text, error);
+            }
+            // The text before it has no tree to go back to.
+            self.history = History::never_saved();
             self.document_changed(caret);
             return Ok(());
+        }
+        let edit = edit::apply_text(&self.text, &self.nodes, new_text, &mut self.next_id);
+        let edit = match edit {
+            Ok(Some(edit)) => edit,
+            Ok(None) => {
+                self.document_changed(caret);
+                return Ok(());
+            }
+            Err(error) => return self.propose(new_text, error),
         };
         let part = Part::make(&mut self.text, &mut self.nodes, &self.search, edit);
         let path = self.path_at(caret);
@@ -1841,9 +1951,9 @@ impl Session {
     /// Session seam); a strict subset of the spec's full Snapshot, see
     /// `crate::snapshot`.
     pub fn snapshot(&self, range: Range<usize>) -> Snapshot {
-        let all = match self.raw {
-            Some(_) => Vec::new(),
-            None => view::rows(&self.nodes, &self.view()),
+        let all = match self.raw.is_some() || self.repair.is_some() {
+            true => Vec::new(),
+            false => view::rows(&self.nodes, &self.view()),
         };
         let total_rows = all.len();
         let start = range.start.min(total_rows);
@@ -1868,7 +1978,11 @@ impl Session {
             unsaved: self.history.unsaved() || self.check_applied().is_err(),
             search: self.search_state(),
             comments_hidden: self.search.comments_hidden,
-            raw: self.raw_pane(range),
+            repair: (self.repair.as_ref())
+                .map(|repair| repair.pane(range.clone(), !self.has_tree())),
+            raw: (self.repair.is_none())
+                .then(|| self.raw_pane(range))
+                .flatten(),
         }
     }
 
@@ -1886,6 +2000,7 @@ impl Session {
             len: buffer.text(&self.text).len(),
             changed: buffer.is_changed(),
             whitespace_shown: self.whitespace_shown,
+            has_tree: self.has_tree(),
         })
     }
 
@@ -1902,8 +2017,9 @@ impl Session {
             });
         Some(RawLine {
             start: place.start,
-            text: buffer.text(&self.text)[place].to_string(),
+            text: buffer.text(&self.text)[place.clone()].to_string(),
             selected,
+            error: buffer.error_in(&place).map(str::to_string),
         })
     }
 
@@ -2001,6 +2117,9 @@ impl Session {
     /// lines** run and any leading comments from the document — the same
     /// asymmetry §Extent states.
     pub fn cut(&mut self, target: NodeId) -> Result<String, Refusal> {
+        if self.repair.is_some() {
+            return Err(refusal("accept or decline the changes first"));
+        }
         self.check_applied()?;
         let text = self.copy(target)?;
         self.delete_node(target)?;
@@ -2033,6 +2152,10 @@ impl Session {
         }
         None
     }
+}
+
+fn no_repair() -> Refusal {
+    refusal("there is no change to accept or decline")
 }
 
 fn no_raw_pane() -> Refusal {

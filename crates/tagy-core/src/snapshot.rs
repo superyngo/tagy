@@ -31,6 +31,9 @@ pub struct Snapshot {
     /// While the **Raw pane** is shown in the tree's place. There are no
     /// `rows` then, and the asked range is one of its lines.
     pub raw: Option<RawPane>,
+    /// While a **Repair** waits for an answer. The asked range is then one of
+    /// its rows, and there is nothing else to show.
+    pub repair: Option<RepairPane>,
 }
 
 /// The text of the document, or of the **Document buffer** once something
@@ -46,6 +49,45 @@ pub struct RawPane {
     /// Something typed is not applied yet: the tree does not know of it.
     pub changed: bool,
     pub whitespace_shown: bool,
+    /// `false` while the file has never parsed: there is no tree to show.
+    pub has_tree: bool,
+}
+
+/// A text that is not well-formed, and the changes that make it so.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RepairPane {
+    /// Those in the asked range.
+    pub rows: Vec<RepairRow>,
+    pub total_rows: usize,
+    /// How many errors there are.
+    pub errors: usize,
+    /// It is the file as it was opened: there is no tree yet.
+    pub loading: bool,
+}
+
+/// Every change comes after its error. Changes on the same line come once,
+/// after all their errors.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum RepairRow {
+    Error(TextError),
+    /// A line as it is, cut with `…` when it is long.
+    Old {
+        line: usize,
+        text: String,
+    },
+    /// The line as it would be.
+    New {
+        line: usize,
+        text: String,
+    },
+}
+
+/// Why and where a text is not well-formed; line and column from 1.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct TextError {
+    pub line: usize,
+    pub column: usize,
+    pub message: String,
 }
 
 /// One line, without its line break.
@@ -57,6 +99,9 @@ pub struct RawLine {
     /// Whether the selected Node is on it. Never while the text is
     /// `changed`.
     pub selected: bool,
+    /// The first error on it, found by the last `Apply` or when the file was
+    /// opened.
+    pub error: Option<String>,
 }
 
 /// The search and what it found.

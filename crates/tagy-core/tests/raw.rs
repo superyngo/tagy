@@ -256,7 +256,9 @@ fn text_that_does_not_parse_stays_as_typed() {
     let mut session = load_raw(BOOKS);
     replace(&mut session, "</title>", "");
     let typed = text(&session);
-    assert!(session.dispatch(Intent::Apply).is_err());
+    put(&mut session, Intent::Apply);
+    assert!(session.snapshot(0..0).repair.is_some());
+    put(&mut session, Intent::DeclineRepair);
     assert_eq!((text(&session), session.serialize()), (typed, BOOKS.into()));
 }
 
@@ -517,7 +519,7 @@ fn random_changes_apply_undo_and_redo() {
         "<![CDATA[<]]>",
         "&amp;",
     ];
-    let mut applied = 0;
+    let (mut applied, mut repaired) = (0, 0);
     for seed in 1..=20 {
         let mut random = Random(seed);
         let mut session = load_raw(BOOKS);
@@ -547,12 +549,24 @@ fn random_changes_apply_undo_and_redo() {
                 put(&mut session, Intent::EditBuffer(range, new));
             }
             let typed = text(&session);
-            let parses = Session::load(&typed, "x.xml").is_ok();
-            assert_eq!(session.dispatch(Intent::Apply).is_ok(), parses, "{typed}");
-            if !parses {
+            let parses = load(&typed).errors().is_empty();
+            let before = session.serialize();
+            let applied_at_once = session.dispatch(Intent::Apply).is_ok();
+            let asked = session.snapshot(0..0).repair.is_some();
+            assert_eq!(applied_at_once && !asked, parses, "{typed}");
+            assert!(parses || session.serialize() == before);
+            if asked && random.below(4) == 0 {
+                put(&mut session, Intent::AcceptRepair);
+                repaired += 1;
+            } else if !parses {
+                if asked {
+                    put(&mut session, Intent::DeclineRepair);
+                }
+                assert_eq!(text(&session), typed);
                 put(&mut session, Intent::Cancel);
                 continue;
             }
+            let typed = if parses { typed } else { text(&session) };
             assert_eq!(session.serialize(), typed);
             let ids = ids(&mut session);
             let mut distinct: Vec<_> = ids.iter().map(|(_, id)| format!("{id:?}")).collect();
@@ -582,4 +596,5 @@ fn random_changes_apply_undo_and_redo() {
         }
     }
     assert!(applied > 300, "only {applied} changes parsed");
+    assert!(repaired > 100, "only {repaired} repaired");
 }

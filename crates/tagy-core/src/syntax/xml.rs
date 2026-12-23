@@ -1,15 +1,13 @@
 //! Strict-mode XML lexer/parser over a rowan CST.
 //!
-//! Ported from `spike/parse/src/xml.rs`'s strict profile. The spike's lenient
-//! profile, `Repair` healing, and error recovery are explicitly out of scope
-//! for M1 (see `docs/plan/2026-12-07-tagy-core-m1-plan.md`, Task 2 and "Not in
-//! M1") — a file that does not parse is a hard load error here, not a
-//! proposal. Well-formedness only: no DTD validation, no entity-declared WFC
+//! Ported from `spike/parse/src/xml.rs`'s strict profile. [`faults`] runs the
+//! same parser to find every error with its fix, for a **Repair**. Well-formedness only: no DTD validation, no entity-declared WFC
 //! tracking, approximate Name-char ranges, internal DTD subset (and any
 //! SYSTEM/PUBLIC external id) kept as an opaque span.
 
 use super::{SyntaxKind, SyntaxKind::*, SyntaxNode};
 use rowan::{GreenNode, GreenNodeBuilder};
+use std::ops::Range;
 
 /// A well-formedness error that aborted the parse.
 #[derive(Debug, Clone)]
@@ -39,6 +37,24 @@ pub fn parse_within(src: &str, max_depth: usize) -> ParseResult {
         green: p.builder.finish(),
         error: p.error,
     }
+}
+
+/// One error and the change that takes it away: at the range, this text.
+#[derive(Debug, Clone)]
+pub struct Fault {
+    pub error: XmlError,
+    pub fix: (Range<usize>, String),
+}
+
+/// Every error in `src` up to the first one with no sure fix, which is the
+/// second value. The parser goes on after each as if its fix had been made.
+/// The fixes are in source order and do not overlap.
+pub fn faults(src: &str) -> (Vec<Fault>, Option<XmlError>) {
+    let mut p = Parser::new(src, MAX_DEPTH);
+    p.faults = Some(Vec::new());
+    p.builder.start_node(DOCUMENT.into());
+    p.document();
+    (p.faults.unwrap_or_default(), p.error)
 }
 
 /// Why `src` cannot stand inside `depth` Elements, or `None` when it can.
@@ -82,6 +98,81 @@ struct Parser<'a> {
     /// Stack of open element names, for end-tag matching.
     open: Vec<String>,
     max_depth: usize,
+    /// Set to go on after an error that has a fix. The tree built then is of
+    /// no use.
+    faults: Option<Vec<Fault>>,
+}
+
+/// Whether the text after a `&` makes it a reference, and how long that is.
+enum Reference {
+    Good(usize),
+    /// To a character XML does not allow.
+    Bad,
+    No,
+}
+
+fn reference(rest: &str) -> Reference {
+    let Some(len) = rest.find(|c: char| c != '#' && !is_name_char(c)) else {
+        return Reference::No;
+    };
+    if !rest[len..].starts_with(';') {
+        return Reference::No;
+    }
+    let name = &rest[..len];
+    let Some(number) = name.strip_prefix('#') else {
+        return match is_name(name) {
+            true => Reference::Good(len + 1),
+            false => Reference::No,
+        };
+    };
+    let (digits, radix) = match number.strip_prefix('x') {
+        Some(hex) => (hex, 16),
+        None => (number, 10),
+    };
+    if digits.is_empty() || !digits.chars().all(|c| c.is_digit(radix)) {
+        return Reference::No;
+    }
+    let value = u32::from_str_radix(digits, radix).ok();
+    match value.and_then(char::from_u32).is_some_and(is_xml_char) {
+        true => Reference::Good(len + 1),
+        false => Reference::Bad,
+    }
+}
+
+/// `raw` between quotes, with what cannot stand there escaped or left out.
+fn quoted(raw: &str) -> String {
+    let mut out = String::from("\"");
+    for (at, c) in raw.char_indices() {
+        match c {
+            '&' if !matches!(reference(&raw[at + 1..]), Reference::Good(_)) => {
+                out.push_str("&amp;")
+            }
+            c if is_xml_char(c) => out.push(c),
+            _ => {}
+        }
+    }
+    out.push('"');
+    out
+}
+
+/// Whether `wrong` is most likely `right` with a typing error: few letters
+/// differ, and more are the same.
+fn is_almost(wrong: &str, right: &str) -> bool {
+    let (wrong, right): (Vec<char>, Vec<char>) = (wrong.chars().collect(), right.chars().collect());
+    if wrong.len().abs_diff(right.len()) > 2 || right.len() > 60 {
+        return false;
+    }
+    let mut row: Vec<usize> = (0..=right.len()).collect();
+    for (i, a) in wrong.iter().enumerate() {
+        let mut diagonal = std::mem::replace(&mut row[0], i + 1);
+        for (j, b) in right.iter().enumerate() {
+            let changed = diagonal + usize::from(a != b);
+            diagonal = row[j + 1];
+            row[j + 1] = changed.min(row[j] + 1).min(diagonal + 1);
+        }
+    }
+    let distance = row[right.len()];
+    distance <= 2 && distance * 2 < right.len()
 }
 
 fn is_name_start(c: char) -> bool {
@@ -107,6 +198,7 @@ impl<'a> Parser<'a> {
             error: None,
             open: Vec::new(),
             max_depth,
+            faults: None,
         }
     }
 
@@ -138,6 +230,43 @@ impl<'a> Parser<'a> {
                 message: message.into(),
             });
         }
+    }
+
+    fn error_at(&mut self, pos: usize, message: impl Into<String>) {
+        self.pos = pos;
+        self.error(message);
+    }
+
+    /// An error at `pos` that `new` in place of `range` takes away. `Ok` when
+    /// the parser goes on after errors: as if it were so.
+    fn fault(
+        &mut self,
+        pos: usize,
+        message: impl Into<String>,
+        range: Range<usize>,
+        new: impl Into<String>,
+    ) -> R {
+        let message = message.into();
+        match &mut self.faults {
+            Some(faults) => {
+                faults.push(Fault {
+                    error: XmlError { pos, message },
+                    fix: (range, new.into()),
+                });
+                Ok(())
+            }
+            None => {
+                self.error_at(pos, message);
+                Err(())
+            }
+        }
+    }
+
+    /// Where the last thing before `self.pos` ends, blanks left out.
+    fn end_before(&self) -> usize {
+        self.src[..self.pos]
+            .trim_end_matches([' ', '\t', '\r', '\n'])
+            .len()
     }
 
     fn take_while(&mut self, pred: impl Fn(char) -> bool) -> usize {
@@ -176,22 +305,43 @@ impl<'a> Parser<'a> {
     }
 
     fn document(&mut self) {
-        let looks_like_xml_decl = self.rest().strip_prefix("<?xml").is_some_and(|rest| {
+        let blank = self.src.len() - self.src.trim_start().len();
+        let has_xml_decl = self.src[blank..].strip_prefix("<?xml").is_some_and(|rest| {
             rest.starts_with('?') || rest.chars().next().is_some_and(|c| c.is_whitespace())
         });
-        if looks_like_xml_decl && self.xml_decl().is_err() {
-            return;
+        if has_xml_decl {
+            let message = "nothing can stand before the XML declaration, not even a space";
+            if blank > 0 && self.fault(0, message, 0..blank, "").is_err() {
+                return;
+            }
+            self.pos = blank;
+            if self.xml_decl().is_err() {
+                return;
+            }
         }
         if self.misc_star().is_err() {
             return;
         }
-        if self.starts_with("<!DOCTYPE") {
+        const DOCTYPE: &str = "<!DOCTYPE";
+        let written = self.rest().get(..DOCTYPE.len()).unwrap_or_default();
+        if written.eq_ignore_ascii_case(DOCTYPE) {
+            let range = self.pos..self.pos + DOCTYPE.len();
+            if written != DOCTYPE
+                && self
+                    .fault(self.pos, "write <!DOCTYPE in capitals", range, DOCTYPE)
+                    .is_err()
+            {
+                return;
+            }
             if self.doctype().is_err() {
                 return;
             }
             if self.misc_star().is_err() {
                 return;
             }
+        }
+        if self.stray_end_tags().is_err() {
+            return;
         }
         if self.eof() {
             self.error("missing root element");
@@ -204,12 +354,24 @@ impl<'a> Parser<'a> {
         if self.element().is_err() {
             return;
         }
-        if self.misc_star().is_err() {
+        if self.misc_star().is_err() || self.stray_end_tags().is_err() {
             return;
         }
         if !self.eof() {
             self.error("content after the root element");
         }
+    }
+
+    /// End tags beside the root Element: they close nothing.
+    fn stray_end_tags(&mut self) -> R {
+        while self.starts_with("</") {
+            let end = self.pos + self.rest().find('>').map_or(self.rest().len(), |i| i + 1);
+            let message = format!("{} closes nothing", &self.src[self.pos..end]);
+            self.fault(self.pos, message, self.pos..end, "")?;
+            self.pos = end;
+            self.misc_star()?;
+        }
+        Ok(())
     }
 
     fn xml_decl(&mut self) -> R {
@@ -233,13 +395,12 @@ impl<'a> Parser<'a> {
                 self.builder.finish_node();
                 return Err(());
             }
-            if !first && !had_ws {
-                self.error("missing whitespace before the next attribute");
+            if !first && !had_ws && self.no_space().is_err() {
                 self.builder.finish_node();
                 return Err(());
             }
             first = false;
-            if self.attribute(&mut seen).is_err() {
+            if self.attribute(&mut seen, before_ws).is_err() {
                 self.builder.finish_node();
                 return Err(());
             }
@@ -249,7 +410,14 @@ impl<'a> Parser<'a> {
         Ok(())
     }
 
-    fn attribute(&mut self, seen: &mut Vec<String>) -> R {
+    fn no_space(&mut self) -> R {
+        let message = "missing whitespace before the next attribute";
+        self.fault(self.pos, message, self.pos..self.pos, " ")
+    }
+
+    /// `before` is where the space before it starts.
+    fn attribute(&mut self, seen: &mut Vec<String>, before: usize) -> R {
+        let found = self.faults.as_ref().map_or(0, Vec::len);
         self.builder.start_node(ATTRIBUTE.into());
         let name_start = self.pos;
         if self.name().is_err() {
@@ -257,26 +425,38 @@ impl<'a> Parser<'a> {
             return Err(());
         }
         let name = self.src[name_start..self.pos].to_string();
-        if seen.contains(&name) {
-            self.error(format!("attribute '{name}' appears more than once"));
+        let again = seen.contains(&name);
+        if again && self.faults.is_none() {
+            self.error_at(
+                name_start,
+                format!("attribute '{name}' appears more than once"),
+            );
             self.builder.finish_node();
             return Err(());
+        }
+        let name_end = self.pos;
+        self.whitespace();
+        let value = if self.starts_with("=") {
+            self.bump_literal(EQ, "=");
+            self.whitespace();
+            self.attr_value()
+        } else {
+            let pos = self.pos;
+            self.pos = name_end;
+            let value = format!("=\"{name}\"");
+            self.fault(pos, "expected '=' in attribute", name_end..name_end, value)
+        };
+        self.builder.finish_node();
+        value?;
+        if again {
+            // It goes with whatever is wrong in it.
+            if let Some(faults) = &mut self.faults {
+                faults.truncate(found);
+            }
+            let message = format!("attribute '{name}' appears more than once");
+            return self.fault(name_start, message, before..self.pos, "");
         }
         seen.push(name);
-        self.whitespace();
-        if self.starts_with("=") {
-            self.bump_literal(EQ, "=");
-        } else {
-            self.error("expected '=' in attribute");
-            self.builder.finish_node();
-            return Err(());
-        }
-        self.whitespace();
-        if self.attr_value().is_err() {
-            self.builder.finish_node();
-            return Err(());
-        }
-        self.builder.finish_node();
         Ok(())
     }
 
@@ -287,29 +467,14 @@ impl<'a> Parser<'a> {
                 self.pos += 1;
                 loop {
                     match self.rest().chars().next() {
+                        None | Some('<') if self.faults.is_some() && self.unclosed(start, q) => {
+                            return Ok(());
+                        }
                         None => break,
                         Some(c) if c == q => break,
-                        Some('<') => {
-                            self.error("write < as &lt;");
-                            return Err(());
-                        }
-                        Some('&') => {
-                            self.pos += 1;
-                            if !self.reference_body() {
-                                self.error("write & as &amp;");
-                                return Err(());
-                            }
-                            if self.error.is_some() {
-                                return Err(());
-                            }
-                        }
-                        Some(c) => {
-                            if !is_xml_char(c) {
-                                self.error("character not allowed in XML");
-                                return Err(());
-                            }
-                            self.pos += c.len_utf8();
-                        }
+                        Some('<') => self.escape("write < as &lt;", 1, "&lt;")?,
+                        Some('&') => self.reference()?,
+                        Some(c) => self.character(c)?,
                     }
                 }
                 if self.rest().starts_with(q) {
@@ -323,10 +488,75 @@ impl<'a> Parser<'a> {
                 }
             }
             _ => {
-                self.error("attribute value must be quoted");
-                Err(())
+                let start = self.pos;
+                let rest = self.rest();
+                let mut len = rest
+                    .find(|c: char| c.is_whitespace() || matches!(c, '<' | '>' | '"' | '\''))
+                    .unwrap_or(rest.len());
+                if rest[..len].ends_with('/') && rest[len..].starts_with('>') {
+                    len -= 1;
+                }
+                let end = start + len;
+                let message = "attribute value must be quoted";
+                self.fault(start, message, start..end, quoted(&rest[..len]))?;
+                self.pos = end;
+                Ok(())
             }
         }
+    }
+
+    /// Whether the value that starts with the quote `q` at `start` lacks its
+    /// other quote, so that it took in the end of its tag. Then puts one
+    /// there, and goes on from it.
+    fn unclosed(&mut self, start: usize, q: char) -> bool {
+        let value = &self.src[start + 1..self.pos];
+        let Some(tag_end) = value.find('>') else {
+            return false;
+        };
+        // The next quote then opens another value.
+        let rest = self.rest();
+        let opens = rest
+            .find(q)
+            .is_none_or(|i| rest[..i].trim_end().ends_with('='));
+        if !opens {
+            return false;
+        }
+        let value = &value[..tag_end];
+        let end = start + 1 + value.strip_suffix('/').unwrap_or(value).trim_end().len();
+        if let Some(faults) = &mut self.faults {
+            faults.retain(|fault| fault.fix.0.start < end);
+        }
+        self.pos = end;
+        self.fault(start, "unterminated attribute value", end..end, q)
+            .is_ok()
+    }
+
+    /// Takes `len` bytes that have to be written as `new`.
+    fn escape(&mut self, message: &str, len: usize, new: &str) -> R {
+        self.fault(self.pos, message, self.pos..self.pos + len, new)?;
+        self.pos += len;
+        Ok(())
+    }
+
+    fn character(&mut self, c: char) -> R {
+        if !is_xml_char(c) {
+            return self.escape("character not allowed in XML", c.len_utf8(), "");
+        }
+        self.pos += c.len_utf8();
+        Ok(())
+    }
+
+    /// `&` and what follows.
+    fn reference(&mut self) -> R {
+        let message = match reference(&self.rest()[1..]) {
+            Reference::Good(len) => {
+                self.pos += 1 + len;
+                return Ok(());
+            }
+            Reference::Bad => "character reference does not resolve to a legal XML character",
+            Reference::No => "write & as &amp;",
+        };
+        self.escape(message, 1, "&amp;")
     }
 
     fn misc_star(&mut self) -> R {
@@ -352,6 +582,7 @@ impl<'a> Parser<'a> {
 
     fn comment(&mut self) -> R {
         self.builder.start_node(COMMENT.into());
+        let open = self.pos;
         self.bump_literal(L_ANGLE_BANG_DASH_DASH, "<!--");
         let start = self.pos;
         loop {
@@ -359,14 +590,24 @@ impl<'a> Parser<'a> {
                 break;
             }
             if self.eof() {
-                self.error("unterminated comment");
+                self.error_at(open, "unterminated comment");
                 self.builder.finish_node();
                 return Err(());
             }
             if self.starts_with("--") {
-                self.error("a comment cannot contain -- or end in -");
-                self.builder.finish_node();
-                return Err(());
+                let rest = self.rest();
+                let dashes = rest.len() - rest.trim_start_matches('-').len();
+                // The last two belong to the end.
+                let (len, new) = match rest[dashes..].starts_with('>') {
+                    true => (dashes - 2, "- ".repeat(dashes - 2)),
+                    false => (dashes, format!("-{}", " -".repeat(dashes - 1))),
+                };
+                let message = "a comment cannot contain -- or end in -";
+                if self.escape(message, len, &new).is_err() {
+                    self.builder.finish_node();
+                    return Err(());
+                }
+                continue;
             }
             self.pos += self.rest().chars().next().unwrap().len_utf8();
         }
@@ -381,6 +622,7 @@ impl<'a> Parser<'a> {
 
     fn pi(&mut self) -> R {
         self.builder.start_node(PI.into());
+        let open = self.pos;
         self.bump_literal(L_ANGLE_QUESTION, "<?");
         let name_start = self.pos;
         if self.name().is_err() {
@@ -407,7 +649,7 @@ impl<'a> Parser<'a> {
         if self.starts_with("?>") {
             self.bump_literal(QUESTION_R_ANGLE, "?>");
         } else {
-            self.error("unterminated processing instruction");
+            self.error_at(open, "unterminated processing instruction");
             self.builder.finish_node();
             return Err(());
         }
@@ -417,6 +659,7 @@ impl<'a> Parser<'a> {
 
     fn doctype(&mut self) -> R {
         self.builder.start_node(DOCTYPE_DECL.into());
+        let open = self.pos;
         self.bump_literal(L_ANGLE_BANG_DOCTYPE, "<!DOCTYPE");
         self.whitespace();
         if self.name().is_err() {
@@ -436,14 +679,14 @@ impl<'a> Parser<'a> {
                 if self.starts_with("]") {
                     self.bump_literal(R_BRACKET, "]");
                 } else {
-                    self.error("unterminated internal DTD subset");
+                    self.error_at(open, "unterminated internal DTD subset");
                     self.builder.finish_node();
                     return Err(());
                 }
             } else if self.starts_with(">") {
                 break;
             } else if self.eof() {
-                self.error("unterminated DOCTYPE declaration");
+                self.error_at(open, "unterminated DOCTYPE declaration");
                 self.builder.finish_node();
                 return Err(());
             } else {
@@ -522,6 +765,7 @@ impl<'a> Parser<'a> {
             return Err(());
         }
         let checkpoint = self.builder.checkpoint();
+        let open = self.pos;
         self.bump_literal(L_ANGLE, "<");
         let name_start = self.pos;
         self.name()?;
@@ -536,8 +780,10 @@ impl<'a> Parser<'a> {
             if self.starts_with("/>") || self.starts_with(">") || self.eof() {
                 break;
             }
-            if !first && !had_ws {
-                self.error("missing whitespace before the next attribute");
+            if self.starts_with("<") && self.faults.is_some() {
+                break;
+            }
+            if !first && !had_ws && self.no_space().is_err() {
                 self.builder.start_node_at(checkpoint, START_TAG.into());
                 self.builder.finish_node();
                 self.builder.start_node_at(checkpoint, ELEMENT.into());
@@ -545,7 +791,7 @@ impl<'a> Parser<'a> {
                 return Err(());
             }
             first = false;
-            if self.attribute(&mut seen).is_err() {
+            if self.attribute(&mut seen, before_ws).is_err() {
                 self.builder.start_node_at(checkpoint, START_TAG.into());
                 self.builder.finish_node();
                 self.builder.start_node_at(checkpoint, ELEMENT.into());
@@ -563,8 +809,7 @@ impl<'a> Parser<'a> {
         }
         if self.starts_with(">") {
             self.bump_literal(R_ANGLE, ">");
-        } else {
-            self.error("unterminated start tag");
+        } else if self.unclosed_tag("unterminated start tag").is_err() {
             self.builder.start_node_at(checkpoint, START_TAG.into());
             self.builder.finish_node();
             self.builder.start_node_at(checkpoint, ELEMENT.into());
@@ -576,7 +821,7 @@ impl<'a> Parser<'a> {
 
         self.builder.start_node_at(checkpoint, ELEMENT.into());
         self.open.push(name.clone());
-        if self.content(&name).is_err() {
+        if self.content(&name, open).is_err() {
             self.builder.finish_node();
             return Err(());
         }
@@ -584,37 +829,75 @@ impl<'a> Parser<'a> {
         Ok(())
     }
 
+    /// The `>` is missing at the end of what was read of a tag.
+    fn unclosed_tag(&mut self, message: &str) -> R {
+        let end = self.end_before();
+        self.fault(self.pos, message, end..end, ">")
+    }
+
+    /// The end tag of `name`, whose start tag is at `open`, is missing here.
+    fn no_end_tag(&mut self, name: &str, open: usize, message: String) -> R {
+        if self.faults.is_none() {
+            self.error(message);
+            return Err(());
+        }
+        let end = self.end_before();
+        let message = format!("<{name}> has no end tag");
+        self.fault(open, message, end..end, format!("</{name}>"))?;
+        self.open.pop();
+        Ok(())
+    }
+
     /// Parses element content until a matching end tag for `name`, which must
-    /// be on top of `self.open`.
-    fn content(&mut self, name: &str) -> R {
+    /// be on top of `self.open`. Its start tag is at `open`.
+    fn content(&mut self, name: &str, open: usize) -> R {
         loop {
             if self.eof() {
-                self.error(format!("expected </{name}>, found the end of the text"));
-                return Err(());
+                let message = format!("expected </{name}>, found the end of the text");
+                return self.no_end_tag(name, open, message);
             }
             if self.starts_with("</") {
                 let save = self.pos;
                 self.pos += 2;
                 let name_start = self.pos;
                 self.take_while(is_name_char);
-                let end_name = self.src[name_start..self.pos].to_string();
+                let name_range = name_start..self.pos;
+                let end_name = self.src[name_range.clone()].to_string();
                 self.pos = save;
-                if end_name == name {
-                    self.end_tag()?;
-                    self.open.pop();
-                    return Ok(());
-                } else if self.open.iter().rev().any(|n| n == &end_name) {
-                    self.error(format!("expected </{name}>, found </{end_name}>"));
-                    return Err(());
-                } else {
-                    self.error(format!(
-                        "end tag </{end_name}> does not match any open element"
-                    ));
-                    return Err(());
+                if end_name != name {
+                    if self.open.iter().rev().any(|n| n == &end_name) {
+                        let message = format!("expected </{name}>, found </{end_name}>");
+                        return self.no_end_tag(name, open, message);
+                    }
+                    let message = format!("end tag </{end_name}> does not match any open element");
+                    if !end_name.eq_ignore_ascii_case(name) && !is_almost(&end_name, name) {
+                        self.stray_end_tag(name_range.end, message)?;
+                        continue;
+                    }
+                    self.fault(save, message, name_range, name)?;
                 }
+                self.end_tag()?;
+                self.open.pop();
+                return Ok(());
             }
             self.content_item()?;
         }
+    }
+
+    /// Takes an end tag out, up to its `>` if that is all that follows.
+    fn stray_end_tag(&mut self, name_end: usize, message: String) -> R {
+        let rest = &self.src[name_end..];
+        let end = match rest.trim_start().strip_prefix('>') {
+            Some(after) => self.src.len() - after.len(),
+            None if name_end > self.pos + 2 => name_end,
+            None => {
+                self.error("expected a name");
+                return Err(());
+            }
+        };
+        self.fault(self.pos, message, self.pos..end, "")?;
+        self.pos = end;
+        Ok(())
     }
 
     /// One Element, comment, PI, CDATA section or run of character data.
@@ -625,6 +908,10 @@ impl<'a> Parser<'a> {
             self.comment()
         } else if self.starts_with("<?") {
             self.pi()
+        } else if self.starts_with("<")
+            && !self.rest()[1..].starts_with(|c: char| is_name_start(c) || c == '!')
+        {
+            self.escape("write < as &lt;", 1, "&lt;")
         } else if self.starts_with("<") {
             self.element()
         } else {
@@ -642,7 +929,9 @@ impl<'a> Parser<'a> {
         self.whitespace();
         if self.starts_with(">") {
             self.bump_literal(R_ANGLE, ">");
-        } else {
+        } else if !(self.eof() || self.starts_with("<"))
+            || self.unclosed_tag("unterminated end tag").is_err()
+        {
             self.error("unterminated end tag");
             self.builder.finish_node();
             return Err(());
@@ -653,6 +942,7 @@ impl<'a> Parser<'a> {
 
     fn cdata(&mut self) -> R {
         self.builder.start_node(CDATA.into());
+        let open = self.pos;
         self.bump_literal(L_ANGLE_BANG_BRACKET_CDATA, "<![CDATA[");
         let start = self.pos;
         while !self.eof() && !self.starts_with("]]>") {
@@ -665,7 +955,7 @@ impl<'a> Parser<'a> {
         if self.starts_with("]]>") {
             self.bump_literal(BRACKET_BRACKET_R_ANGLE, "]]>");
         } else {
-            self.error("unterminated CDATA section");
+            self.error_at(open, "unterminated CDATA section");
             self.builder.finish_node();
             return Err(());
         }
@@ -680,83 +970,17 @@ impl<'a> Parser<'a> {
         loop {
             match self.rest().chars().next() {
                 None | Some('<') => break,
-                Some('&') => {
-                    self.pos += 1;
-                    let ok = self.reference_body();
-                    if !ok {
-                        self.error("write & as &amp;");
-                        return Err(());
-                    }
-                    if self.error.is_some() {
-                        return Err(());
-                    }
-                }
+                Some('&') => self.reference()?,
                 Some(']') if self.starts_with("]]>") => {
-                    self.error("write ]]> as ]]&gt;");
-                    return Err(());
+                    self.escape("write ]]> as ]]&gt;", 3, "]]&gt;")?
                 }
-                Some(c) => {
-                    if !is_xml_char(c) {
-                        self.error("character not allowed in XML");
-                        return Err(());
-                    }
-                    self.pos += c.len_utf8();
-                }
+                Some(c) => self.character(c)?,
             }
         }
         if self.pos > start {
             self.builder.token(TEXT.into(), &self.src[start..self.pos]);
         }
         Ok(())
-    }
-
-    /// After consuming '&', checks for `#digits;`, `#xhex;`, or `Name;`.
-    /// Advances `self.pos` past the full reference and returns true on
-    /// success, leaving `self.pos` unchanged (at the char after '&') on
-    /// failure.
-    fn reference_body(&mut self) -> bool {
-        let after_amp = self.pos;
-        if self.rest().starts_with('#') {
-            self.pos += 1;
-            let hex = self.rest().starts_with('x');
-            if hex {
-                self.pos += 1;
-            }
-            let digits_start = self.pos;
-            let digits = self.take_while(|c| {
-                if hex {
-                    c.is_ascii_hexdigit()
-                } else {
-                    c.is_ascii_digit()
-                }
-            });
-            if digits > 0 && self.rest().starts_with(';') {
-                let text = &self.src[digits_start..digits_start + digits];
-                let value = u32::from_str_radix(text, if hex { 16 } else { 10 }).ok();
-                let legal = value.and_then(char::from_u32).is_some_and(is_xml_char);
-                self.pos += 1;
-                if !legal {
-                    self.error("character reference does not resolve to a legal XML character");
-                }
-                return true;
-            }
-            self.pos = after_amp;
-            return false;
-        }
-        if let Some(c) = self.rest().chars().next() {
-            if is_name_start(c) {
-                let name_start = self.pos;
-                self.pos += c.len_utf8();
-                self.take_while(is_name_char);
-                if self.rest().starts_with(';') {
-                    self.pos += 1;
-                    return true;
-                }
-                self.pos = name_start;
-            }
-        }
-        self.pos = after_amp;
-        false
     }
 }
 
