@@ -9,7 +9,6 @@ last checked against the tree — not when it was opened.
 
 | ID | Opened | Verified | Pri | Finding | Evidence | Effort | Acceptance |
 |---|---|---|---|---|---|---|---|
-| O29 | 2026-12-23 | 2026-12-23 | P2 | UI step 4: search, filter, show/hide **Comments** — core, then TUI | `crates/tagy-core/src/session.rs` `Intent` has none of them | M | Drafted as the [search and filter plan](2026-12-23-search-filter-plan.md) |
 | O30 | 2026-12-23 | 2026-12-23 | P2 | UI step 5: **Raw pane** and **Repair** — core, then TUI | `crates/tagy-core/src/session.rs` `Session::load` returns `LoadError` for a file that does not parse | L | Own plan after O29 |
 | O31 | 2026-12-23 | 2026-12-23 | P2 | UI step 6: `tagy-ffi` and `web/` from the approved design pages; `Intent` and `Snapshot` become serializable | `crates/tagy-core/Cargo.toml`: `serde` is a dev-dependency only | L | Own plan after O30; design page `04` corrected to show a **Declaration**'s body without `<?` and `?>` (M21 decision) |
 | O32 | 2026-12-23 | 2026-12-23 | P3 | UI step 7: `tagy-tauri` over the web UI | no `tagy-tauri` crate | L | Own plan after O31 |
@@ -30,6 +29,7 @@ Landed, but the check needs a platform or pipeline not available locally.
 |---|---|---|---|
 | `tagy-tui` read-only in the owner's own terminal | O27 | The owner runs the six steps in [the plan](2026-12-23-tagy-tui-1-plan.md), "Owner's check in a real terminal" | Run in `tmux` 2026-12-23 at 80×24, 50×15 and 15×4, with and without color |
 | `tagy-tui` editing and saving in the owner's own terminal | O40 | The owner runs the six steps in [the plan](2026-12-23-tagy-tui-2-plan.md), "Owner's check in a real terminal" | Run in `tmux` 2026-12-23 at 80×24 and 50×15 |
+| `tagy-tui` search, filter and hidden **Comments** in the owner's own terminal | O29 | The owner searches with an input method, steps with `n`, filters with `f`, and the found letters are easy to see in the terminal's colors | Run in `tmux` 2026-12-23 at 100×20 on 10 MB: search, step, filter, edit, undo, save; the file was the same byte for byte |
 
 ## Awaiting external
 
@@ -92,3 +92,4 @@ that would promote it to Open, and the date it was last re-read.
 | O33 | An edit, undo or redo on a 10 MB file shows within 50 ms: 20-39 ms from key to drawn frame, about 0.4 s before | [M24 plan](2026-12-23-tagy-core-m24-plan.md); `crates/tagy-core/src/edit.rs` `parse_run`, `put`; the speed test in `crates/tagy-tui/src/ui.rs` fails at 50 ms |
 | O47 | `MoveTo` refuses to put text of only spaces beside the root **Element**, with a reason, where it panicked | `crates/tagy-core/src/session.rs` `move_to`; `tests/editing.rs`, and `tests/siblings.rs` no longer skips the case |
 | O48 | An emptied **Comment** or CDATA text can be edited again | `crates/tagy-core/src/tree/project.rs` `token_text_and_span`; `tests/editing.rs` |
+| O29 | Search, filter, and hide **Comments**, in the core and `tagy-tui` | [Search and filter plan](2026-12-23-search-filter-plan.md); `crates/tagy-core/src/tree/search.rs`, `tests/search.rs` |

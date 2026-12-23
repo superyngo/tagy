@@ -39,6 +39,10 @@ impl Search {
 
     /// Searches every Node again.
     pub fn count_all(&self, nodes: &mut [Node], source: &str) {
+        if !self.is_on() {
+            clear(nodes);
+            return;
+        }
         self.count(nodes, source, &mut Buffers::default());
     }
 
@@ -115,7 +119,7 @@ impl Search {
         source: &str,
         buffers: &mut Buffers,
     ) -> bool {
-        if !self.is_on() || !view::has_row(siblings, index, source, self.comments_hidden) {
+        if !view::has_row(siblings, index, source, self.comments_hidden) {
             return false;
         }
         self.found_in(&siblings[index], buffers)
@@ -152,6 +156,15 @@ impl Search {
             .match_indices(&self.lowered)
             .map(|(at, found)| from[at].start..from[at + found.len() - 1].end)
             .collect()
+    }
+}
+
+/// Skips what has nothing to clear.
+fn clear(nodes: &mut [Node]) {
+    for node in nodes {
+        if std::mem::take(&mut node.found) != Found::default() {
+            clear(&mut node.children);
+        }
     }
 }
 

@@ -1390,8 +1390,80 @@ mod tests {
             println!("{name}: median {:?}, worst {:?}", times[5], times[10]);
             assert!(times[5].as_millis() < 50, "{name}");
         }
-        // Edits in view, on the first and the last child of the root.
-        for (place, to_place) in [("first", &[Home, Right, Down][..]), ("last", &[End, Up])] {
+        // Looking for something: everywhere, nowhere, and with the filter.
+        let looks: [(&str, &[KeyCode], &[KeyCode]); 10] = [
+            ("type a letter", &[Home, Char('/')], &[Char('e')]),
+            (
+                "type a second letter",
+                &[Home, Char('/'), Char('x')],
+                &[Char('a')],
+            ),
+            ("type, filtered", &[End, Char('f'), Char('e')], &[Char('x')]),
+            (
+                "type, filtered, none",
+                &[Home, Char('f'), Char('z')],
+                &[Char('z')],
+            ),
+            (
+                "next match",
+                &[Home, Char('/'), Char('9'), Enter],
+                &[Char('n')],
+            ),
+            (
+                "last match",
+                &[Home, Char('/'), Char('9'), Enter],
+                &[Char('N')],
+            ),
+            (
+                "filter on",
+                &[End, Char('/'), Char('9'), Enter],
+                &[Char('f')],
+            ),
+            (
+                "filter off",
+                &[End, Char('f'), Char('9'), Enter],
+                &[Char('f')],
+            ),
+            (
+                "end the search",
+                &[End, Char('f'), Char('9'), Enter],
+                &[Esc],
+            ),
+            (
+                "hide comments",
+                &[Home, Char('/'), Char('9'), Enter],
+                &[Char('C')],
+            ),
+        ];
+        for (name, before, keys) in looks {
+            let mut times: Vec<_> = (0..11)
+                .map(|_| {
+                    press(&mut app, before);
+                    let start = std::time::Instant::now();
+                    press(&mut app, keys);
+                    terminal.draw(|frame| draw(frame, &mut app)).unwrap();
+                    let time = start.elapsed();
+                    press(&mut app, &[Esc]);
+                    time
+                })
+                .collect();
+            times.sort();
+            println!("{name}: median {:?}, worst {:?}", times[5], times[10]);
+            assert!(times[5].as_millis() < 50, "{name}");
+        }
+        // Edits in view, on the first and the last child of the root: plain,
+        // during a search that finds one Node in four, and with the filter.
+        let (first, last) = (&[Home, Right, Down][..], &[End, Up][..]);
+        let search = &[Esc, Char('/'), Char('i'), Char('d'), Enter][..];
+        for (place, view, to_place) in [
+            ("first", &[][..], first),
+            ("last", &[], last),
+            ("first, searching", search, first),
+            ("last, searching", &[], last),
+            ("first, filtered", &[Char('f')], first),
+            ("last, filtered", &[], &[End]),
+        ] {
+            press(&mut app, view);
             press(&mut app, to_place);
             let edits = [
                 ("edit a tag", &[Enter][..], &[Char('x'), Enter][..]),

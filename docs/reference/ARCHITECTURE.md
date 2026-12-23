@@ -9,7 +9,7 @@ Current state only — see [ADR 0001](../adr/0001-tagy-architecture.md) for why.
   its own `tests/no_fs_gate.rs`); builds for `wasm32-unknown-unknown`
   (`cargo check -p tagy-core --target wasm32-unknown-unknown`).
 
-- `crates/tagy-tui`: the terminal host, binary `tagy`, `publish = false`. Read-only so far.
+- `crates/tagy-tui`: the terminal host, binary `tagy`, `publish = false`. Browses, edits, searches and saves.
 
 No `tagy-ffi`, `web/`, or `tagy-tauri` yet — each lands with the plan that first needs it.
 

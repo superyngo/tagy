@@ -1,6 +1,6 @@
 # tagy-core M25 and tagy-tui 3: search, filter, hide Comments
 
-Status: In progress; approved 2026-12-23, the three questions as recommended
+Status: Done 2026-12-23; approved the same day, the three questions as recommended
 
 **Goal:** find things in a large file: type a text and step through the **Nodes** that contain it,
 show only those **Nodes** and their ancestors, and hide all **Comments**. This is step 4 of the UI
@@ -92,6 +92,11 @@ takes 9-14 ms, so searching on every typed key fits in 50 ms with the 9-17 ms of
 An edit takes up to 39 ms already, so a full search after each one would not fit. An edit searches
 only the part it parsed again (M24); the rest keeps its result.
 
+Result (median, key to drawn screen, same 10 MB file and machine): typing 20-39 ms, next and
+previous **Match** 19-45 ms, filter on or off 28-41 ms, ending the search 44 ms. Edits during a
+search take up to 44 ms, and up to 18 ms with the filter on. Without a search everything takes
+about 1 ms longer than before.
+
 ## Code
 
 | File | Change |
@@ -118,7 +123,7 @@ Each ends in one commit with its docs.
       random edit sequence runs with the filter and hidden **Comments** switched at random.
 - [x] **3. TUI.** Bar, keys, title row, found letters. → verify: key tests on the drawn screen,
       also under 60 columns and with `NO_COLOR`.
-- [ ] **4. Measure and finish.** The speed test also types in the bar, steps, filters, and edits
+- [x] **4. Measure and finish.** The speed test also types in the bar, steps, filters, and edits
       while a search is on; it fails at 50 ms. In a terminal on 10 MB: search, step, filter, edit,
       undo, end, save, and compare the file with the original. → `ARCHITECTURE.md`, `README.md`,
       `CHANGELOG.md`; close O29.
