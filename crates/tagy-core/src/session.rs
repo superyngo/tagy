@@ -1397,6 +1397,13 @@ impl Session {
         edit::carry_moved_ids(&mut edit.nodes, hi_start, hi_group)
             .and_then(|()| edit::carry_moved_ids(&mut edit.nodes, lo_start, lo_group))
             .map_err(|_| edit::joins_texts())?;
+        // Among equal comments `splice` can also mistake the hidden whitespace
+        // between the groups, which stays where it is.
+        let between = &siblings[lo_after_comment_index..hi_leading_start];
+        let new = &mut edit.nodes[hi_start + hi_group.len()..lo_start];
+        for (node, old) in new.iter_mut().zip(between) {
+            node.id = old.id;
+        }
         self.commit(edit, self.selected);
         Ok(())
     }

@@ -4,6 +4,7 @@
 
 ### 2026-12-23
 
+- fix: moving among equal comments keeps every ID; close O49 — two hidden whitespace Nodes could get the same ID, and a debug build stopped; the text was right. Records that `Move` could set all IDs itself (O50)
 - feat: finish search, filter and hidden Comments; close O29 — task 4: checked in a real terminal; the speed test covers typing, stepping, filtering, and edits during a search, all under 50 ms on 10 MB
 - feat: tagy-tui searches, filters and hides Comments — task 3: `/` opens a search bar in the tree's title row, `n` and `N` step through the matches, `f` filters, `C` hides or shows all Comments, `esc` ends the search
 - feat: filter the tree in the core — M25, task 2: only Matches and their ancestors; a Match opens to everything in it, edited Nodes stay shown, and ending it gives the tree back; records that moving equal comments can repeat a hidden ID (O49)

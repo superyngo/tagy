@@ -585,6 +585,58 @@ fn a_leading_comment_starts_its_own_line() {
     );
 }
 
+/// A debug build also checks after every edit that no two Nodes share an ID
+/// (`Session::check`).
+#[test]
+fn moving_among_equal_comments_keeps_every_id() {
+    let mut session = load("<r><!---->\n  <!--c-->\n  <!--c--></r>");
+    let last = rows(&session)[3].id;
+    session
+        .dispatch(Intent::Move(last, MoveDirection::Up))
+        .unwrap();
+    assert_eq!(
+        session.serialize(),
+        "<r><!--c-->\n  <!--c-->\n  <!----></r>"
+    );
+
+    // Every way to put up to three Nodes on lines of their own or not.
+    let mut texts = vec!["<r>".to_string(), "<r>\n  ".to_string()];
+    for _ in 0..3 {
+        let mut longer = Vec::new();
+        for text in &texts {
+            for node in ["<!--c-->", "<!--d-->", "<a/>"] {
+                for space in ["", "\n  ", "\n\n  "] {
+                    longer.push(format!("{text}{node}{space}"));
+                }
+            }
+        }
+        texts = longer;
+        for text in &texts {
+            check_moves(&format!("{text}</r>"));
+        }
+    }
+}
+
+/// Moves each Node up and down, each time undoing and redoing it.
+fn check_moves(text: &str) {
+    let mut session = load(text);
+    for row in &rows(&session)[1..] {
+        for direction in [MoveDirection::Up, MoveDirection::Down] {
+            session.dispatch(Intent::SelectNode(row.id)).unwrap();
+            let before = state(&session);
+            if session.dispatch(Intent::Move(row.id, direction)).is_err() {
+                continue;
+            }
+            let after = state(&session);
+            session.dispatch(Intent::Undo).unwrap();
+            assert_eq!(state(&session), before);
+            session.dispatch(Intent::Redo).unwrap();
+            assert_eq!(state(&session), after);
+            session.dispatch(Intent::Undo).unwrap();
+        }
+    }
+}
+
 #[test]
 fn an_insert_into_an_empty_parent_goes_one_level_deeper() {
     #[rustfmt::skip]
