@@ -10,6 +10,7 @@ Older Done rows archive to [BACKLOG-done.md](BACKLOG-done.md).
 
 | Date | Document | Status |
 |---|---|---|
+| 2026-12-23 | [tagy-core M23: a Trailing comment after a space](2026-12-23-tagy-core-m23-plan.md) | Draft |
 
 ## Landed
 
