@@ -10,6 +10,7 @@ Older Done rows archive to [BACKLOG-done.md](BACKLOG-done.md).
 
 | Date | Document | Status |
 |---|---|---|
+| 2026-12-23 | [tagy-core M21: Snapshot for a tree view](2026-12-23-tagy-core-m21-plan.md) | Draft |
 
 ## Landed
 

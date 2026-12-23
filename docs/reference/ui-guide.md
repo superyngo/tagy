@@ -1,0 +1,56 @@
+# UI guide
+
+What to follow when building a tagy host, and which skill file to load when. Load a file only when
+its trigger comes up. The table was built from each skill's index, not from reading every file.
+
+## Baseline rules
+
+| Rule | Source |
+|---|---|
+| Hosts own rendering, input plumbing and platform I/O only; no rule the core owns is redone in a host | `rust-crossplatform-app`, doctrine |
+| A host redraws from the **Snapshot** and keeps no copy of the document state | `rust-crossplatform-app`, pattern 1 |
+| One web bundle, embedded unchanged by Tauri; host differences sit behind runtime flags | `rust-crossplatform-app`, pattern 2 |
+| One platform at a time: usable before the next starts; each host has a manual acceptance list, run on the real artifact | `rust-crossplatform-app`, ground rules |
+| A TUI component is State (plain data), Geometry (pure, `None` if too small), Render (no mutation, emits a hit map) and Input (resolves against the hit map on screen) | `tui-components`, doctrine |
+| Breaking a MUST principle needs an ADR; breaking a SHOULD needs a one-line reason in the commit body | `wens-dev-principles`, grades |
+| Pixel UI: the owner reviews the design page before app code; tokens, not literals | `ui-design`, hard rules |
+
+## Decisions
+
+- Host order: `tagy-tui` first, then `tagy-ffi` with `web/`, then `tagy-tauri` (owner, 2026-12-23).
+- The TUI uses the approved O5 layout: **Document tree** as the main area, **Detail panel** as a
+  sidebar, **Problems list** at the bottom (owner, 2026-12-23).
+- The approved pages are `design/system/pages/00`-`08`, drawn for web width. `ui-design` covers
+  pixel UI only, so TUI sketches go in the TUI plan as text.
+
+## Load on demand
+
+Paths are relative to `skill://<skill>/references/`.
+
+| When | Skill | Read |
+|---|---|---|
+| Before the first host crate | `rust-crossplatform-app` | `architecture.md`, `tech-stack.md` |
+| Per-host gotchas (TUI, wasm, Tauri, Android) | `rust-crossplatform-app` | that host's part of `platform-practices.md` |
+| Shipping | `rust-crossplatform-app` | `packaging-release.md` |
+| Before the first UI code of any host | `wens-dev-principles` | `ui/principles.md` |
+| Before the first TUI component (once) | `tui-components` | `contracts.md` |
+| Choosing a crate or self-writing | `tui-components` | `ecosystem.md`, `catalog.md` |
+| **Document tree** | `tui-components` | `components/toggle-tree.md` |
+| Tree scrolling | `wens-dev-principles` | `ui/scrollable-list-viewport.md` |
+| Sidebar split, **Problems list** drawer | `tui-components` | `components/split-panes.md` |
+| **Attribute** table | `tui-components` | `components/table.md` |
+| **Breadcrumb**, key hints | `tui-components` | `components/breadcrumb.md`, `components/key-hint-bar.md` |
+| Refusal notices, confirms | `tui-components` | `components/toast.md`, `components/modal-dialog.md` |
+| Command menu or palette | `tui-components` | `components/menu-dropdown.md`, `components/command-palette.md` |
+| Any text field, **Raw pane** | `wens-dev-principles` | `ui/text-editing-contract.md` |
+| Selecting several **Nodes** (**Remark**) | `wens-dev-principles` | `ui/list-selection-model.md` |
+| Move or drag | `wens-dev-principles` | `ui/reorder-index-offsets.md` |
+| Web popups and re-render | `wens-dev-principles` | `ui/pointer-ui-gotchas.md` |
+| Sharing UI across hosts | `wens-dev-principles` | `ui/single-source-and-cross-platform.md` |
+| `tagy-tui` command-line arguments | `wens-dev-principles` | `cli/principles.md` |
+| Reviewing a finished host | all four | the Audit and Common Mistakes sections of `SKILL.md`, where present |
+| Changing a design page | `ui-design` | `page-layout.md`, `tokens-and-css.md`, `review.md` |
+| Design page to web code | `ui-design` | `handoff.md` |
+
+Prior art for the same split: `~/repos/confy/crates/confy-tui`, `confy-ffi`, `confy-tauri`, and
+`~/repos/confy/web`.

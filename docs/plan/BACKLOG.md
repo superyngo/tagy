@@ -9,6 +9,16 @@ last checked against the tree — not when it was opened.
 
 | ID | Opened | Verified | Pri | Finding | Evidence | Effort | Acceptance |
 |---|---|---|---|---|---|---|---|
+| O26 | 2026-12-23 | 2026-12-23 | P1 | UI step 1: the **Snapshot** lacks what a tree view draws — open/closed rows, selection, **Breadcrumb**, **Detail panel** content | `crates/tagy-core/src/snapshot.rs` `Snapshot`, `ViewRow` | M | `docs/plan/2026-12-23-tagy-core-m21-plan.md` |
+| O27 | 2026-12-23 | 2026-12-23 | P1 | UI step 2: no host exists. `tagy-tui`, read-only: open a file, browse, collapse, **Detail panel**, **Breadcrumb**, in the O5 layout | `Cargo.toml` `members`; [ui-guide.md](../reference/ui-guide.md) | L | Own plan with a text layout sketch, approved after O26; checked by hand in a real terminal |
+| O28 | 2026-12-23 | 2026-12-23 | P2 | UI step 3: undo/redo in the core, then TUI editing with the existing **Intents**, and save | `crates/tagy-core/src/session.rs` `Intent` has no undo or redo | L | Own plan after O27; also decides where the selection goes after delete, insert and cut |
+| O29 | 2026-12-23 | 2026-12-23 | P2 | UI step 4: search, filter, show/hide **Comments** — core, then TUI | `crates/tagy-core/src/session.rs` `Intent` has none of them | M | Own plan after O28 |
+| O30 | 2026-12-23 | 2026-12-23 | P2 | UI step 5: **Raw pane** and **Repair** — core, then TUI | `crates/tagy-core/src/session.rs` `Session::load` returns `LoadError` for a file that does not parse | L | Own plan after O29 |
+| O31 | 2026-12-23 | 2026-12-23 | P2 | UI step 6: `tagy-ffi` and `web/` from the approved design pages; `Intent` and `Snapshot` become serializable | `crates/tagy-core/Cargo.toml`: `serde` is a dev-dependency only | L | Own plan after O30 |
+| O32 | 2026-12-23 | 2026-12-23 | P3 | UI step 7: `tagy-tauri` over the web UI | no `tagy-tauri` crate | L | Own plan after O31 |
+| O33 | 2026-12-23 | 2026-12-23 | P2 | Edits miss the spec's 50 ms target on a 10 MB file: one `SetAttribute` takes 288 ms (median of 5, release, macOS arm64, generated XML with 236,956 rows); load is 251 ms, within target | `crates/tagy-core/src/edit.rs` `apply` reparses the whole document; the spec's partial reparse is not built | L | One **Intent** plus **Snapshot** within 50 ms on 10 MB, or the owner changes the target; decide timing with O28 |
+| O34 | 2026-12-23 | 2026-12-23 | P2 | The second of two **Comments** on one line is invisible: in `<a/><!--1--><!--2-->` it has no **View row**, and `trailing_comment` returns only the first. Saving still keeps it | `crates/tagy-core/src/edit.rs` `is_trailing_comment` treats the hidden first **Comment** as the second one's owner | S | Diagnosis report and owner approval first; then every **Comment** is reachable from a row or the **Detail panel** |
+| O35 | 2026-12-23 | 2026-12-23 | P3 | The spec index lists the document-tree spec as Draft; the spec itself says Approved | `docs/spec/README.md`; `docs/spec/2026-11-27-document-tree.md` `Status` | S | Both agree |
 
 ## Pending verification
 
