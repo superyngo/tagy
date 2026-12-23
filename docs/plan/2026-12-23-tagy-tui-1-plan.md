@@ -1,6 +1,6 @@
 # tagy-tui 1: read-only terminal host
 
-Status: Draft — awaiting owner approval
+Status: Done
 
 **Goal:** `tagy file.xml` opens a file in the terminal and lets the user browse it: move, fold,
 read the **Detail panel**, follow the **Breadcrumb**. Nothing changes the file. This is step 2 of
@@ -170,26 +170,34 @@ Mouse, resizing and languages get one BACKLOG row each when this lands.
 
 ## Tasks
 
-- [ ] **0. Undo the spec edit in M21.** M21 changed two passages of the approved spec, but
+- [x] **0. Undo the spec edit in M21.** M21 changed two passages of the approved spec, but
       `CONTEXT.md` freezes specs once approved. Restore them. `ARCHITECTURE.md` already states both
       rules. Own commit. → verify: the spec equals its version before `9362a85`.
-- [ ] **1. Crate and opening.** → verify: tests that run the built `tagy` for no argument, missing
+- [x] **1. Crate and opening.** → verify: tests that run the built `tagy` for no argument, missing
       file, `.txt`, not UTF-8, and a file that does not parse; each checks message and exit code.
       BOM and the size limit are unit tests.
-- [ ] **2. App: keys and scrolling.** → verify: tests that send key events and read the
+- [x] **2. App: keys and scrolling.** → verify: tests that send key events and read the
       **Snapshot**: every key above; the four edge cases of sticky scrolling (inside, bottom, top,
       bottom back to top); fewer rows than the window; cursor visible after a resize; closing a
       parent; `←` on a root row does nothing.
-- [ ] **3. Drawing.** → verify: tests on an in-memory screen: each row kind; the three screens
+- [x] **3. Drawing.** → verify: tests on an in-memory screen: each row kind; the three screens
       above; `…` with Chinese text; the **Breadcrumb** folding its middle; hints that match the
       state; `NO_COLOR`; sizes 0×0, 1×1 and 19×5 without a panic.
-- [ ] **4. The real program.** → verify: run the release build in `tmux` at 80×24 and 50×15 on
+- [x] **4. The real program.** → verify: run the release build in `tmux` at 80×24 and 50×15 on
       `basic.xml`, on a real SDK file, and on the generated 10 MB file; read the screen back;
       confirm the shell is normal after `q` and that the files are unchanged. Record the time from
       key to drawn frame on 10 MB: target 50 ms.
-- [ ] **5. Docs and commit.** `README.md` (how to run, keys), `ARCHITECTURE.md`, `development.md`
+- [x] **5. Docs and commit.** `README.md` (how to run, keys), `ARCHITECTURE.md`, `development.md`
       (commands for `tagy-tui`), `CHANGELOG.md`, plan index; close O27. Tests, clippy and format
       clean for both crates; `tagy-core` still builds for wasm. One commit for tasks 1-5.
+
+## Result
+
+2026-12-23, release build, macOS arm64, generated 10 MB file, median of 11, key to drawn frame:
+`Down` 16 ms, `End` from the top 40-42 ms, `Up` and `PageUp` at the end 24 ms, to a far parent 24 ms,
+folding the root 8 ms. `App` holds one page of rows on each side of the window, which halved
+`PageUp` (was 49 ms). Run in `tmux` with the fixture, an SDK style sheet and the 10 MB file: files
+unchanged, shell normal afterwards.
 
 ## Owner's check in a real terminal
 
@@ -202,9 +210,9 @@ After task 5, on a file of your own:
 5. Make the window narrow, then wide.
 6. `q`: the shell looks as before.
 
-## Questions for the owner
+## Owner decisions (2026-12-23)
 
-Each has a recommended answer, used in this plan.
+The owner accepted every recommendation.
 
 1. **`←` and `→` fold the tree**, unlike confy, where they change a value. Recommended: yes; it is
    the usual tree behavior and XML values are plain text.

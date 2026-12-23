@@ -1,0 +1,90 @@
+//! What the built `tagy` prints when it does not reach the screen.
+
+use std::path::PathBuf;
+use std::process::{Command, Output, Stdio};
+
+fn tagy(args: &[&str]) -> Output {
+    Command::new(env!("CARGO_BIN_EXE_tagy"))
+        .args(args)
+        .stdin(Stdio::null())
+        .output()
+        .expect("runs")
+}
+
+fn file(name: &str, bytes: &[u8]) -> String {
+    let path = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join(name);
+    std::fs::write(&path, bytes).unwrap();
+    path.to_str().unwrap().to_string()
+}
+
+#[track_caller]
+fn fails(path: &str, message: &str) {
+    let output = tagy(&[path]);
+    assert_eq!(String::from_utf8_lossy(&output.stderr).trim_end(), message);
+    assert_eq!(output.status.code(), Some(1));
+    assert!(output.stdout.is_empty());
+}
+
+#[test]
+fn no_argument_prints_the_full_help() {
+    let output = tagy(&[]);
+    let text = String::from_utf8_lossy(&output.stderr);
+    assert!(text.contains("Usage: tagy <FILE>") && text.contains("--version"));
+    assert_eq!(output.status.code(), Some(2));
+}
+
+#[test]
+fn help_and_version_succeed() {
+    assert!(tagy(&["--help"]).status.success());
+    let output = tagy(&["--version"]);
+    assert_eq!(
+        String::from_utf8_lossy(&output.stdout).trim_end(),
+        concat!("tagy ", env!("CARGO_PKG_VERSION"))
+    );
+}
+
+#[test]
+fn a_missing_file_gives_the_system_error() {
+    let output = tagy(&["no-such-file.xml"]);
+    let text = String::from_utf8_lossy(&output.stderr);
+    assert!(text.starts_with("no-such-file.xml: "), "{text}");
+    assert_eq!(output.status.code(), Some(1));
+}
+
+#[test]
+fn another_extension_is_refused() {
+    let path = file("note.txt", b"<a/>");
+    fails(&path, &format!("{path}: only .xml files open for now"));
+}
+
+#[test]
+fn a_file_that_is_not_utf8_is_refused() {
+    let path = file("latin1.xml", b"<a>\xE9</a>");
+    fails(&path, &format!("{path}: not a UTF-8 file"));
+}
+
+#[test]
+fn a_file_that_does_not_parse_gives_line_and_column() {
+    let path = file("bad.xml", b"<a>\n  <b></a>");
+    fails(&path, &format!("{path}:2:6: expected </b>, found </a>"));
+}
+
+#[test]
+fn a_good_file_needs_a_terminal() {
+    let path = file("good.xml", b"<a/>");
+    fails(&path, "tagy needs a terminal: its output is redirected");
+}
+
+#[test]
+fn a_large_file_is_opened_only_after_yes() {
+    let path = file("large.xml", b"");
+    // Sparse: no 51 MB on disk.
+    std::fs::File::options()
+        .write(true)
+        .open(&path)
+        .and_then(|file| file.set_len(51_000_000))
+        .unwrap();
+    let question =
+        format!("{path} is 51 MB. Opening it may be slow. Open anyway? [y/N] {path}: not opened");
+    fails(&path, &question);
+}

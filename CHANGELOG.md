@@ -4,6 +4,7 @@
 
 ### 2026-12-23
 
+- feat: tagy-tui 1 — read-only terminal host; close O27, open O37–O39 — `tagy <FILE>` browses an XML file: tree, Detail panel, Breadcrumb, key hints; one region under 60 columns; load errors as `file:line:column`; a question above 50 MB; a key on a 10 MB file draws in under 50 ms. Mouse, panel width and languages are left for later
 - docs: restore the frozen O1 spec — M21 had edited two passages after approval; both rules are current behavior in `docs/reference/ARCHITECTURE.md`. The M21 plan's "the spec now says so" no longer holds
 - docs: draft tagy-tui 1 plan (read-only terminal host), open O36 — screens as text sketches, keys, opening a file, tasks and checks; O28 notes that saving restores a byte-order mark
 - feat: tagy-core M21 — Snapshot for a tree view; close O26 — `ViewRow::fold`; `Snapshot::selection` (row number, Breadcrumb, Detail panel content) replaces `Session::selected`; collapsing an ancestor moves the selection to it; row text built only for the window (10 MB: 25 ms → 13 ms, 20 ms with the last row selected); spec: Trailing comment shows for any Node kind

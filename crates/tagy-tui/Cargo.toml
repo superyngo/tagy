@@ -1,0 +1,15 @@
+[package]
+name = "tagy-tui"
+version = "0.0.0"
+edition = "2021"
+publish = false
+
+[[bin]]
+name = "tagy"
+path = "src/main.rs"
+
+[dependencies]
+tagy-core = { path = "../tagy-core" }
+clap = { version = "4", features = ["derive"] }
+ratatui = "0.30"
+unicode-width = "0.2"

@@ -4,13 +4,14 @@ Current state only — see [ADR 0001](../adr/0001-tagy-architecture.md) for why.
 
 ## Workspace
 
-- `Cargo.toml` (root): a Cargo workspace. One member so far: `crates/tagy-core`.
-- `crates/tagy-core`: the only crate that exists. Pure Rust, `publish = false`; no file I/O (see
+- `Cargo.toml` (root): a Cargo workspace. Two members.
+- `crates/tagy-core`: the core, no host code. Pure Rust, `publish = false`; no file I/O (see
   its own `tests/no_fs_gate.rs`); builds for `wasm32-unknown-unknown`
   (`cargo check -p tagy-core --target wasm32-unknown-unknown`).
 
-No `tagy-tui`, `tagy-ffi`, `web/`, or `tagy-tauri` yet — each lands with the plan that first needs
-a host.
+- `crates/tagy-tui`: the terminal host, binary `tagy`, `publish = false`. Read-only so far.
+
+No `tagy-ffi`, `web/`, or `tagy-tauri` yet — each lands with the plan that first needs it.
 
 ## tagy-core
 
@@ -211,6 +212,20 @@ a host.
 - `examples/smoke.rs`: a manual smoke-test binary, not a host — loads a file from argv and prints
   its rows with their fold marks, plus a round-trip check.
 
+## tagy-tui
+
+Uses only the public **Session** interface and keeps no copy of document state.
+
+- `src/main.rs`: arguments, opening, the event loop. Everything that can fail before the screen
+  starts prints to stderr and exits 1. The host reads the file, asks before opening more than
+  50 MB, removes a UTF-8 byte-order mark (the core refuses one), and turns the core's byte offset
+  into line and column.
+- `src/app.rs`: `App` — the **Session**, its last **Snapshot**, scroll offsets, focus, panel shown —
+  and `on_key`. The held **Snapshot** covers the window and one page on each side, so a move of up
+  to a page needs one new **Snapshot**.
+- `src/ui.rs`: `areas` (layout from the window size, `None` when too small), drawing, cutting and
+  wrapping by display width, and every string on the screen.
+
 ## Testing
 
 - `tests/roundtrip.rs`: Session-seam integration tests (load, dispatch, snapshot, serialize) —
@@ -293,3 +308,6 @@ a host.
   `std::env`.
 - Unit tests under `src/syntax/xml.rs`, `src/tree/project.rs`, and `src/tree/view.rs` cover parser
   round-tripping and tree/view-layer behavior below the Session seam.
+- `crates/tagy-tui`: unit tests press keys on an `App` and draw on ratatui's in-memory
+  `TestBackend`; `tests/cli.rs` runs the built `tagy` for every message printed before the screen
+  starts. An ignored test times keys on a 10 MB file.

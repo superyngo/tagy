@@ -10,7 +10,6 @@ Older Done rows archive to [BACKLOG-done.md](BACKLOG-done.md).
 
 | Date | Document | Status |
 |---|---|---|
-| 2026-12-23 | [tagy-tui 1: read-only terminal host](2026-12-23-tagy-tui-1-plan.md) | Draft |
 
 ## Landed
 
@@ -38,3 +37,4 @@ Older Done rows archive to [BACKLOG-done.md](BACKLOG-done.md).
 | 2026-12-10 | [tagy-core M19: Extent — Trailing comment for MoveTo](2026-12-10-tagy-core-m19-plan.md) | Done |
 | 2026-12-10 | [tagy-core M20: Extent — Trailing comment for Move (Up/Down)](2026-12-10-tagy-core-m20-plan.md) | Done |
 | 2026-12-23 | [tagy-core M21: Snapshot for a tree view](2026-12-23-tagy-core-m21-plan.md) | Done |
+| 2026-12-23 | [tagy-tui 1: read-only terminal host](2026-12-23-tagy-tui-1-plan.md) | Done |
