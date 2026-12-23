@@ -33,17 +33,19 @@ No `tagy-ffi`, `web/`, or `tagy-tauri` yet — each lands with the plan that fir
   (`edit::is_trailing_comment`, M17) or the blank before one (M23) — the `<pre>`/`xml:space="preserve"` exception stays later
   work. Its rows borrow their Node and carry a `Fold` (`None` when there is no child row to show);
   `Session::snapshot` builds owned text only for the rows inside the window (M21).
-- `src/edit.rs`: the Edit pipeline mechanism (§Edit pipeline). `apply` splices one or more
-  byte-range text replacements into the source, reparses the *whole* document, and projects it
-  again, gives the Nodes their old ids in document order (`assign_ids`), and returns the new
-  `(text, nodes)` only if parsing succeeds and the caller's shape check
-  passes — otherwise a `Refusal` and the Session is untouched; `assert_same_shape_except` is the
-  shared "only this one Node changed" comparison every content-only Intent's shape check calls.
-  `apply_structural` is the M4 counterpart for Intents that change Node count: it splices, reparses
-  and projects the same way, then `structural_replace` carries every untouched Node's old id
-  across the edit (locating it by `locate`'s index path, since the fresh reparse's ids are
-  meaningless) and `splice` assigns fresh ids, recursively, to the one parent/range the edit
-  actually touched. `splice` also tolerates special shapes, ahead of that default: a removal, whose
+- `src/edit.rs`: the Edit pipeline mechanism (§Edit pipeline). An edit is worked
+  out first and made after (M24). `parse_run` parses only a `Run`: the few siblings the edit touches,
+  wrapped in an Element of their own. For a change to an Element's tags that is the tags without the
+  children (`tags_only`). Outside the root Element the run is the whole document, and a run that does
+  not parse is refused with the reason the whole document gives. `put` then changes the text and the
+  tree in place and moves the spans of every Node after the run (`Node::shift`). In debug builds the
+  Session compares the tree with a fresh parse after every change (`matches_text`).
+  `apply` works out a content edit: the new Nodes get their old ids in document order (`assign_ids`)
+  if the caller's shape check passes — otherwise a `Refusal` and the Session is untouched;
+  `assert_same_shape_except` checks that only this one Node changed.
+  `apply_structural` is the M4 counterpart for Intents that change Node count: its run is the
+  replaced siblings and the plain Text on either side, `splice` carries the untouched Nodes' old
+  ids and assigns fresh ids, recursively, to the range the edit actually touched. `splice` also tolerates special shapes, ahead of that default: a removal, whose
   spliced-out text may reach into the plain Text on either side (a delete's line break, indentation
   and **Trailing blank lines**) and joins what is left of the two — `removal_shape` (M22) carries
   the left one's id, or the right one's when nothing of the left is left;
@@ -127,13 +129,14 @@ No `tagy-ffi`, `web/`, or `tagy-tauri` yet — each lands with the plan that fir
   carried, no best-effort drop needed"). No new `splice` shape for either: the removal side
   still matches `removal_shape` exactly as `delete_node` does, and `MoveTo`'s insertion stays
   a 0-width splice `splice`'s own default path already handles.
-- `src/history.rs`: undo and redo (M22). A `Step` is the changed stretch of the text and of the
-  document-order id list, before and after, plus both selections; it is found by comparing the two
-  documents, so no Intent needs undo code of its own. Undo puts the text back, reparses, and hands
-  the stored ids out again. Also tracks which step was last saved.
+- `src/history.rs`: undo and redo (M22). A `Step` is one `Part`, or two for
+  `MoveTo`, plus both selections. A `Part` is one edit's `Run`, with the changed stretch of its text
+  and of its document-order id list, before and after, so no Intent needs undo code of its own. Undo
+  puts the text back, parses the run, and hands the stored ids out again; a refused `MoveTo` takes
+  its first `Part` back the same way. Also tracks which step was last saved.
 - `src/session.rs` / `src/snapshot.rs`: the Session seam — the only public surface (`Session::
   load`, `dispatch`, `snapshot`, `serialize`, `mark_saved`, `copy`, `cut`, `trailing_comment`) and
-  the Snapshot/View row shapes hosts read. Every edit ends in `Session::commit`, which records the
+  the Snapshot/View row shapes hosts read. Every edit ends in `Session::finish`, which records the
   undo step, moves the selection to a Node with a View row, and opens closed ancestors (M22).
   `placed_insert` and `whole_lines` give an inserted Node its own indented line and take a deleted
   one's whole lines; `MoveTo` uses neither. The Attribute Intents change only that Attribute's
@@ -322,6 +325,8 @@ Uses only the public **Session** interface and keeps no copy of document state.
   Detail panel content.
 - `tests/editing.rs`: Session-seam tests for M22 — undo and redo of every Intent, selection,
   whitespace, Attributes, and long random edit sequences from fixed seeds.
+- `tests/siblings.rs`: every list of up to four siblings, with every structural Intent on every row,
+  undone and redone; an ignored test does five (M24).
 - `tests/no_fs_gate.rs`: fails if `tagy-core`'s runtime code uses `std::fs`, `std::process`, or
   `std::env`.
 - Unit tests under `src/syntax/xml.rs`, `src/tree/project.rs`, and `src/tree/view.rs` cover parser

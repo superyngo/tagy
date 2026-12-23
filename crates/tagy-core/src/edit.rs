@@ -426,9 +426,18 @@ pub(crate) fn apply_structural(
 ) -> Result<Edit, Refusal> {
     let removed = replacement.is_empty().then(|| splice_range.clone());
     let siblings = children_at(nodes, parent_path);
+    // Plain text joins the text it comes to touch, so it is parsed along.
+    let is_text = |i: usize| plain_text_content(&siblings[i].kind).is_some();
+    let Range { mut start, mut end } = old_range;
+    if parent_path.is_empty() {
+        (start, end) = (0, siblings.len());
+    } else {
+        start -= usize::from(start > 0 && is_text(start - 1));
+        end += usize::from(end < siblings.len() && is_text(end));
+    }
     let run = Run {
         parent_path: parent_path.to_vec(),
-        range: 0..siblings.len(),
+        range: start..end,
         tags_only: false,
     };
     let splices = vec![Splice {

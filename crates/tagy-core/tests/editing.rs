@@ -868,10 +868,12 @@ const WIDE: &str =
     "<?xml version=\"1.0\"?>\r\n<!--前-->\r\n<根 屬='甲'>\r\n  <子 a=\"é\">字<i/>尾</子>\r\n  \
      <![CDATA[<乙>]]>\r\n  <?pi 丙?>\r\n  <!--註-->\r\n  <空/>\r\n</根>\r\n<!--後-->\r\n";
 
+type OnNode = fn(NodeId) -> Intent;
+
 #[test]
 fn a_content_edit_changes_only_its_own_bytes() {
     #[rustfmt::skip]
-    let edits: [(&str, fn(NodeId) -> Intent, &str, &str); 11] = [
+    let edits: [(&str, OnNode, &str, &str); 11] = [
         ("根 屬=\"甲\"", |id| Intent::SetAttribute(id, "屬".into(), "丁丁".into()), "屬='甲'", "屬='丁丁'"),
         ("根 屬=\"甲\"", |id| Intent::SetAttribute(id, "新".into(), "1".into()), "屬='甲'", "屬='甲' 新=\"1\""),
         ("根 屬=\"甲\"", |id| Intent::RemoveAttribute(id, "屬".into()), " 屬='甲'", ""),
@@ -921,7 +923,7 @@ fn a_content_edit_changes_only_its_own_bytes() {
 
 #[test]
 fn a_refused_content_edit_changes_nothing() {
-    let refused: [(&str, fn(NodeId) -> Intent, &str); 4] = [
+    let refused: [(&str, OnNode, &str); 4] = [
         (
             "子 a=\"é\"",
             |id| Intent::SetAttribute(id, "a".into(), "<".into()),
@@ -960,6 +962,62 @@ fn a_refused_content_edit_changes_nothing() {
         let snapshot = session.snapshot(0..0);
         assert!(!snapshot.can_undo && snapshot.can_redo, "{row}");
         session.dispatch(Intent::Redo).unwrap();
+    }
+}
+
+#[test]
+fn an_edit_of_the_first_last_or_only_child_can_be_undone() {
+    for text in [
+        "<r><a/></r>",
+        "<r><a/><b/></r>",
+        "<r><b/><a/></r>",
+        "<r>x<a/>y</r>",
+        "<r><b/>x<a/>y<c/></r>",
+        "<r>\r\n  <b/>\r\n\r\n  <!--前--><a/> <!--後-->\r\n\r\n  <c/>\r\n</r>",
+    ] {
+        #[rustfmt::skip]
+        let edits: [OnNode; 8] = [
+            Intent::DeleteNode,
+            |id| Intent::Wrap(id, "w".into()),
+            |id| Intent::Remark(vec![id]),
+            |id| Intent::InsertNode(id, Before, "<n>字</n>".into()),
+            |id| Intent::InsertNode(id, After, "<n>字</n>".into()),
+            |id| Intent::Move(id, MoveDirection::Up),
+            |id| Intent::Move(id, MoveDirection::Down),
+            Intent::Unwrap,
+        ];
+        for edit in edits {
+            let mut session = load(text);
+            open_all(&mut session);
+            let a = select(&mut session, "a");
+            let before = state(&session);
+            if session.dispatch(edit(a)).is_err() {
+                assert_eq!(state(&session), before, "{text}");
+                continue;
+            }
+            let after = state(&session);
+            assert_consistent(&session);
+            session.dispatch(Intent::Undo).unwrap();
+            assert_eq!(state(&session), before, "{text}");
+            session.dispatch(Intent::Redo).unwrap();
+            assert_eq!(state(&session), after, "{text}");
+        }
+    }
+}
+
+/// `MoveTo` takes out first and puts in after; the second can be refused.
+#[test]
+fn a_refused_move_puts_the_node_back() {
+    let mut session = load("<r>\n  <a>x</a>\n\n  <b>y</b>\n  <c/>\n</r>");
+    open_all(&mut session);
+    let (x, y, c) = (id(&session, "x"), id(&session, "y"), id(&session, "c"));
+    let a = select(&mut session, "a");
+    let before = state(&session);
+    for (moved, to, position) in [(a, c, Inside), (x, y, Before), (x, y, After)] {
+        let intent = Intent::MoveTo(moved, to, position);
+        session.dispatch(intent).unwrap_err();
+        assert_eq!(state(&session), before);
+        assert!(!session.snapshot(0..0).can_undo);
     }
 }
 

@@ -94,7 +94,7 @@ One commit each.
 - [x] **2. Content edits on a run.** Text, **Comments**, **Declarations**, tags, **Attributes**, and
       their undo and redo. → verify: all tests pass unchanged; the root's own **Attribute**; Chinese
       text and CRLF before and inside the edit; a refused edit leaves text, tree and undo as they were.
-- [ ] **3. Structural edits on a run.** → verify: all tests pass unchanged; the first, last and only
+- [x] **3. Structural edits on a run.** → verify: all tests pass unchanged; the first, last and only
       child; text on both sides; a refused `MoveTo` leaves everything as it was.
 - [ ] **4. Measure and close.** The speed test in `crates/tagy-tui/src/ui.rs` fails when an edit, a
       delete or an undo in view takes 50 ms or more, at the start and end of the file. Run `tagy` in a
