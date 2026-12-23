@@ -245,7 +245,7 @@ pub fn detail_lines(detail: &Detail, width: u16, palette: &Palette) -> Vec<Line<
     };
     if let Some(comment) = &detail.trailing_comment {
         lines.push(Line::default());
-        for part in wrap(&format!("<!--{comment}-->"), width) {
+        for part in wrap(&format!("<!--{}-->", comment.content), width) {
             lines.push(Line::styled(part, palette.dim()));
         }
     }

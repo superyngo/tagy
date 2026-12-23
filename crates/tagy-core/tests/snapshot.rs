@@ -284,8 +284,11 @@ fn detail_shows_a_trailing_comment_on_any_node_kind() {
     ] {
         let id = row(&session, text).id;
         assert_eq!(
-            select(&mut session, id).detail.trailing_comment.as_deref(),
-            comment,
+            select(&mut session, id)
+                .detail
+                .trailing_comment
+                .map(|c| c.content),
+            comment.map(str::to_string),
             "{text:?}"
         );
     }

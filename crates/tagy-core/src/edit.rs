@@ -49,19 +49,20 @@ pub(crate) fn apply(
     let mut nodes = reparse(&new_text)?;
     if !assign_ids(&mut nodes, &document_order_ids(old)) {
         return Err(Refusal {
-            message: "the edit changed the number of sibling Nodes".to_string(),
+            message: "this would add or remove other Nodes".to_string(),
         });
     }
     shape_check(&nodes).map_err(|message| Refusal { message })?;
     Ok((new_text, nodes))
 }
 
-/// Parses and projects `text`; the ids are only placeholders.
+/// Parses and projects `text`; the ids are only placeholders. The refusal
+/// leaves out the place: the user typed a part, not this whole text.
 pub(crate) fn reparse(text: &str) -> Result<Vec<Node>, Refusal> {
     let result = xml::parse(text);
     if let Some(err) = result.error {
         return Err(Refusal {
-            message: format!("{} (at byte {})", err.message, err.pos),
+            message: err.message,
         });
     }
     Ok(project::project(&xml::syntax_node(result.green)).0)

@@ -717,6 +717,138 @@ fn a_value_switches_quotes_only_when_it_has_to() {
     assert_eq!(session.serialize(), "<r><a k='1'/></r>");
 }
 
+// --- Refusals a user meets while typing (tagy-tui 2, task 1) --------------
+
+const TYPED: &str = "<r>\n  <a k=\"1\">x &amp; y</a> <!--tc-->\n  <e/>\n  \
+     <!--plain words-->\n  <?p x?>\n  <n><!--c--></n>\n</r>";
+
+#[test]
+fn a_refusal_says_what_to_type_instead() {
+    const LT: &str = "write < as &lt;";
+    const AMP: &str = "write & as &amp;";
+    const COMMENT: &str = "a comment cannot contain -- or end in -";
+    const JOINS: &str = "text here would join the text beside it; edit that text instead";
+    let text = |new: &str| Intent::EditText(typed_id("x &amp; y"), new.into());
+    let a = typed_id("a k=\"1\"");
+    let e = typed_id("e");
+    let r = typed_id("r");
+    let comment = typed_id("plain words");
+    let set = |name: &str, value: &str| Intent::SetAttribute(a, name.into(), value.into());
+    let insert = |at, position, text: &str| Intent::InsertNode(at, position, text.into());
+    let cases = [
+        (text("a < b"), LT),
+        (text("<b>q</b>"), LT),
+        (text("a & b"), AMP),
+        (text("a ]]> b"), "write ]]> as ]]&gt;"),
+        (text(""), "text cannot be empty; delete it instead"),
+        (
+            Intent::RenameTag(a, "a b".into()),
+            "not a valid name: 'a b'",
+        ),
+        (Intent::RenameTag(a, "1a".into()), "not a valid name: '1a'"),
+        (
+            Intent::RenameTag(a, "b>c".into()),
+            "not a valid name: 'b>c'",
+        ),
+        (Intent::RenameTag(a, "".into()), "a name cannot be empty"),
+        (Intent::Wrap(a, "w x".into()), "not a valid name: 'w x'"),
+        (set("n n", "1"), "not a valid name: 'n n'"),
+        (
+            Intent::RenameAttribute(a, "k".into(), "=".into()),
+            "not a valid name: '='",
+        ),
+        (set("k", "a < b"), LT),
+        (set("k", "a & b"), AMP),
+        (Intent::EditComment(comment, "a--b".into()), COMMENT),
+        (Intent::EditComment(comment, "a-".into()), COMMENT),
+        (
+            Intent::EditDeclaration(typed_id("<?p x?>"), "p?><z/>".into()),
+            "this would add or remove other Nodes",
+        ),
+        (
+            insert(e, After, "<n>"),
+            "expected </n>, found the end of the text",
+        ),
+        (
+            insert(e, After, "<n></m>"),
+            "end tag </m> does not match any open element",
+        ),
+        (insert(e, After, "</r>"), "</r> closes nothing here"),
+        (insert(e, After, "hello"), JOINS),
+        (
+            insert(e, Inside, "<n/>"),
+            "nothing can go inside <e/>; it would have to be <e></e>",
+        ),
+        (
+            insert(comment, Inside, "<n/>"),
+            "only an Element can hold other Nodes",
+        ),
+        (
+            insert(r, After, "<n/>"),
+            "beside the root Element only comments and declarations can stand",
+        ),
+        (Intent::Unremark(comment), "this comment holds no markup"),
+        (
+            Intent::Remark(vec![typed_id("n")]),
+            "this already holds a comment or --, so it cannot become a comment",
+        ),
+    ];
+    for (intent, expected) in cases {
+        let mut session = open_typed();
+        let refusal = session.dispatch(intent.clone()).expect_err("a refusal");
+        assert_eq!(refusal.message, expected, "{intent:?}");
+        assert_eq!(session.serialize(), TYPED);
+        assert!(!session.snapshot(0..0).can_undo);
+    }
+}
+
+/// `TYPED` with every row open.
+fn open_typed() -> Session {
+    let mut session = load(TYPED);
+    let a = id(&session, "a k=\"1\"");
+    session.dispatch(Intent::ToggleCollapse(a)).unwrap();
+    session
+}
+
+fn typed_id(text: &str) -> NodeId {
+    id(&open_typed(), text)
+}
+
+#[test]
+fn a_trailing_comment_can_be_edited_and_deleted_by_its_id() {
+    let check = |text: &str, edit: &dyn Fn(NodeId) -> Intent, expected: &str| {
+        let mut session = load(text);
+        // Mixed content starts closed.
+        if rows(&session).len() == 1 {
+            let root = rows(&session)[0].id;
+            session.dispatch(Intent::ToggleCollapse(root)).unwrap();
+        }
+        let a = select(&mut session, "a");
+        let detail = session.snapshot(0..0).selection.unwrap().detail;
+        let comment = detail.trailing_comment.expect("a Trailing comment");
+        assert_eq!(comment.content, "c");
+        session.dispatch(edit(comment.id)).unwrap();
+        assert_eq!(session.serialize(), expected);
+        assert_eq!(selected(&session), Some(a));
+        session.dispatch(Intent::Undo).unwrap();
+        assert_eq!(session.serialize(), text);
+    };
+    let edit = |id| Intent::EditComment(id, "d".into());
+    check("<r><a/> <!--c--></r>", &edit, "<r><a/> <!--d--></r>");
+    // The space before it goes too; the Node's blank lines stay.
+    #[rustfmt::skip]
+    let deletes = [
+        ("<r><a/> <!--c--></r>", "<r><a/></r>"),
+        ("<r><a/><!--c--></r>", "<r><a/></r>"),
+        ("<r>\n  <a/> <!--c-->\n  <b/>\n</r>", "<r>\n  <a/>\n  <b/>\n</r>"),
+        ("<r>\n  <a/>\t<!--c-->\n\n  <b/>\n</r>", "<r>\n  <a/>\n\n  <b/>\n</r>"),
+        ("<r><a/> <!--c--> tail</r>", "<r><a/> tail</r>"),
+    ];
+    for (text, expected) in deletes {
+        check(text, &Intent::DeleteNode, expected);
+    }
+}
+
 // --- A long random sequence -----------------------------------------------
 
 /// The tree the Session holds is the one its own text gives.

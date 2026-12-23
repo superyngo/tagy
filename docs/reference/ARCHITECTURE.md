@@ -92,8 +92,9 @@ No `tagy-ffi`, `web/`, or `tagy-tauri` yet — each lands with the plan that fir
   Comment on the line keeps its row and belongs to no Node; so does one right after the parent's
   open tag. A leading comment must start its own line. `trailing_comment_of` asks the same from the
   Node's side; every widening below and `Session::trailing_comment` go through it. `view.rs` hides
-  those rows too, and `Session::trailing_comment` is the read-only query method a host's Detail
-  panel uses to read one. `widen_for_trailing_comment` (M18) is the same shape as
+  those rows too, and `Session::trailing_comment` is the read-only query method for its text;
+  `Detail::trailing_comment` also gives its ID, so a host can send `EditComment` or `DeleteNode`.
+  Deleting one takes the blank before it and leaves the blank lines after it, which are its owner's. `widen_for_trailing_comment` (M18) is the same shape as
   `widen_for_trailing_blank`, one sibling slot forward: `delete_node`'s own removal widens past
   the target's own Trailing comment too, when `is_trailing_comment` says it has one, before the
   existing Trailing-blank-lines widen runs again starting from that swallowed comment's own
@@ -213,7 +214,9 @@ No `tagy-ffi`, `web/`, or `tagy-tauri` yet — each lands with the plan that fir
   position and reparsing is exactly what un-Remark and Paste both call "parse a fragment in the
   target context". `Session` keeps a `next_id` counter, seeded at `load`, that only ever grows.
   `dispatch` returns `Result<(), Refusal>`; `serialize` returns the live text reflecting every
-  committed edit.
+  committed edit. A `Refusal`'s message is shown to the user as it is, so it says what to type
+  instead and gives no place in the file: names go through `xml::is_name`, and an insert or
+  un-**Remark** through `xml::content_error` on the typed text alone.
 - `examples/smoke.rs`: a manual smoke-test binary, not a host — loads a file from argv and prints
   its rows with their fold marks, plus a round-trip check.
 

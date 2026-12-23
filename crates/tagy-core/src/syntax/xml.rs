@@ -26,13 +26,7 @@ pub struct ParseResult {
 }
 
 pub fn parse(src: &str) -> ParseResult {
-    let mut p = Parser {
-        src,
-        pos: 0,
-        builder: GreenNodeBuilder::new(),
-        error: None,
-        open: Vec::new(),
-    };
+    let mut p = Parser::new(src);
     p.builder.start_node(DOCUMENT.into());
     p.document();
     p.builder.finish_node();
@@ -40,6 +34,27 @@ pub fn parse(src: &str) -> ParseResult {
         green: p.builder.finish(),
         error: p.error,
     }
+}
+
+/// Why `src` cannot stand inside an Element, or `None` when it can.
+pub fn content_error(src: &str) -> Option<String> {
+    let mut p = Parser::new(src);
+    p.builder.start_node(DOCUMENT.into());
+    while !p.eof() {
+        if p.starts_with("</") {
+            let end = src[p.pos..].find('>').map_or(src.len(), |i| p.pos + i + 1);
+            return Some(format!("{} closes nothing here", &src[p.pos..end]));
+        }
+        if p.content_item().is_err() {
+            break;
+        }
+    }
+    p.error.map(|e| e.message)
+}
+
+/// Whether `s` is a whole Name: a tag or an Attribute name.
+pub fn is_name(s: &str) -> bool {
+    s.starts_with(is_name_start) && s.chars().all(is_name_char)
 }
 
 #[allow(dead_code)]
@@ -73,6 +88,16 @@ fn is_xml_char(c: char) -> bool {
 }
 
 impl<'a> Parser<'a> {
+    fn new(src: &'a str) -> Self {
+        Self {
+            src,
+            pos: 0,
+            builder: GreenNodeBuilder::new(),
+            error: None,
+            open: Vec::new(),
+        }
+    }
+
     fn rest(&self) -> &'a str {
         &self.src[self.pos..]
     }
@@ -253,13 +278,13 @@ impl<'a> Parser<'a> {
                         None => break,
                         Some(c) if c == q => break,
                         Some('<') => {
-                            self.error("'<' is not allowed in an attribute value");
+                            self.error("write < as &lt;");
                             return Err(());
                         }
                         Some('&') => {
                             self.pos += 1;
                             if !self.reference_body() {
-                                self.error("'&' must start a character or entity reference");
+                                self.error("write & as &amp;");
                                 return Err(());
                             }
                             if self.error.is_some() {
@@ -327,7 +352,7 @@ impl<'a> Parser<'a> {
                 return Err(());
             }
             if self.starts_with("--") {
-                self.error("'--' is not allowed inside a comment");
+                self.error("a comment cannot contain -- or end in -");
                 self.builder.finish_node();
                 return Err(());
             }
@@ -548,7 +573,7 @@ impl<'a> Parser<'a> {
     fn content(&mut self, name: &str) -> R {
         loop {
             if self.eof() {
-                self.error(format!("unexpected end of document, expected </{name}>"));
+                self.error(format!("expected </{name}>, found the end of the text"));
                 return Err(());
             }
             if self.starts_with("</") {
@@ -572,23 +597,22 @@ impl<'a> Parser<'a> {
                     return Err(());
                 }
             }
-            if self.starts_with("<![CDATA[") {
-                self.cdata()?;
-                continue;
-            }
-            if self.starts_with("<!--") {
-                self.comment()?;
-                continue;
-            }
-            if self.starts_with("<?") {
-                self.pi()?;
-                continue;
-            }
-            if self.starts_with("<") {
-                self.element()?;
-                continue;
-            }
-            self.char_data()?;
+            self.content_item()?;
+        }
+    }
+
+    /// One Element, comment, PI, CDATA section or run of character data.
+    fn content_item(&mut self) -> R {
+        if self.starts_with("<![CDATA[") {
+            self.cdata()
+        } else if self.starts_with("<!--") {
+            self.comment()
+        } else if self.starts_with("<?") {
+            self.pi()
+        } else if self.starts_with("<") {
+            self.element()
+        } else {
+            self.char_data()
         }
     }
 
@@ -644,7 +668,7 @@ impl<'a> Parser<'a> {
                     self.pos += 1;
                     let ok = self.reference_body();
                     if !ok {
-                        self.error("'&' must start a character or entity reference");
+                        self.error("write & as &amp;");
                         return Err(());
                     }
                     if self.error.is_some() {
@@ -652,7 +676,7 @@ impl<'a> Parser<'a> {
                     }
                 }
                 Some(']') if self.starts_with("]]>") => {
-                    self.error("']]>' is not allowed in character data");
+                    self.error("write ]]> as ]]&gt;");
                     return Err(());
                 }
                 Some(c) => {

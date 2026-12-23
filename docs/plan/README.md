@@ -10,7 +10,7 @@ Older Done rows archive to [BACKLOG-done.md](BACKLOG-done.md).
 
 | Date | Document | Status |
 |---|---|---|
-| 2026-12-23 | [tagy-tui 2: edit and save](2026-12-23-tagy-tui-2-plan.md) | Draft |
+| 2026-12-23 | [tagy-tui 2: edit and save](2026-12-23-tagy-tui-2-plan.md) | In progress |
 
 ## Landed
 

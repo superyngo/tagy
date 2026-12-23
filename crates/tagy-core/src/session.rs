@@ -32,7 +32,7 @@
 
 use crate::edit::{self, Refusal};
 use crate::history::{History, State};
-use crate::snapshot::{Crumb, Detail, DetailBody, Selection, Snapshot};
+use crate::snapshot::{Crumb, Detail, DetailBody, Selection, Snapshot, TrailingComment};
 use crate::syntax::xml;
 use crate::tree::node::{LeafKind, Node, NodeId, NodeKind};
 use crate::tree::project::{self, AttributeSpans};
@@ -340,6 +340,12 @@ impl Session {
         if is_cdata && new_content.contains("]]>") {
             return Err(refusal("a CDATA section's content cannot contain ']]>'"));
         }
+        if !is_cdata && new_content.contains('<') {
+            return Err(refusal("write < as &lt;"));
+        }
+        if !is_cdata && new_content.is_empty() {
+            return Err(refusal("text cannot be empty; delete it instead"));
+        }
         let old_nodes = self.nodes.clone();
         let (new_text, new_nodes) =
             edit::apply(&self.text, &old_nodes, vec![(span, new_content)], |nodes| {
@@ -378,6 +384,7 @@ impl Session {
             Some(_) => return Err(refusal("RenameTag targets an Element")),
             None => return Err(refusal("no such Node")),
         };
+        check_name(&new_tag)?;
         let mut replacements = vec![(open_span, new_tag.clone())];
         if let Some(close_span) = close_span {
             replacements.push((close_span, new_tag.clone()));
@@ -410,6 +417,7 @@ impl Session {
     /// same whitespace as the one before it.
     fn set_attribute(&mut self, id: NodeId, name: String, value: String) -> Result<(), Refusal> {
         let (mut attributes, spans, name_end) = self.attributes_of(id, "SetAttribute")?;
+        check_name(&name)?;
         let index = attributes.iter().position(|(n, _)| *n == name);
         let quote = match index {
             Some(i) if self.text[spans[i].value.clone()].starts_with('\'') => '\'',
@@ -472,6 +480,7 @@ impl Session {
         let Some(index) = attributes.iter().position(|(n, _)| *n == old_name) else {
             return Err(refusal(format!("no such Attribute '{old_name}'")));
         };
+        check_name(&new_name)?;
         if old_name != new_name && attributes.iter().any(|(n, _)| *n == new_name) {
             return Err(refusal(format!(
                 "Attribute '{new_name}' already exists on this Element"
@@ -561,8 +570,8 @@ impl Session {
             Some(_) => return Err(refusal("EditComment targets a Comment")),
             None => return Err(refusal("no such Node")),
         };
-        if new_content.contains("--") {
-            return Err(refusal("a Comment's content cannot contain '--'"));
+        if new_content.contains("--") || new_content.ends_with('-') {
+            return Err(refusal("a comment cannot contain -- or end in -"));
         }
         let old_nodes = self.nodes.clone();
         let (new_text, new_nodes) =
@@ -632,6 +641,9 @@ impl Session {
         text: String,
     ) -> Result<(), Refusal> {
         let (offset, parent_path, index, text) = self.placed_insert(target, position, text)?;
+        if let Some(message) = xml::content_error(&text) {
+            return Err(refusal(message));
+        }
         let first_new_id = self.next_id;
         let (new_text, new_nodes) = edit::apply_structural(
             &self.text,
@@ -641,7 +653,8 @@ impl Session {
             &parent_path,
             index..index,
             &mut self.next_id,
-        )?;
+        )
+        .map_err(|_| cannot_stand(&parent_path))?;
         let selected = first_new(&new_nodes, &parent_path, index, first_new_id).or(self.selected);
         self.commit(new_text, new_nodes, selected);
         Ok(())
@@ -749,11 +762,17 @@ impl Session {
         }
 
         let siblings = children_at(&self.nodes, &parent_path);
+        let trails = edit::is_trailing_comment(siblings, index, &self.text);
 
         // M10: sweep backward through any leading comments stacked
         // directly above the target (M13: shared with `move_to`'s own
         // removal step via `widen_for_leading_comments`).
-        let leading_start = edit::widen_for_leading_comments(siblings, &self.text, index);
+        // A Trailing comment takes the blank before it instead.
+        let leading_start = if trails && edit::is_blank(&siblings[index - 1]) {
+            index - 1
+        } else {
+            edit::widen_for_leading_comments(siblings, &self.text, index)
+        };
 
         // M18: sweep forward over the target's own Trailing comment, if
         // any, before M9's own Trailing-blank-lines sweep below — so that
@@ -762,12 +781,18 @@ impl Session {
         // `widen_for_trailing_blank`).
         let (comment_end, after_comment_index) =
             edit::widen_for_trailing_comment(siblings, &self.text, index, span.end);
-        let (extent_end, _) = edit::widen_for_trailing_blank(
-            siblings,
-            &self.text,
-            after_comment_index - 1,
-            comment_end,
-        );
+        // The blank lines after a Trailing comment belong to its owner.
+        let extent_end = if trails {
+            comment_end
+        } else {
+            edit::widen_for_trailing_blank(
+                siblings,
+                &self.text,
+                after_comment_index - 1,
+                comment_end,
+            )
+            .0
+        };
         let gone = leading_start..after_comment_index;
 
         let (new_text, new_nodes) = edit::apply_structural(
@@ -796,6 +821,7 @@ impl Session {
         let node = find(&self.nodes, target).ok_or_else(|| refusal("no such Node"))?;
         let span = node.span.clone();
         let inner = self.text[span.clone()].to_string();
+        check_name(&tag)?;
 
         let mut parent_path = edit::locate(&self.nodes, target).expect("target just found by find");
         let index = parent_path.pop().expect("path to a Node is never empty");
@@ -931,6 +957,11 @@ impl Session {
         let start = entries[0].1.start;
         let end = entries.last().expect("entries is non-empty").1.end;
         let inner = self.text[start..end].to_string();
+        if inner.contains("--") {
+            return Err(refusal(
+                "this already holds a comment or --, so it cannot become a comment",
+            ));
+        }
 
         let first_new_id = self.next_id;
         let (new_text, new_nodes) = edit::apply_structural(
@@ -969,6 +1000,10 @@ impl Session {
             None => return Err(refusal("no such Node")),
         };
         let inner = self.text[content_span].to_string();
+        let markup = inner.contains('<');
+        if let Some(message) = xml::content_error(&inner) {
+            return Err(refusal(message));
+        }
 
         let mut parent_path = edit::locate(&self.nodes, target).expect("target just found by find");
         let index = parent_path.pop().expect("path to a Node is never empty");
@@ -982,7 +1017,11 @@ impl Session {
             &parent_path,
             index..index + 1,
             &mut self.next_id,
-        )?;
+        )
+        .map_err(|_| match markup {
+            true => cannot_stand(&parent_path),
+            false => refusal("this comment holds no markup"),
+        })?;
         let selected = first_new(&new_nodes, &parent_path, index, first_new_id)
             .or_else(|| self.selection_after_removal(&parent_path, index..index + 1, &new_nodes));
         self.commit(new_text, new_nodes, selected);
@@ -1058,8 +1097,8 @@ impl Session {
         }
         .ok_or_else(|| {
             refusal(match direction {
-                MoveDirection::Up => "no Node to swap with: already the first visible sibling",
-                MoveDirection::Down => "no Node to swap with: already the last visible sibling",
+                MoveDirection::Up => "already the first among its siblings",
+                MoveDirection::Down => "already the last among its siblings",
             })
         })?;
 
@@ -1403,12 +1442,16 @@ impl Session {
         let path = edit::locate(&self.nodes, target)?;
         let (&index, parent_path) = path.split_last()?;
         self.trailing_comment_at(children_at(&self.nodes, parent_path), index)
+            .map(|comment| comment.content)
     }
 
-    fn trailing_comment_at(&self, siblings: &[Node], index: usize) -> Option<String> {
+    fn trailing_comment_at(&self, siblings: &[Node], index: usize) -> Option<TrailingComment> {
         if let Some(next) = edit::trailing_comment_of(siblings, index, &self.text) {
             if let NodeKind::Leaf(LeafKind::Comment { content, .. }) = &siblings[next].kind {
-                return Some(content.clone());
+                return Some(TrailingComment {
+                    id: siblings[next].id,
+                    content: content.clone(),
+                });
             }
         }
         None
@@ -1419,6 +1462,25 @@ fn refusal(message: impl Into<String>) -> Refusal {
     Refusal {
         message: message.into(),
     }
+}
+
+fn check_name(name: &str) -> Result<(), Refusal> {
+    if name.is_empty() {
+        return Err(refusal("a name cannot be empty"));
+    }
+    if !xml::is_name(name) {
+        return Err(refusal(format!("not a valid name: '{name}'")));
+    }
+    Ok(())
+}
+
+/// Why well-formed content was refused among the children of `parent_path`.
+fn cannot_stand(parent_path: &[usize]) -> Refusal {
+    refusal(if parent_path.is_empty() {
+        "beside the root Element only comments and declarations can stand"
+    } else {
+        "text here would join the text beside it; edit that text instead"
+    })
 }
 
 /// What `Session::attributes_of` returns.
@@ -1455,14 +1517,15 @@ fn insert_position(
                     ..
                 } => span.clone(),
                 NodeKind::Element {
+                    tag,
                     close_tag_name_span: None,
                     ..
                 } => {
-                    return Err(refusal(
-                        "Inside requires an Element with a close tag, not self-closing",
-                    ));
+                    return Err(refusal(format!(
+                        "nothing can go inside <{tag}/>; it would have to be <{tag}></{tag}>"
+                    )));
                 }
-                _ => return Err(refusal("Inside targets an Element")),
+                _ => return Err(refusal("only an Element can hold other Nodes")),
             };
             // The close tag's Name is always immediately preceded by `</`
             // (XML's ETag grammar allows no whitespace there), so its

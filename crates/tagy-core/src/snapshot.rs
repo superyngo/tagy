@@ -64,7 +64,14 @@ pub struct Detail {
     pub body: DetailBody,
     /// Given for every Node kind: a Trailing comment has no row, so this is
     /// the only place it shows.
-    pub trailing_comment: Option<String>,
+    pub trailing_comment: Option<TrailingComment>,
+}
+
+/// A **Trailing comment**; `EditComment` and `DeleteNode` take its `id`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct TrailingComment {
+    pub id: NodeId,
+    pub content: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]

@@ -1,6 +1,6 @@
 # tagy-tui 2: edit and save
 
-Status: Draft — waits for the owner
+Status: In progress — approved 2026-12-23, all three questions as recommended
 
 **Goal:** change an XML file in `tagy` and save it: edit values, add, delete, move, **Wrap** and
 **Remark** **Nodes**, undo and redo, and never lose work by accident. This is step 3 of the UI work,
@@ -144,7 +144,7 @@ New dependencies in `crates/tagy-tui/Cargo.toml`:
 
 Each ends in one commit with its docs. After task 2 the program is usable.
 
-- [ ] **1. Core.** Tests first for each row of the table and for the **Trailing comment**.
+- [x] **1. Core.** Tests first for each row of the table and for the **Trailing comment**.
       → verify: tests fail, then pass; the random edit sequence passes; wasm builds.
 - [ ] **2. Edit values, undo, save, quit.** `e`, `n`, `a` and `d` in the **Detail panel**, `z`, `y`,
       `w`, the two questions. → verify: key tests on the **Snapshot** and the drawn screen; file
