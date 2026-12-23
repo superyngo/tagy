@@ -26,7 +26,7 @@ impl NodeId {
 /// once at `project` time (§Edit pipeline reparses the whole document and
 /// projects it again after every edit, so a span is never stale for longer
 /// than one Intent).
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, PartialEq)]
 pub enum NodeKind {
     Element {
         tag: String,
@@ -47,7 +47,7 @@ pub enum NodeKind {
     Leaf(LeafKind),
 }
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, PartialEq)]
 pub enum LeafKind {
     /// Character data. `cdata` is set for a CDATA section (§CDATA): same
     /// Node shape as any other Text node, written back inside its original

@@ -4,6 +4,7 @@
 
 ### 2026-12-23
 
+- test: check the tree against its text after every edit — debug builds only; and a test of every small list of siblings, which found a panic in `MoveTo` (O47)
 - docs: draft tagy-core M24 plan (fast edits on large files) — an edit parses only the Nodes it touches; a prototype takes 7-9 ms on 10 MB before the Snapshot (O33)
 - feat: finish tagy-tui 2 (edit and save); close O40 — checked in a real terminal; the speed check also times edits (about 0.4 s on 10 MB, O33); a move that would join two texts says so instead of naming an internal check
 - feat: tagy-tui changes the structure — tagy-tui 2, task 3: in the tree, insert (after, inside, before), delete, move, wrap, unwrap, turn into a comment and back, copy (also to the system clipboard) and insert the copy; `?` lists every key

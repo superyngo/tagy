@@ -239,6 +239,7 @@ impl Session {
                     .history
                     .undo(&mut self.text, &mut self.nodes)
                     .ok_or_else(|| refusal("nothing to undo"))?;
+                self.check();
                 self.select_visible(selected);
                 Ok(())
             }
@@ -247,6 +248,7 @@ impl Session {
                     .history
                     .redo(&mut self.text, &mut self.nodes)
                     .ok_or_else(|| refusal("nothing to redo"))?;
+                self.check();
                 self.select_visible(selected);
                 Ok(())
             }
@@ -278,7 +280,16 @@ impl Session {
         );
         self.text = text;
         self.nodes = nodes;
+        self.check();
         self.select_visible(selected);
+    }
+
+    /// After every change, in debug builds only: it takes as long as a load.
+    fn check(&self) {
+        debug_assert!(
+            edit::matches_text(&self.nodes, &self.text),
+            "the tree is not what the text parses to"
+        );
     }
 
     /// Selects `id` and opens every collapsed Element around it.

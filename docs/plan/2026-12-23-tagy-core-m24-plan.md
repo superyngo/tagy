@@ -1,6 +1,6 @@
 # tagy-core M24: fast edits on large files
 
-Status: Draft — waiting for the owner's approval
+Status: Approved 2026-12-23, both questions as recommended; in progress
 
 **Goal:** on a 10 MB XML file, an edit, undo or redo shows within 50 ms instead of about 0.4 s
 (BACKLOG O33). Nothing else changes for the user: same results, same refusals, same bytes saved.
@@ -87,7 +87,7 @@ match in kind, content and position. Release builds do not pay for it.
 
 One commit each.
 
-- [ ] **1. The safety net, before any change.** The debug check above; a test over every list of up to
+- [x] **1. The safety net, before any change.** The debug check above; a test over every list of up to
       four siblings (**Elements**, **Comments**, text, blanks) with every structural **Intent**, then
       undo and redo, and up to five as an ignored test. → verify: all pass on today's code; a
       position broken on purpose is caught.

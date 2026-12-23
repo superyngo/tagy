@@ -68,6 +68,21 @@ pub(crate) fn reparse(text: &str) -> Result<Vec<Node>, Refusal> {
     Ok(project::project(&xml::syntax_node(result.green)).0)
 }
 
+/// Whether `nodes` are what `text` parses to, places included, and no two
+/// share an id. A debug build asks after every edit: a place that is off
+/// would make a later edit change the wrong bytes.
+pub(crate) fn matches_text(nodes: &[Node], text: &str) -> bool {
+    fn same(a: &[Node], b: &[Node]) -> bool {
+        a.len() == b.len()
+            && a.iter().zip(b).all(|(a, b)| {
+                a.span == b.span && a.kind == b.kind && same(&a.children, &b.children)
+            })
+    }
+    let ids = document_order_ids(nodes);
+    let distinct: std::collections::HashSet<_> = ids.iter().collect();
+    distinct.len() == ids.len() && reparse(text).is_ok_and(|fresh| same(nodes, &fresh))
+}
+
 /// Every id in `nodes`, in document order.
 pub(crate) fn document_order_ids(nodes: &[Node]) -> Vec<NodeId> {
     fn walk(nodes: &[Node], out: &mut Vec<NodeId>) {
@@ -1534,5 +1549,31 @@ fn assign_fresh_ids(n: &Node, next_id: &mut u32) -> Node {
             .map(|c| assign_fresh_ids(c, next_id))
             .collect(),
         span: n.span.clone(),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_wrong_place_or_a_shared_id_does_not_match_the_text() {
+        let text = "<r>\n  <a k=\"1\">é</a><!--c-->\n</r>";
+        let nodes = reparse(text).unwrap();
+        assert!(matches_text(&nodes, text));
+
+        let mut wrong = nodes.clone();
+        wrong[0].children[1].children[0].span.end += 1;
+        assert!(!matches_text(&wrong, text));
+
+        let mut wrong = nodes.clone();
+        if let NodeKind::Element { open_tag_span, .. } = &mut wrong[0].children[1].kind {
+            open_tag_span.end -= 1;
+        }
+        assert!(!matches_text(&wrong, text));
+
+        let mut wrong = nodes;
+        wrong[0].children[1].id = wrong[0].id;
+        assert!(!matches_text(&wrong, text));
     }
 }
