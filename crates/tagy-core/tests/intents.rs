@@ -2545,3 +2545,88 @@ fn cut_removes_the_trailing_comment_but_returns_only_the_targets_own_text() {
     assert_eq!(cut, "<b/>");
     assert_eq!(session.serialize(), "<root><a/></root>");
 }
+
+// --- Content edits after a structural edit (O41) ------------------------
+
+/// Each structural edit leaves Node ids out of document order; every content
+/// edit must still work afterwards, on a Node the first edit did not touch.
+#[test]
+fn every_content_edit_works_after_every_structural_edit() {
+    type Edit = fn(&Session) -> Intent;
+    let structural: [(&str, Edit); 7] = [
+        ("InsertNode", |s| {
+            Intent::InsertNode(row_id(s, "a"), InsertPosition::After, "<n/>".into())
+        }),
+        ("DeleteNode", |s| Intent::DeleteNode(row_id(s, "a"))),
+        ("Wrap", |s| Intent::Wrap(row_id(s, "a"), "w".into())),
+        ("Unwrap", |s| Intent::Unwrap(row_id(s, "b"))),
+        ("Remark", |s| Intent::Remark(vec![row_id(s, "a")])),
+        ("Move", |s| {
+            Intent::Move(row_id(s, "a"), MoveDirection::Down)
+        }),
+        ("MoveTo", |s| {
+            Intent::MoveTo(row_id(s, "a"), row_id(s, "z"), InsertPosition::After)
+        }),
+    ];
+    let content: [(&str, Edit, &str); 7] = [
+        (
+            "EditText",
+            |s| Intent::EditText(row_id(s, "words"), "new".into()),
+            "<t>new</t>",
+        ),
+        (
+            "RenameTag",
+            |s| Intent::RenameTag(row_id(s, "z k=\"1\""), "y".into()),
+            "<y k=\"1\"/>",
+        ),
+        (
+            "SetAttribute",
+            |s| Intent::SetAttribute(row_id(s, "z k=\"1\""), "k".into(), "2".into()),
+            "<z k=\"2\"/>",
+        ),
+        (
+            "RemoveAttribute",
+            |s| Intent::RemoveAttribute(row_id(s, "z k=\"1\""), "k".into()),
+            "<z/>",
+        ),
+        (
+            "RenameAttribute",
+            |s| Intent::RenameAttribute(row_id(s, "z k=\"1\""), "k".into(), "j".into()),
+            "<z j=\"1\"/>",
+        ),
+        (
+            "EditComment",
+            |s| Intent::EditComment(row_id(s, " note "), " new ".into()),
+            "<!-- new -->",
+        ),
+        (
+            "EditDeclaration",
+            |s| Intent::EditDeclaration(row_id(s, "<?p x?>"), "p y".into()),
+            "<?p y?>",
+        ),
+    ];
+    let text = "<r>\n  <a/>\n  <b><c/></b>\n  <z/>\n  <t>words</t>\n\n  <!-- note -->\n\n  <?p x?>\n  <z k=\"1\"/>\n</r>";
+    for (first_name, first) in &structural {
+        for (second_name, second, expected) in &content {
+            let mut session = Session::load(text, "x.xml").unwrap();
+            session
+                .dispatch(Intent::ToggleCollapse(row_id(&session, "t")))
+                .unwrap();
+            session.dispatch(first(&session)).unwrap();
+            let before = all_ids(&session);
+            session
+                .dispatch(second(&session))
+                .unwrap_or_else(|e| panic!("{second_name} after {first_name}: {}", e.message));
+            assert!(
+                session.serialize().contains(expected),
+                "{second_name} after {first_name}: {}",
+                session.serialize()
+            );
+            assert_eq!(
+                all_ids(&session),
+                before,
+                "{second_name} after {first_name}"
+            );
+        }
+    }
+}

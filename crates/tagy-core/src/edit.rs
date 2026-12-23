@@ -28,11 +28,15 @@ pub struct Refusal {
 
 /// Splices `replacements` (byte range, replacement text) into `text` —
 /// order doesn't matter, applied back-to-front so earlier ranges stay valid
-/// — reparses the result, and projects it. `shape_check` inspects the new
-/// Nodes and returns `Err` with a reason if the edit produced something the
-/// caller's Intent does not accept.
+/// — reparses the result, and projects it. A content edit never changes the
+/// number of Nodes, so each new Node takes the id of the `old` one at its
+/// place in document order (§Node identity) — refused when the count
+/// differs. `shape_check` then inspects the new Nodes and returns `Err` with
+/// a reason if the edit produced something the caller's Intent does not
+/// accept.
 pub(crate) fn apply(
     text: &str,
+    old: &[Node],
     mut replacements: Vec<(Range<usize>, String)>,
     shape_check: impl FnOnce(&[Node]) -> Result<(), String>,
 ) -> Result<(String, Vec<Node>), Refusal> {
@@ -49,9 +53,43 @@ pub(crate) fn apply(
         });
     }
     let root = xml::syntax_node(result.green);
-    let (nodes, _next_id) = project::project(&root);
+    let (mut nodes, _next_id) = project::project(&root);
+    if !assign_ids(&mut nodes, &document_order_ids(old)) {
+        return Err(Refusal {
+            message: "the edit changed the number of sibling Nodes".to_string(),
+        });
+    }
     shape_check(&nodes).map_err(|message| Refusal { message })?;
     Ok((new_text, nodes))
+}
+
+/// Every id in `nodes`, in document order.
+pub(crate) fn document_order_ids(nodes: &[Node]) -> Vec<NodeId> {
+    fn walk(nodes: &[Node], out: &mut Vec<NodeId>) {
+        for node in nodes {
+            out.push(node.id);
+            walk(&node.children, out);
+        }
+    }
+    let mut out = Vec::new();
+    walk(nodes, &mut out);
+    out
+}
+
+/// Gives freshly projected `nodes` the ids in `ids`, in document order.
+/// `false` when the counts differ, leaving `nodes` half assigned.
+pub(crate) fn assign_ids(nodes: &mut [Node], ids: &[NodeId]) -> bool {
+    fn walk(nodes: &mut [Node], ids: &mut std::slice::Iter<NodeId>) -> bool {
+        nodes.iter_mut().all(|node| {
+            let Some(&id) = ids.next() else {
+                return false;
+            };
+            node.id = id;
+            walk(&mut node.children, ids)
+        })
+    }
+    let mut ids = ids.iter();
+    walk(nodes, &mut ids) && ids.next().is_none()
 }
 
 /// Walks `old` and `new` in lockstep and confirms every Node matches exactly

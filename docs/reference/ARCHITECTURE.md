@@ -35,7 +35,8 @@ No `tagy-ffi`, `web/`, or `tagy-tauri` yet — each lands with the plan that fir
   `Session::snapshot` builds owned text only for the rows inside the window (M21).
 - `src/edit.rs`: the Edit pipeline mechanism (§Edit pipeline). `apply` splices one or more
   byte-range text replacements into the source, reparses the *whole* document, and projects it
-  again, returning the new `(text, nodes)` only if parsing succeeds and the caller's shape check
+  again, gives the Nodes their old ids in document order (`assign_ids`), and returns the new
+  `(text, nodes)` only if parsing succeeds and the caller's shape check
   passes — otherwise a `Refusal` and the Session is untouched; `assert_same_shape_except` is the
   shared "only this one Node changed" comparison every content-only Intent's shape check calls.
   `apply_structural` is the M4 counterpart for Intents that change Node count: it splices, reparses

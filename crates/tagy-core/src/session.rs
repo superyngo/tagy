@@ -244,19 +244,21 @@ impl Session {
             return Err(refusal("a CDATA section's content cannot contain ']]>'"));
         }
         let old_nodes = self.nodes.clone();
-        let (new_text, new_nodes) = edit::apply(&self.text, vec![(span, new_content)], |nodes| {
-            edit::assert_same_shape_except(&old_nodes, nodes, id, &|old_kind, new_kind| match (
-                old_kind, new_kind,
-            ) {
-                (
-                    NodeKind::Leaf(LeafKind::Text { cdata: oc, .. }),
-                    NodeKind::Leaf(LeafKind::Text { cdata: nc, .. }),
-                ) if oc == nc => Ok(()),
-                _ => Err(
-                    "EditText must keep the Node a Text node with the same CDATA-ness".to_string(),
-                ),
-            })
-        })?;
+        let (new_text, new_nodes) =
+            edit::apply(&self.text, &old_nodes, vec![(span, new_content)], |nodes| {
+                edit::assert_same_shape_except(&old_nodes, nodes, id, &|old_kind, new_kind| match (
+                    old_kind, new_kind,
+                ) {
+                    (
+                        NodeKind::Leaf(LeafKind::Text { cdata: oc, .. }),
+                        NodeKind::Leaf(LeafKind::Text { cdata: nc, .. }),
+                    ) if oc == nc => Ok(()),
+                    _ => Err(
+                        "EditText must keep the Node a Text node with the same CDATA-ness"
+                            .to_string(),
+                    ),
+                })
+            })?;
         self.text = new_text;
         self.nodes = new_nodes;
         Ok(())
@@ -285,7 +287,7 @@ impl Session {
             replacements.push((close_span, new_tag.clone()));
         }
         let old_nodes = self.nodes.clone();
-        let (new_text, new_nodes) = edit::apply(&self.text, replacements, |nodes| {
+        let (new_text, new_nodes) = edit::apply(&self.text, &old_nodes, replacements, |nodes| {
             edit::assert_same_shape_except(&old_nodes, nodes, id, &|old_kind, new_kind| match (
                 old_kind, new_kind,
             ) {
@@ -359,8 +361,11 @@ impl Session {
     ) -> Result<(), Refusal> {
         let new_open_tag = render_open_tag(tag, &attributes, self_closing);
         let old_nodes = self.nodes.clone();
-        let (new_text, new_nodes) =
-            edit::apply(&self.text, vec![(open_span, new_open_tag)], |nodes| {
+        let (new_text, new_nodes) = edit::apply(
+            &self.text,
+            &old_nodes,
+            vec![(open_span, new_open_tag)],
+            |nodes| {
                 edit::assert_same_shape_except(&old_nodes, nodes, id, &|old_kind, new_kind| match (
                     old_kind, new_kind,
                 ) {
@@ -376,7 +381,8 @@ impl Session {
                         "{intent_name} must keep the Node an Element with the same tag"
                     )),
                 })
-            })?;
+            },
+        )?;
         self.text = new_text;
         self.nodes = new_nodes;
         Ok(())
@@ -437,17 +443,18 @@ impl Session {
             return Err(refusal("a Comment's content cannot contain '--'"));
         }
         let old_nodes = self.nodes.clone();
-        let (new_text, new_nodes) = edit::apply(&self.text, vec![(span, new_content)], |nodes| {
-            edit::assert_same_shape_except(&old_nodes, nodes, id, &|old_kind, new_kind| match (
-                old_kind, new_kind,
-            ) {
-                (
-                    NodeKind::Leaf(LeafKind::Comment { .. }),
-                    NodeKind::Leaf(LeafKind::Comment { .. }),
-                ) => Ok(()),
-                _ => Err("EditComment must keep the Node a Comment".to_string()),
-            })
-        })?;
+        let (new_text, new_nodes) =
+            edit::apply(&self.text, &old_nodes, vec![(span, new_content)], |nodes| {
+                edit::assert_same_shape_except(&old_nodes, nodes, id, &|old_kind, new_kind| match (
+                    old_kind, new_kind,
+                ) {
+                    (
+                        NodeKind::Leaf(LeafKind::Comment { .. }),
+                        NodeKind::Leaf(LeafKind::Comment { .. }),
+                    ) => Ok(()),
+                    _ => Err("EditComment must keep the Node a Comment".to_string()),
+                })
+            })?;
         self.text = new_text;
         self.nodes = new_nodes;
         Ok(())
@@ -469,19 +476,21 @@ impl Session {
             None => return Err(refusal("no such Node")),
         };
         let old_nodes = self.nodes.clone();
-        let (new_text, new_nodes) = edit::apply(&self.text, vec![(span, new_content)], |nodes| {
-            edit::assert_same_shape_except(&old_nodes, nodes, id, &|old_kind, new_kind| match (
-                old_kind, new_kind,
-            ) {
-                (
-                    NodeKind::Leaf(LeafKind::Declaration { kind: ok, .. }),
-                    NodeKind::Leaf(LeafKind::Declaration { kind: nk, .. }),
-                ) if ok == nk => Ok(()),
-                _ => Err(
-                    "EditDeclaration must keep the Node a Declaration of the same kind".to_string(),
-                ),
-            })
-        })?;
+        let (new_text, new_nodes) =
+            edit::apply(&self.text, &old_nodes, vec![(span, new_content)], |nodes| {
+                edit::assert_same_shape_except(&old_nodes, nodes, id, &|old_kind, new_kind| match (
+                    old_kind, new_kind,
+                ) {
+                    (
+                        NodeKind::Leaf(LeafKind::Declaration { kind: ok, .. }),
+                        NodeKind::Leaf(LeafKind::Declaration { kind: nk, .. }),
+                    ) if ok == nk => Ok(()),
+                    _ => Err(
+                        "EditDeclaration must keep the Node a Declaration of the same kind"
+                            .to_string(),
+                    ),
+                })
+            })?;
         self.text = new_text;
         self.nodes = new_nodes;
         Ok(())

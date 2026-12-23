@@ -1,6 +1,6 @@
 # tagy-core M22: undo, redo, and edits that are safe to save
 
-Status: Draft — awaiting owner approval
+Status: In progress — owner approved 2026-12-23, all five recommended answers
 
 **Goal:** the core is ready for a host that edits and saves: undo and redo, a selection that always
 lands somewhere sensible, and edits that keep the file's layout. This is the core half of step 3 of
@@ -152,7 +152,7 @@ inside, and the tests from this plan will guard it.
 
 ## Tasks
 
-- [ ] **1. O41.** → verify: the ten cases fail before and pass after; all other tests unchanged.
+- [x] **1. O41.** → verify: the ten cases fail before and pass after; all other tests unchanged.
 - [ ] **2. `commit` and history.** → verify: for every **Intent** on a mixed document, undo gives
       back the text, IDs, rows and selection, and redo the edited ones; a new edit clears redo; an
       edit that changes nothing makes no step; `unsaved` across save, undo, redo, and a new edit

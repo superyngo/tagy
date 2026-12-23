@@ -4,6 +4,7 @@
 
 ### 2026-12-23
 
+- fix: content edits after a structural edit; close O41 — `edit::apply` compared freshly numbered IDs with the live ones, so after any insert, delete or move every text, tag, Attribute, Comment and Declaration edit was refused; M22 plan approved
 - docs: draft tagy-core M22 plan (undo, redo, safe edits), open O40–O44 — step 3 splits into core (O28) and TUI (O40); diagnosis of O41, content edits refused after any structural edit; awaiting approval before code starts
 - feat: tagy-tui 1 — read-only terminal host; close O27, open O37–O39 — `tagy <FILE>` browses an XML file: tree, Detail panel, Breadcrumb, key hints; one region under 60 columns; load errors as `file:line:column`; a question above 50 MB; a key on a 10 MB file draws in under 50 ms. Mouse, panel width and languages are left for later
 - docs: restore the frozen O1 spec — M21 had edited two passages after approval; both rules are current behavior in `docs/reference/ARCHITECTURE.md`. The M21 plan's "the spec now says so" no longer holds
