@@ -4,6 +4,7 @@
 
 ### 2026-12-23
 
+- docs: draft tagy-tui 1 plan (read-only terminal host), open O36 — screens as text sketches, keys, opening a file, tasks and checks; O28 notes that saving restores a byte-order mark
 - feat: tagy-core M21 — Snapshot for a tree view; close O26 — `ViewRow::fold`; `Snapshot::selection` (row number, Breadcrumb, Detail panel content) replaces `Session::selected`; collapsing an ancestor moves the selection to it; row text built only for the window (10 MB: 25 ms → 13 ms, 20 ms with the last row selected); spec: Trailing comment shows for any Node kind
 - docs: open O26–O35, draft tagy-core M21 implementation plan (Snapshot for a tree view) — the seven UI steps as BACKLOG rows, TUI first; `docs/reference/ui-guide.md` added (baseline rules, load-on-demand skill index); awaiting approval before code starts
 

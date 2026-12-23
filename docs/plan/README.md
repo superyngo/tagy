@@ -10,6 +10,7 @@ Older Done rows archive to [BACKLOG-done.md](BACKLOG-done.md).
 
 | Date | Document | Status |
 |---|---|---|
+| 2026-12-23 | [tagy-tui 1: read-only terminal host](2026-12-23-tagy-tui-1-plan.md) | Draft |
 
 ## Landed
 
