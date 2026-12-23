@@ -7,12 +7,13 @@ use ratatui::style::{Color, Modifier, Style};
 use ratatui::text::{Line, Span};
 use ratatui::widgets::Paragraph;
 use ratatui::Frame;
-use tagy_core::{Detail, DetailBody, Fold, InsertPosition, RawLine, RawPane, ViewRow, ViewRowKind};
+use tagy_core::{Detail, DetailBody, Fold, InsertPosition, RawLine, RawPane};
+use tagy_core::{RepairPane, RepairRow, ViewRow, ViewRowKind};
 use unicode_width::{UnicodeWidthChar, UnicodeWidthStr};
 
-use crate::app::{App, Focus, Question};
+use crate::app::{App, Focus, Question, Then};
 use crate::field::{Field, Target};
-use crate::raw::{cells_from, column_of, offset_of};
+use crate::raw::{cells, cells_from, column_of, offset_of};
 
 /// From this width on, the tree and the Detail panel show side by side.
 pub const TWO_REGIONS: u16 = 60;
@@ -120,6 +121,15 @@ impl Palette {
         }
     }
 
+    /// A line of a **Repair**; its `-` or `+` says the same without color.
+    fn change(&self, new: bool) -> Style {
+        match (self.color, new) {
+            (false, _) => Style::new(),
+            (true, false) => Style::new().fg(Color::Red),
+            (true, true) => Style::new().fg(Color::Green),
+        }
+    }
+
     fn dim(&self) -> Style {
         Style::new().add_modifier(Modifier::DIM)
     }
@@ -190,6 +200,10 @@ pub fn draw(frame: &mut Frame, app: &mut App) {
     };
 
     let version = concat!("tagy ", env!("CARGO_PKG_VERSION"));
+    if let Some(pane) = app.repair() {
+        draw_repair(frame, app, pane, areas, version);
+        return;
+    }
     let mut name = app.file.name.clone();
     if app.unsaved() {
         // The name is cut before its mark is.
@@ -240,12 +254,151 @@ pub fn draw(frame: &mut Frame, app: &mut App) {
         String::new()
     };
     let room = usize::from(areas.hints.width).saturating_sub(position.width() + 3);
-    let text = match (app.question, &app.notice) {
-        (Some(question), _) => ask(question, &app.file.name, room),
-        (None, Some(notice)) => notice.clone(),
-        (None, None) => hints(app, room),
-    };
+    let text = bottom(app, room, hints);
     frame.render_widget(ends(&text, &position, areas.hints.width), areas.hints);
+}
+
+/// A question comes before a notice, and that before the keys.
+fn bottom(app: &App, width: usize, hints: impl Fn(&App, usize) -> String) -> String {
+    match (app.question, &app.notice) {
+        (Some(question), _) => ask(question, &app.file.name, width),
+        (None, Some(notice)) => notice.clone(),
+        (None, None) => hints(app, width),
+    }
+}
+
+/// Each error, then the lines it is on, before and after its change.
+fn draw_repair(frame: &mut Frame, app: &App, pane: &RepairPane, areas: &Areas, version: &str) {
+    const REASON: &str = " is not well-formed";
+    let width = areas.title.width;
+    let room = usize::from(width).saturating_sub(version.width() + 3 + REASON.len());
+    let name = format!("{}{REASON}", fit(&app.file.name, room));
+    frame.render_widget(ends(&name, version, width), areas.title);
+    let title = match pane.errors {
+        1 => " 1 ERROR AND THE PROPOSED CHANGE".to_string(),
+        errors => format!(" {errors} ERRORS AND THE PROPOSED CHANGES"),
+    };
+    let title = filled(&title, usize::from(width));
+    let mut lines = vec![Line::styled(title, app.palette.strong())];
+    lines.extend(repair_lines(&pane.rows, usize::from(width), &app.palette));
+    let region = Rect::new(0, 1, width, app.repair_page() as u16 + 1);
+    frame.render_widget(Paragraph::new(lines), region);
+
+    let end = app.repair_top + pane.rows.len();
+    let position = match pane.total_rows > pane.rows.len() {
+        true => format!("{}-{end}/{}", app.repair_top + 1, pane.total_rows),
+        false => String::new(),
+    };
+    let room = usize::from(width).saturating_sub(position.width() + 3);
+    let text = bottom(app, room, |app, width| repair_hints(app, pane, width));
+    frame.render_widget(ends(&text, &position, width), areas.hints);
+}
+
+fn repair_lines(rows: &[RepairRow], width: usize, palette: &Palette) -> Vec<Line<'static>> {
+    let place = |row: &RepairRow| match row {
+        RepairRow::Error(error) => format!("✖ {}:{}", error.line, error.column),
+        RepairRow::Old { line, .. } => format!("  - {line}"),
+        RepairRow::New { line, .. } => format!("  + {line}"),
+    };
+    let places = rows.iter().map(|row| place(row).width()).max().unwrap_or(0) + 3;
+    let room = width.saturating_sub(places + 2);
+    let mut lines = Vec::with_capacity(rows.len());
+    // A line without a change of its own starts where the other one does.
+    let is_error = |row: &RepairRow| matches!(row, RepairRow::Error(_));
+    for change in rows.chunk_by(|a, b| is_error(a) || !is_error(b)) {
+        let lefts: Vec<Option<usize>> = (change.iter())
+            .map(|row| match row {
+                RepairRow::Old { text, changed, .. } | RepairRow::New { text, changed, .. } => {
+                    Some(first_shown(text, changed.first()?, room))
+                }
+                RepairRow::Error(_) => None,
+            })
+            .collect();
+        let shared = lefts.iter().flatten().max().copied().unwrap_or(0);
+        for (row, left) in change.iter().zip(lefts) {
+            let start = format!(" {}", filled(&place(row), places));
+            let mut spans = vec![Span::raw(start)];
+            let (text, changed, new) = match row {
+                RepairRow::Error(error) => {
+                    spans.push(Span::styled(fit(&error.message, room), Modifier::BOLD));
+                    lines.push(Line::from(spans));
+                    continue;
+                }
+                RepairRow::Old { text, changed, .. } => (text, changed, false),
+                RepairRow::New { text, changed, .. } => (text, changed, true),
+            };
+            let left = left.unwrap_or(shared);
+            spans.extend(changed_text(text, changed, left, room));
+            lines.push(Line::from(spans).style(palette.change(new)));
+        }
+    }
+    lines
+}
+
+/// The first column to show, so that the start of a change is in the window.
+fn first_shown(text: &str, change: &Range<usize>, width: usize) -> usize {
+    let start = column_of(text, change.start);
+    match column_of(text, change.end) < width {
+        true => 0,
+        false => start.saturating_sub(width / 3),
+    }
+}
+
+/// `text` from column `left` on, cut with `…`, its changes the other way round.
+fn changed_text(
+    text: &str,
+    changed: &[Range<usize>],
+    left: usize,
+    width: usize,
+) -> Vec<Span<'static>> {
+    let total = column_of(text, text.len());
+    // Nothing left to see there: a shorter line than the other one.
+    let left = if total <= left { 0 } else { left };
+    // One column for the mark of what is cut.
+    let mut used = usize::from(left > 0);
+    let from = left + used;
+    let mut spans = vec![Span::raw(if left > 0 { "…" } else { "" })];
+    for (at, column, shown) in cells(text) {
+        if column < from {
+            continue;
+        }
+        let rest = usize::from(column + shown.width() < total);
+        if used + shown.width() + rest > width {
+            spans.push(Span::raw("…"));
+            break;
+        }
+        used += shown.width();
+        let is_changed = changed.iter().any(|place| place.contains(&at));
+        let style = match is_changed {
+            true => Style::new().add_modifier(Modifier::REVERSED),
+            false => Style::new(),
+        };
+        spans.push(Span::styled(shown.to_string(), style));
+    }
+    spans
+}
+
+/// Says what accepting does. Both answers stay readable longest.
+fn repair_hints(app: &App, pane: &RepairPane, width: usize) -> String {
+    let accept = match app.then {
+        Some(Then::Save { .. }) => "a accept and save",
+        Some(Then::ShowTree) => "a accept: apply it",
+        None => "a accept: load it, not saved yet",
+    };
+    let scrolls = pane.total_rows > pane.rows.len();
+    let hints = |accept, decline| {
+        let mut hints = vec![(0, accept), (0, decline)];
+        if scrolls {
+            hints.push((2, "↑↓ scroll"));
+        }
+        hints.push((1, "q quit"));
+        hints
+    };
+    let long = fitting(hints(accept, "d decline: edit the text"), width);
+    match long.width() <= width && long.contains("q quit") {
+        true => long,
+        false => fitting(hints("a accept", "d decline"), width),
+    }
 }
 
 /// The list of all keys, or of those in the Raw pane, wrapped to `width`
@@ -1391,6 +1544,65 @@ mod tests {
         for (width, height) in [(20, 6), (19, 6), (5, 2)] {
             screen(&mut app, width, height);
             type_text(&mut app, "x");
+        }
+    }
+
+    const NOTES: &str = "<notes>\n<p>Hello <b>world</p>\n<p class=intro>Draft</p>\n</notes>\n";
+
+    #[test]
+    fn a_repair_shows_each_error_with_its_change() {
+        let mut app = app(NOTES, 80, 11);
+        let shown = screen(&mut app, 80, 11);
+        assert_eq!(
+            shown,
+            [
+                " a.xml is not well-formed                                            tagy 0.0.0",
+                " 2 ERRORS AND THE PROPOSED CHANGES",
+                " ✖ 2:10   <b> has no end tag",
+                "   - 2    <p>Hello <b>world</p>",
+                "   + 2    <p>Hello <b>world</b></p>",
+                " ✖ 3:10   attribute value must be quoted",
+                "   - 3    <p class=intro>Draft</p>",
+                "   + 3    <p class=\"intro\">Draft</p>",
+                "",
+                "",
+                " a accept: load it, not saved yet  d decline: edit the text  q quit",
+            ]
+        );
+        let cells = buffer(&mut app, 80, 11);
+        let reversed = |x: u16| cells[(x, 4)].modifier.contains(Modifier::REVERSED);
+        let new: Vec<u16> = (0..80).filter(|&x| reversed(x)).collect();
+        assert_eq!(new, [27, 28, 29, 30], "the new </b>");
+        assert_eq!(
+            (cells[(10, 3)].fg, cells[(10, 4)].fg),
+            (Color::Red, Color::Green)
+        );
+
+        app.palette.color = false;
+        let cells = buffer(&mut app, 80, 11);
+        assert!((cells.content().iter()).all(|cell| cell.fg == Color::Reset));
+        assert!(cells[(27, 4)].modifier.contains(Modifier::REVERSED));
+
+        let shown = screen(&mut app, 80, 7);
+        assert_eq!(shown[5], " ✖ 3:10   attribute value must be quoted");
+        assert!(shown[6].ends_with("1-4/6"), "{shown:?}");
+        press(&mut app, &[End]);
+        assert!(screen(&mut app, 80, 7)[5].contains("class=\"intro\""));
+        let narrow = screen(&mut app, 30, 7);
+        assert!(narrow[6].starts_with(" a accept  d decline"), "{narrow:?}");
+        for (width, height) in [(0, 0), (19, 5), (20, 6), (21, 40)] {
+            buffer(&mut app, width, height);
+        }
+    }
+
+    #[test]
+    fn a_change_far_to_the_right_is_scrolled_into_view() {
+        let text = format!("<a>{}<b>一</a>", "é".repeat(38));
+        for width in [30, 40, 60] {
+            let shown = screen(&mut app(&text, width, 8), width, 8);
+            assert!(shown[4].contains("</b>"), "{width}: {shown:?}");
+            assert!(shown[3].contains("<b>"), "the same part: {shown:?}");
+            assert!(shown.iter().all(|row| row.width() <= usize::from(width)));
         }
     }
 

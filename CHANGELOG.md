@@ -4,6 +4,7 @@
 
 ### 2026-12-23
 
+- feat: tagy-tui opens files that are not well-formed and proposes a Repair
 - feat: tagy-tui shows and edits the file as text — `x` opens the Raw pane
 - feat: propose a repair for a file that is not well-formed, in the core — `tagy` itself still prints the first error, until its screen is there
 - feat: edit the document as text in the core — the Raw pane's buffer, Apply and Cancel, and the Node at the caret

@@ -50,6 +50,10 @@ In the Raw pane every letter is typed into the text. The tree follows once the c
 `Ctrl+S` applies and saves, `Esc` goes back to the tree and asks about changes, `F1` lists the keys.
 Text that is not well-formed is never saved.
 
+A file that is not well-formed opens with its errors and a proposed change for each: `a` accepts all
+of them, `d` shows the text to fix by hand. The file on disk stays as it is until you save. When there
+is no sure fix, the text opens at once with the errors marked.
+
 While typing a change, `Enter` saves, `Ctrl+J` starts a new line and `Esc` cancels. Text is written as typed,
 so `<` and `&` are `&lt;` and `&amp;`.
 

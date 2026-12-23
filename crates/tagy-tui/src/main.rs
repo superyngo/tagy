@@ -53,6 +53,11 @@ fn start(path: &Path) -> Result<(), String> {
     let mut file = File::new(path);
     let session = file.load().map_err(|message| format!("{shown}{message}"))?;
     if !io::stdout().is_terminal() {
+        // Nobody can be asked about a Repair.
+        if let Some(error) = session.errors().first() {
+            let (line, column, message) = (error.line, error.column, &error.message);
+            return Err(format!("{shown}:{line}:{column}: {message}"));
+        }
         return Err("tagy needs a terminal: its output is redirected".into());
     }
 

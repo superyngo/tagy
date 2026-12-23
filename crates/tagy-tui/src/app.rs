@@ -5,7 +5,7 @@
 use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyEventKind, KeyModifiers};
 use ratatui::layout::Size;
 use tagy_core::{check_name, DetailBody, Fold, InsertPosition, Intent, MoveDirection, NodeId};
-use tagy_core::{RawPane, Refusal, SearchState, Selection, Session, Snapshot, ViewRow};
+use tagy_core::{RawPane, Refusal, RepairPane, SearchState, Selection, Session, Snapshot, ViewRow};
 
 use crate::field::{Field, Outcome, Target};
 use crate::file::{File, SaveError};
@@ -58,6 +58,10 @@ pub struct App {
     /// The chosen one of `detail.parts`.
     pub part: usize,
     pub raw: Raw,
+    /// The first visible row of the **Repair**.
+    pub repair_top: usize,
+    /// What comes once the **Repair** is accepted.
+    pub then: Option<Then>,
     /// Open while the user types in the Detail panel or the search bar.
     pub field: Option<Field>,
     pub question: Option<Question>,
@@ -74,10 +78,7 @@ pub struct App {
 
 impl App {
     pub fn new(mut session: Session, file: File, color: bool) -> Self {
-        // A cursor from the start: select the first row.
-        if let Some(row) = session.snapshot(0..1).rows.first() {
-            let _ = session.dispatch(Intent::SelectNode(row.id));
-        }
+        select_first(&mut session);
         Self {
             snapshot: session.snapshot(0..0),
             session,
@@ -93,6 +94,8 @@ impl App {
             detail_top: 0,
             part: 0,
             raw: Raw::default(),
+            repair_top: 0,
+            then: None,
             field: None,
             question: None,
             notice: None,
@@ -175,6 +178,16 @@ impl App {
         self.snapshot.raw.as_ref()
     }
 
+    /// While a **Repair** waits for an answer; nothing else is shown then.
+    pub fn repair(&self) -> Option<&RepairPane> {
+        self.snapshot.repair.as_ref()
+    }
+
+    /// Rows of the **Repair**: it has one title less than a region.
+    pub fn repair_page(&self) -> usize {
+        self.areas.as_ref().map_or(0, |areas| areas.page + 1)
+    }
+
     pub fn on_key(&mut self, key: KeyEvent) {
         if key.kind == KeyEventKind::Release {
             return;
@@ -199,6 +212,10 @@ impl App {
                 _ if self.raw_pane().is_none() => return,
                 _ => {}
             }
+        }
+        if self.repair().is_some() {
+            self.on_repair_key(key.code);
+            return;
         }
         if self.raw_pane().is_some() {
             self.on_raw_key(key);
@@ -336,18 +353,56 @@ impl App {
         match self.session.dispatch(Intent::Apply) {
             Ok(()) => {
                 self.raw.end_selection();
-                if self.session.dispatch(Intent::DeclineRepair).is_ok() {
-                    self.refresh();
-                    self.notice = Some("not applied: the text has errors".into());
-                    return;
-                }
+                self.repair_top = 0;
                 self.refresh();
-                self.go_on(then);
+                match self.repair() {
+                    Some(_) => self.then = Some(then),
+                    None => self.go_on(then),
+                }
             }
             Err(Refusal { message }) => {
                 self.refresh();
                 self.notice = Some(message);
             }
+        }
+    }
+
+    fn on_repair_key(&mut self, code: KeyCode) {
+        let Some(pane) = self.repair() else {
+            return;
+        };
+        let page = self.repair_page();
+        let last = pane.total_rows.saturating_sub(page);
+        match code {
+            KeyCode::Char('q') => self.leave(),
+            // Unseen in a window that is too small, so it cannot be judged.
+            _ if self.areas.is_none() => {}
+            KeyCode::Char('a') => self.accept(),
+            KeyCode::Char('d') | KeyCode::Esc => {
+                self.then = None;
+                self.edit(Intent::DeclineRepair);
+            }
+            _ => {
+                if let Some(top) = moved(code, self.repair_top, last, page) {
+                    self.repair_top = top;
+                    self.refresh();
+                }
+            }
+        }
+    }
+
+    /// Makes the repaired text the document, and goes on.
+    fn accept(&mut self) {
+        let then = self.then.take();
+        if let Err(Refusal { message }) = self.session.dispatch(Intent::AcceptRepair) {
+            self.refresh();
+            self.notice = Some(message);
+            return;
+        }
+        select_first(&mut self.session);
+        self.refresh();
+        if let Some(then) = then {
+            self.go_on(then);
         }
     }
 
@@ -394,6 +449,12 @@ impl App {
 
     /// Saves the document; what is typed in the **Raw pane** is applied first.
     fn save(&mut self, overwrite: bool, quit: bool) {
+        if self.repair().is_some() {
+            // The document is still the old one, without what was typed.
+            self.then = Some(Then::Save { quit });
+            self.notice = Some("accept or decline the changes first".into());
+            return;
+        }
         if self.raw_pane().is_some_and(|p| p.changed || !p.has_tree) {
             self.apply(Then::Save { quit });
             return;
@@ -821,21 +882,27 @@ impl App {
         }
     }
 
-    fn take_snapshot(&mut self) {
+    /// The rows or lines to ask for, by what the last Snapshot showed.
+    fn wanted(&self) -> std::ops::Range<usize> {
         let page = self.page();
-        if self.raw_pane().is_some() {
-            let top = self.raw.top;
-            self.snapshot = self.session.snapshot(top..top + page);
-            if self.raw_pane().is_some() {
-                return;
-            }
+        if self.repair().is_some() {
+            self.repair_top..self.repair_top + self.repair_page()
+        } else if self.raw_pane().is_some() {
+            self.raw.top..self.raw.top + page
+        } else {
+            self.top.saturating_sub(page)..self.top + 2 * page
         }
-        self.first = self.top.saturating_sub(page);
-        self.snapshot = self.session.snapshot(self.first..self.top + 2 * page);
-        if self.raw_pane().is_some() {
-            // It was not known yet that the text is shown now.
-            let top = self.raw.top;
-            self.snapshot = self.session.snapshot(top..top + page);
+    }
+
+    fn take_snapshot(&mut self) {
+        let range = self.wanted();
+        self.first = range.start;
+        self.snapshot = self.session.snapshot(range.clone());
+        // Something else may be shown now.
+        let range_now = self.wanted();
+        if range_now != range {
+            self.first = range_now.start;
+            self.snapshot = self.session.snapshot(range_now);
         }
     }
 
@@ -844,16 +911,27 @@ impl App {
     fn refresh(&mut self) {
         let shown = self.shown_focus();
         let detail = self.show_detail || shown == Focus::Detail;
-        self.areas = ui::areas(self.size, shown, detail && self.has_tree());
+        self.areas = ui::areas(self.size, shown, detail);
         let before = self.selection().map(|selection| selection.id);
         let page = self.page();
         self.take_snapshot();
+        if !self.has_tree() {
+            // Known only now; the page is as long as before.
+            self.areas = ui::areas(self.size, Focus::Tree, false);
+        }
         self.keep_caret_visible();
+        if let Some(pane) = self.repair() {
+            let last = pane.total_rows.saturating_sub(self.repair_page());
+            if self.repair_top > last {
+                self.repair_top = last;
+                self.take_snapshot();
+            }
+        }
         let total = self.snapshot.total_rows;
         let top = match self.selection().and_then(|selection| selection.row) {
             Some(row) => keep_visible(self.top, row, page, total),
             // The place in the tree, for when it is shown again.
-            None if self.raw_pane().is_some() => self.top,
+            None if self.raw_pane().is_some() || self.repair().is_some() => self.top,
             None => self.top.min(total.saturating_sub(page)),
         };
         if top != self.top {
@@ -878,6 +956,14 @@ impl App {
             self.detail_top = 0;
             self.part = 0;
         }
+    }
+}
+
+/// A cursor from the start: selects the first row, unless a Node is selected.
+fn select_first(session: &mut Session) {
+    let snapshot = session.snapshot(0..1);
+    if let (None, Some(row)) = (&snapshot.selection, snapshot.rows.first()) {
+        let _ = session.dispatch(Intent::SelectNode(row.id));
     }
 }
 
@@ -1908,6 +1994,134 @@ pub mod tests {
         press(&mut app, &[Char('s')]);
         assert!(app.quit);
         assert_eq!(on_disk(), "<r/><!--1--> ");
+    }
+
+    const BROKEN: &str = "<r>\n  <a>1</r>\n";
+    const FIXED: &str = "<r>\n  <a>1</a></r>\n";
+
+    /// A broken file on disk, opened.
+    fn broken(folder: &tempfile::TempDir, xml: &str) -> App {
+        let path = folder.path().join("a.xml");
+        std::fs::write(&path, xml).unwrap();
+        let mut file = File::new(&path);
+        let mut app = App::new(file.load().unwrap(), file, true);
+        app.resize(Size::new(80, 24));
+        app
+    }
+
+    #[test]
+    fn a_broken_file_is_loaded_repaired_and_saved_only_on_request() {
+        let folder = tempfile::tempdir().unwrap();
+        let mut app = broken(&folder, BROKEN);
+        assert!(app.repair().is_some_and(|pane| pane.loading));
+        press(&mut app, &[Enter, Char('x'), Char('z'), Tab]);
+        app.on_paste("x");
+        assert!(app.repair().is_some(), "nothing else answers it");
+        press(&mut app, &[Char('a')]);
+        assert!(app.repair().is_none() && app.raw_pane().is_none());
+        assert_eq!((label(&app), app.unsaved()), ("r", true));
+        assert_eq!(content(&app), BROKEN, "not before a save");
+        press(&mut app, &[Char('z')]);
+        assert_eq!(app.session.serialize(), FIXED, "part of opening");
+        press(&mut app, &[Char('w')]);
+        assert_eq!((content(&app).as_str(), app.unsaved()), (FIXED, false));
+    }
+
+    #[test]
+    fn a_declined_repair_leaves_the_text_to_be_fixed_by_hand() {
+        let folder = tempfile::tempdir().unwrap();
+        for key in [Char('d'), Esc] {
+            let mut app = broken(&folder, BROKEN);
+            press(&mut app, &[key]);
+            assert_eq!(shown(&app), "<r>\n  |<a>1</r>\n", "at the first error");
+            assert!(app
+                .areas
+                .as_ref()
+                .is_some_and(|areas| areas.detail.is_none()));
+            press(&mut app, &[Esc]);
+            assert!(app.raw_pane().is_some() && app.notice.is_some(), "no tree");
+            press(&mut app, &[Right, Right, Right, Right]);
+            type_text(&mut app, "2</a>");
+            press(&mut app, &[Esc, Char('a')]);
+            assert!(app.raw_pane().is_none());
+            assert_eq!(content(&app), BROKEN);
+            press(&mut app, &[Char('w')]);
+            assert_eq!(content(&app), BROKEN.replace("1", "12</a>"));
+        }
+        // Quitting asks nothing: nothing was changed.
+        for keys in [&[Char('q')][..], &[Char('d')]] {
+            let mut app = broken(&folder, BROKEN);
+            press(&mut app, keys);
+            with(&mut app, CTRL, &[Char('c')]);
+            assert!(app.quit);
+            assert_eq!(content(&app), BROKEN);
+        }
+    }
+
+    #[test]
+    fn a_file_without_a_proposal_opens_as_text() {
+        let folder = tempfile::tempdir().unwrap();
+        for text in ["", "<a/><b/>", "<a><!-- "] {
+            let app = broken(&folder, text);
+            assert!(app.repair().is_none(), "{text}");
+            assert!(app.raw_pane().is_some_and(|pane| !pane.has_tree), "{text}");
+        }
+    }
+
+    #[test]
+    fn typed_text_with_an_error_is_repaired_before_it_is_applied_or_saved() {
+        let folder = tempfile::tempdir().unwrap();
+        let start = "<r>\n</r>\n";
+        let typed = "<r><a>\n</r>\n";
+        let repaired = "<r><a></a>\n</r>\n";
+        let typing = || {
+            let mut app = broken(&folder, start);
+            press(&mut app, &[Char('x'), End]);
+            type_text(&mut app, "<a>");
+            app
+        };
+        // To the tree: the document changes on accepting, the file does not.
+        let mut app = typing();
+        press(&mut app, &[Esc, Char('a')]);
+        assert!(app.repair().is_some_and(|pane| !pane.loading));
+        assert_eq!(app.session.serialize(), start);
+        press(&mut app, &[Char('a')]);
+        assert!(app.raw_pane().is_none());
+        assert_eq!(
+            (app.session.serialize().as_str(), content(&app).as_str()),
+            (repaired, start)
+        );
+        press(&mut app, &[Char('z')]);
+        assert_eq!(
+            (app.session.serialize().as_str(), app.unsaved()),
+            (start, false)
+        );
+
+        // Declined, the typed text is still there.
+        let mut app = typing();
+        with(&mut app, CTRL, &[Char('s')]);
+        press(&mut app, &[Char('d')]);
+        assert_eq!(shown(&app).replace('|', ""), typed);
+        assert_eq!((app.then, content(&app).as_str()), (None, start));
+        // Asked again, then accepted: saved, and the text stays open.
+        with(&mut app, CTRL, &[Char('s')]);
+        press(&mut app, &[Char('a')]);
+        assert_eq!((content(&app).as_str(), app.unsaved()), (repaired, false));
+        assert!(app.raw_pane().is_some());
+
+        // Neither saving nor leaving gets around the answer.
+        let mut app = broken(&folder, start);
+        press(&mut app, &[Char('x'), End]);
+        type_text(&mut app, "<a>");
+        press(&mut app, &[Esc, Char('a')]);
+        with(&mut app, CTRL, &[Char('s')]);
+        assert!(app.repair().is_some() && app.notice.is_some());
+        press(&mut app, &[Char('q')]);
+        assert_eq!(app.question, Some(Question::Quit));
+        press(&mut app, &[Char('s')]);
+        assert_eq!((app.quit, content(&app).as_str()), (false, start));
+        press(&mut app, &[Char('a')]);
+        assert_eq!((app.quit, content(&app).as_str()), (true, repaired));
     }
 
     #[test]

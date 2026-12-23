@@ -42,7 +42,8 @@ impl File {
         }
     }
 
-    /// The error text continues right after the path: `:2:6: …` or `: …`.
+    /// Also a text that is not well-formed. The error text continues right
+    /// after the path.
     pub fn load(&mut self) -> Result<Session, String> {
         self.stamp = stamp(&self.path);
         let bytes = std::fs::read(&self.path).map_err(|error| format!(": {error}"))?;
@@ -53,16 +54,9 @@ impl File {
         self.crlf = text
             .find('\n')
             .is_some_and(|newline| text[..newline].ends_with('\r'));
-        let session = Session::load(text, &self.name).map_err(|error| match error {
-            LoadError::UnrecognizedExtension => ": only .xml files open for now",
-        })?;
-        match session.errors().first() {
-            Some(error) => Err(format!(
-                ":{}:{}: {}",
-                error.line, error.column, error.message
-            )),
-            None => Ok(session),
-        }
+        Session::load(text, &self.name).map_err(|error| match error {
+            LoadError::UnrecognizedExtension => ": only .xml files open for now".into(),
+        })
     }
 
     /// Writes beside the target, then renames over it: a crash leaves the old
