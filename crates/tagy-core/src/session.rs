@@ -1989,6 +1989,7 @@ impl Session {
         let total_rows = all.len();
         let start = range.start.min(total_rows);
         let end = range.end.min(total_rows).max(start);
+        let path = self.selected.and_then(|id| self.locate(id).ok());
         let rows = all[start..end]
             .iter()
             .map(|row| {
@@ -2002,12 +2003,12 @@ impl Session {
         Snapshot {
             rows,
             total_rows,
-            selection: self.selection(&all),
+            selection: self.selection(&all, path.as_deref()),
             can_undo: self.history.can_undo() || self.raw.as_ref().is_some_and(Buffer::can_undo),
             can_redo: self.history.can_redo() && self.check_applied().is_ok()
                 || self.raw.as_ref().is_some_and(Buffer::can_redo),
             unsaved: self.history.unsaved() || self.check_applied().is_err(),
-            search: self.search_state(),
+            search: self.search_state(path.as_deref()),
             comments_hidden: self.search.comments_hidden,
             repair: (self.repair.as_ref())
                 .map(|repair| repair.pane(range.clone(), !self.has_tree())),
@@ -2059,22 +2060,22 @@ impl Session {
         self.raw.as_ref()?.text(&self.text).get(range)
     }
 
-    fn search_state(&self) -> Option<SearchState> {
-        let path = self.selected.and_then(|id| self.locate(id).ok());
+    /// `selected` is the path of the selected Node.
+    fn search_state(&self, selected: Option<&[usize]>) -> Option<SearchState> {
         (self.search.is_on() || self.filter.is_some()).then(|| SearchState {
             text: self.search.text().to_string(),
             filter: self.filter.is_some(),
             total: search::total(&self.nodes),
-            current: path
+            current: selected
                 .filter(|path| node_at(&self.nodes, path).found.matches())
-                .map(|path| search::before(&self.nodes, &path)),
+                .map(|path| search::before(&self.nodes, path)),
         })
     }
 
     /// `None` when nothing is selected, or the selected Node is gone.
-    fn selection(&self, rows: &[view::Row]) -> Option<Selection> {
+    fn selection(&self, rows: &[view::Row], path: Option<&[usize]>) -> Option<Selection> {
         let id = self.selected?;
-        let path = self.locate(id).ok()?;
+        let path = path?;
         let mut breadcrumb = Vec::with_capacity(path.len());
         for (depth, &index) in path.iter().enumerate() {
             let node = &children_at(&self.nodes, &path[..depth])[index];

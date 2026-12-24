@@ -1,0 +1,125 @@
+// How long the page takes with a 10 MB file, from the key or click to the drawn window, in the installed
+// Chrome and Firefox. Fails when a goal of the spec is missed. Needs an idle machine.
+
+import type { Page } from "puppeteer-core";
+import { serve } from "../serve.ts";
+import { BROWSERS, launch, type Name } from "./browsers.ts";
+
+const OPENING = 3000;
+const ACTION = 50;
+const TIMES = 9;
+
+let content = "<catalog>\n";
+let books = 0;
+while (content.length < 10_000_000) {
+  content += `  <book id="b${books++}" lang="en">\n    <title>Example 範例</title>\n    <price>10.00</price>\n` +
+    "    <empty/>\n  </book>\n";
+}
+content += "</catalog>\n";
+const middle = `"b${Math.floor(books / 2)}"`;
+
+const server = serve(0, "127.0.0.1");
+const downloads = await Deno.makeTempDir({ prefix: "tagy-web-speed-" });
+let missed = false;
+
+function report(label: string, times: number[], goal: number): void {
+  times.sort((a, b) => a - b);
+  const median = times[times.length >> 1];
+  missed ||= median > goal;
+  const [middle, worst] = [median, times.at(-1)!].map((time) => time.toFixed(0).padStart(5));
+  console.log(`  ${label.padEnd(34)}${middle}${worst}${median > goal ? "  MISSED" : ""}`);
+}
+
+for (const name of Object.keys(BROWSERS) as Name[]) {
+  const browser = await launch(name, downloads);
+  const page = await browser.newPage();
+  await page.goto(`http://127.0.0.1:${server.addr.port}/`);
+  await page.waitForSelector("text/Try an example");
+  console.log(`${name} ${await browser.version()}, ${content.length} characters: median, worst (ms)`);
+
+  const opening = await page.evaluate(async (content) => {
+    const data = new DataTransfer();
+    data.items.add(new File([content], "big.xml"));
+    const start = performance.now();
+    document.body.dispatchEvent(new DragEvent("drop", { dataTransfer: data, bubbles: true, cancelable: true }));
+    while (!document.querySelector("[role=treeitem]")) await new Promise(requestAnimationFrame);
+    return performance.now() - start;
+  }, content);
+  report("opening", [opening], OPENING);
+
+  /** `keys`: the last one is timed. `text=…` types, `click=…` clicks a button. */
+  const time = async (keys: string[]): Promise<number> => {
+    for (const key of keys.slice(0, -1)) await act(page, key);
+    await page.evaluate(() => {
+      const scope = globalThis as unknown as { drawn: Promise<number> };
+      scope.drawn = new Promise((resolve) => {
+        const begun = (event: Event) => {
+          if (event instanceof KeyboardEvent && ["Control", "Meta", "Shift"].includes(event.key)) return;
+          removeEventListener("keydown", begun, true);
+          removeEventListener("click", begun, true);
+          const start = performance.now();
+          requestAnimationFrame(() => setTimeout(() => resolve(performance.now() - start)));
+        };
+        addEventListener("keydown", begun, true);
+        addEventListener("click", begun, true);
+      });
+    });
+    await act(page, keys.at(-1)!);
+    return await page.evaluate(() => (globalThis as unknown as { drawn: Promise<number> }).drawn);
+  };
+  /** Each label with its keys, in turn, `TIMES` times. */
+  const measure = async (steps: [label: string, ...keys: string[]][]) => {
+    const all = steps.map((): number[] => []);
+    for (let i = 0; i < TIMES; i++) {
+      for (const [index, [, ...keys]] of steps.entries()) all[index].push(await time(keys));
+    }
+    steps.forEach(([label], index) => report(label, all[index], ACTION));
+  };
+
+  await measure([["last row", "End"], ["page up", "PageUp"], ["first row", "Home"]]);
+  await measure([["search, one more letter", "/", "text=b", "1"], ["end the search", "Escape", "Escape"]]);
+  await act(page, "/");
+  await act(page, `text=${middle}`);
+  await act(page, "Enter");
+  await measure([["filter on", "f"], ["filter off", "f"], ["hide comments", "C"], ["show comments", "C"]]);
+  await act(page, "Escape");
+  await measure([["next row", "ArrowDown"], ["row before", "ArrowUp"], ["close", "ArrowLeft"], ["open", "ArrowRight"]]);
+  await measure([
+    ["rename a tag", "Enter", "text=x", "Enter"],
+    ["undo", "z"],
+    ["redo", "y"],
+    ["undo again", "z"],
+    ["move up", "K"],
+    ["move down", "J"],
+    ["to a comment", "r"],
+    ["and back", "r"],
+    ["delete", "d"],
+    ["undo the delete", "z"],
+  ]);
+  await measure([
+    ["show the text", "x"],
+    ["a letter in the text", "End", "a"],
+    ["undo in the text", "Meta+z"],
+    ["redo in the text", "Meta+Shift+z"],
+    ["delete it", "Backspace"],
+    ["a space", "text= "],
+    ["Apply", "click=Apply"],
+    ["back to the tree", "Escape"],
+  ]);
+  await browser.close();
+}
+await server.shutdown();
+Deno.exit(missed ? 1 : 0);
+
+async function act(page: Page, key: string): Promise<void> {
+  if (key.startsWith("text=")) {
+    await page.keyboard.type(key.slice(5));
+  } else if (key.startsWith("click=")) {
+    await page.locator(`xpath/.//button[.="${key.slice(6)}"]`).click();
+  } else {
+    const keys = key.split("+");
+    for (const held of keys.slice(0, -1)) await page.keyboard.down(held as "Meta");
+    await page.keyboard.press(keys.at(-1) as "Enter");
+    for (const held of keys.slice(0, -1).reverse()) await page.keyboard.up(held as "Meta");
+  }
+}

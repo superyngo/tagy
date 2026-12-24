@@ -1903,8 +1903,9 @@ fn plain_text_content(kind: &NodeKind) -> Option<&str> {
 pub(crate) fn is_hidden_whitespace(node: &Node) -> bool {
     match plain_text_content(&node.kind) {
         Some(content) => {
-            content.chars().any(|c| c == '\n' || c == '\r')
-                && content.chars().all(char::is_whitespace)
+            // Most texts end this at their first character.
+            content.chars().all(char::is_whitespace)
+                && content.bytes().any(|b| b == b'\n' || b == b'\r')
         }
         None => false,
     }

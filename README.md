@@ -59,6 +59,20 @@ so `<` and `&` are `&lt;` and `&amp;`.
 
 `NO_COLOR` is respected.
 
+### In the browser
+
+```bash
+cd web && deno task dev      # needs Rust, Deno and wasm-pack; then open http://localhost:3380/
+```
+
+The same editor as a web page, with the same keys and also by mouse: double-click to open, click a
+value in the Detail panel to edit it, right-click or `⋮` for what can be done with a Node. Drop a file
+on the page or choose **Open**. Files stay on your computer. Chrome saves into the file itself; other
+browsers save a copy as a download.
+
+`Ctrl`/`Cmd` with `O`, `S`, `F`, `Z`, `C` and `V` work as in other programs. In the text of the file,
+the search is not available: go back to the tree for it.
+
 ## Develop
 
 `cargo test` runs the test suite; `cargo check -p tagy-core --target

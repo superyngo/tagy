@@ -88,7 +88,9 @@ impl Filter {
 fn default_collapsed(node: &Node) -> bool {
     match &node.kind {
         NodeKind::Element { .. } => node.children.iter().any(|c| match &c.kind {
-            NodeKind::Leaf(LeafKind::Text { content, .. }) => !content.trim().is_empty(),
+            NodeKind::Leaf(LeafKind::Text { content, .. }) => {
+                !content.chars().all(char::is_whitespace)
+            }
             _ => false,
         }),
         NodeKind::Leaf(_) => false,

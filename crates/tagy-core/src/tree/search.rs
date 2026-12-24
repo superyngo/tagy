@@ -10,6 +10,9 @@ use crate::edit::{self, Run};
 use std::collections::HashSet;
 use std::ops::Range;
 
+/// The most bytes that `short_contains` is for.
+const SHORT: usize = 256;
+
 /// What is searched for, and among which rows.
 #[derive(Debug, Default)]
 pub(crate) struct Search {
@@ -43,7 +46,7 @@ impl Search {
             clear(nodes);
             return;
         }
-        self.count(nodes, source, &mut Buffers::default());
+        self.count(nodes, source, &mut String::new());
     }
 
     /// Whether a new search would find the same.
@@ -64,15 +67,15 @@ impl Search {
         if !self.is_on() {
             return;
         }
-        let buffers = &mut Buffers::default();
+        let lowered = &mut String::new();
         let siblings = children_mut(nodes, &run.parent_path);
         let from = run.range.start.saturating_sub(2);
         let to = (run.range.end + 2).min(siblings.len());
         for index in from..to {
             if run.range.contains(&index) && !run.tags_only {
-                self.count(&mut siblings[index].children, source, buffers);
+                self.count(&mut siblings[index].children, source, lowered);
             }
-            self.find(siblings, index, source, buffers);
+            self.find(siblings, index, source, lowered);
         }
         for depth in (1..=run.parent_path.len()).rev() {
             let (&index, path) = run.parent_path[..depth].split_last().expect("not empty");
@@ -93,16 +96,16 @@ impl Search {
         self.count_run(nodes, source, &run);
     }
 
-    fn count(&self, siblings: &mut [Node], source: &str, buffers: &mut Buffers) {
+    fn count(&self, siblings: &mut [Node], source: &str, lowered: &mut String) {
         for index in 0..siblings.len() {
-            self.count(&mut siblings[index].children, source, buffers);
-            self.find(siblings, index, source, buffers);
+            self.count(&mut siblings[index].children, source, lowered);
+            self.find(siblings, index, source, lowered);
         }
     }
 
     /// Searches one Node, whose children are done.
-    fn find(&self, siblings: &mut [Node], index: usize, source: &str, buffers: &mut Buffers) {
-        let matches = self.matches(siblings, index, source, buffers);
+    fn find(&self, siblings: &mut [Node], index: usize, source: &str, lowered: &mut String) {
+        let matches = self.matches(siblings, index, source, lowered);
         let node = &siblings[index];
         let shown = matches
             || self.kept.contains(&node.id)
@@ -112,30 +115,33 @@ impl Search {
 
     /// Whether the row of `siblings[index]` has the text, or its **Trailing
     /// comment**, which has no row of its own.
-    fn matches(
-        &self,
-        siblings: &[Node],
-        index: usize,
-        source: &str,
-        buffers: &mut Buffers,
-    ) -> bool {
+    fn matches(&self, siblings: &[Node], index: usize, source: &str, lowered: &mut String) -> bool {
         if !view::has_row(siblings, index, source, self.comments_hidden) {
             return false;
         }
-        self.found_in(&siblings[index], buffers)
+        self.found_in(&siblings[index], lowered)
             || edit::trailing_comment_of(siblings, index, source)
-                .is_some_and(|comment| self.found_in(&siblings[comment], buffers))
+                .is_some_and(|comment| self.found_in(&siblings[comment], lowered))
     }
 
-    fn found_in(&self, node: &Node, Buffers { row, lowered }: &mut Buffers) -> bool {
+    fn found_in(&self, node: &Node, lowered: &mut String) -> bool {
+        let whole = match &node.kind {
+            NodeKind::Element {
+                tag, attributes, ..
+            } => attributes.is_empty().then_some(tag),
+            NodeKind::Leaf(
+                LeafKind::Text { content, .. }
+                | LeafKind::Comment { content, .. }
+                | LeafKind::Declaration { content, .. },
+            ) => Some(content),
+        };
+        if let Some(text) = whole.filter(|text| text.len() <= SHORT && text.is_ascii()) {
+            return short_contains(text, &self.lowered);
+        }
         lowered.clear();
-        match leaf_text(node) {
-            Some(text) => lower(text, lowered),
-            None => {
-                row.clear();
-                push_row_text(node, row);
-                lower(row, lowered);
-            }
+        row_parts(node, |part| lower(part, lowered));
+        if lowered.len() <= SHORT {
+            return short_contains(lowered, &self.lowered);
         }
         lowered.contains(&self.lowered)
     }
@@ -168,12 +174,6 @@ fn clear(nodes: &mut [Node]) {
     }
 }
 
-#[derive(Default)]
-struct Buffers {
-    row: String,
-    lowered: String,
-}
-
 /// Appends `text` in lower case, one character at a time: the same letter
 /// gives the same result wherever it stands.
 fn lower(text: &str, out: &mut String) {
@@ -186,37 +186,38 @@ fn lower(text: &str, out: &mut String) {
     }
 }
 
+/// Whether a short `text`, in ASCII or lower case, has `part`, which is in
+/// lower case. Does not study `part` first, as `str::contains` does: with
+/// 300,000 short rows that takes longer than the search.
+fn short_contains(text: &str, part: &str) -> bool {
+    let is_part = |text: &[u8]| text.eq_ignore_ascii_case(part.as_bytes());
+    text.len() >= part.len() && text.as_bytes().windows(part.len()).any(is_part)
+}
+
 /// What the row of `node` shows.
 pub(crate) fn row_text(node: &Node) -> String {
     let mut text = String::new();
-    push_row_text(node, &mut text);
+    row_parts(node, |part| text.push_str(part));
     text
 }
 
-fn push_row_text(node: &Node, out: &mut String) {
+fn row_parts(node: &Node, mut out: impl FnMut(&str)) {
     match &node.kind {
         NodeKind::Element {
             tag, attributes, ..
         } => {
-            out.push_str(tag);
+            out(tag);
             for (name, value) in attributes {
                 for part in [" ", name, "=\"", value, "\""] {
-                    out.push_str(part);
+                    out(part);
                 }
             }
         }
-        NodeKind::Leaf(_) => out.push_str(leaf_text(node).unwrap_or_default()),
-    }
-}
-
-fn leaf_text(node: &Node) -> Option<&str> {
-    match &node.kind {
-        NodeKind::Element { .. } => None,
         NodeKind::Leaf(
             LeafKind::Text { content, .. }
             | LeafKind::Comment { content, .. }
             | LeafKind::Declaration { content, .. },
-        ) => Some(content),
+        ) => out(content),
     }
 }
 
@@ -264,5 +265,25 @@ fn children_mut<'a>(nodes: &'a mut [Node], path: &[usize]) -> &'a mut [Node] {
     match path {
         [] => nodes,
         [first, rest @ ..] => children_mut(&mut nodes[*first].children, rest),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_short_text_is_searched_as_a_long_one() {
+        let texts = ["", "a", "Book id=\"B1\"", "範例 İ ẞ K", "aabaab", "éÉ"];
+        for text in texts {
+            let mut lowered = String::new();
+            lower(text, &mut lowered);
+            for part in ["a", "aab", "b1", "例", "é", "k", "book id=\"b1\"", "ß", "i"] {
+                assert_eq!(short_contains(&lowered, part), lowered.contains(part));
+                if text.is_ascii() {
+                    assert_eq!(short_contains(text, part), lowered.contains(part));
+                }
+            }
+        }
     }
 }

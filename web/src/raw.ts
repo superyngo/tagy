@@ -37,7 +37,7 @@ export class Raw {
   private differs = false;
 
   constructor(private readonly session: Session, parent: HTMLElement, private readonly on: RawActions) {
-    const doc = Text.of(this.coreLines());
+    const doc = Text.of(this.coreText().split("\n"));
     const { caret } = session.snapshot(0, 0).raw!;
     this.view = new EditorView({
       parent,
@@ -85,19 +85,24 @@ export class Raw {
   /** Takes text and caret from the core, after it has changed them. */
   sync(): void {
     const before = this.view.state.doc.toString();
-    const after = this.coreLines().join("\n");
+    const after = this.coreText();
     // Only what is different, so that the place in the window stays.
     const most = Math.min(before.length, after.length);
-    let start = 0;
-    while (start < most && before.charCodeAt(start) === after.charCodeAt(start)) start++;
-    let end = 0;
-    while (
-      end < most - start && before.charCodeAt(before.length - 1 - end) === after.charCodeAt(after.length - 1 - end)
-    ) {
-      end++;
-    }
+    const start = common(most, (from, to) => before.slice(from, to) === after.slice(from, to));
+    const end = common(most - start, (from, to) => {
+      return before.slice(before.length - to, before.length - from) ===
+        after.slice(after.length - to, after.length - from);
+    });
     const insert = Text.of(after.slice(start, after.length - end).split("\n"));
-    const changes = this.view.state.changes({ from: start, to: before.length - end, insert });
+    this.take(this.view.state.changes({ from: start, to: before.length - end, insert }));
+  }
+
+  /** After an Apply: the text is the same, what the core says about it is not. */
+  applied(): void {
+    this.take(this.view.state.changes());
+  }
+
+  private take(changes: ChangeSet): void {
     const { caret } = this.session.snapshot(0, 0).raw!;
     this.view.dispatch({
       changes,
@@ -109,14 +114,14 @@ export class Raw {
 
   /** Whether the core has the text that is seen here. Else it is shown as the core has it. */
   check(): boolean {
-    if (this.view.state.doc.toString() === this.coreLines().join("\n")) return true;
+    if (this.view.state.doc.toString() === this.coreText()) return true;
     this.sync();
     return false;
   }
 
-  /** Lines as the core counts them: a single carriage return ends none. */
-  private coreLines(): string[] {
-    return this.session.rawText()!.split(/\r?\n/);
+  /** With the lines as the core counts them: a single carriage return ends none. */
+  private coreText(): string {
+    return this.session.rawText()!.replaceAll("\r\n", "\n");
   }
 
   private marks() {
@@ -206,6 +211,15 @@ export class Raw {
     const { text } = this.view.state.doc.line(Math.min(line + 1, this.view.state.doc.lines));
     return `${line + 1}:${[...text.slice(0, column)].length + 1}`;
   }
+}
+
+/** How many of `most` characters are the same. Long pieces first: one by one takes far longer. */
+function common(most: number, same: (from: number, to: number) => boolean): number {
+  let at = 0;
+  for (let step = 1 << 16; step >= 1; step >>= 1) {
+    while (at + step <= most && same(at, at + step)) at += step;
+  }
+  return at;
 }
 
 function place(doc: Text, at: number): Place {

@@ -313,8 +313,8 @@ function drawBreadcrumb(crumbs: Crumb[]): HTMLElement[] {
   });
 }
 
-/** Shows the view the core is in now. */
-function show(): void {
+/** Shows the view the core is in now. `sameText`: the text shown is the core's already. */
+function show(sameText = false): void {
   const now = session!.snapshot(0, 0);
   const next = now.repair ? "repair" : now.raw ? "text" : "tree";
   if (next !== "text" || view !== "text") {
@@ -326,7 +326,8 @@ function show(): void {
   panes.hidden = view !== "tree";
   rawPane.hidden = view !== "text";
   repair.element.hidden = view !== "repair";
-  if (raw) raw.sync();
+  if (raw && sameText) raw.applied();
+  else if (raw) raw.sync();
   else if (view === "text") {
     raw = new Raw(session!, rawText, {
       changed: refresh,
@@ -624,7 +625,7 @@ async function apply(): Promise<boolean> {
     return false;
   }
   const refusal = session!.dispatch("Apply");
-  show();
+  show(true);
   if (refusal) tell(refusal.message, true);
   else if (view !== "repair") tell(STRINGS.applied);
   if (refusal || view !== "repair") return refusal === null;

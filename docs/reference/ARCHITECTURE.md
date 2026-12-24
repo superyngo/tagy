@@ -436,3 +436,6 @@ Uses only the public **Session** interface and keeps no copy of document state.
 - `web/tests/browser_test.ts`: the built page in the installed Chrome and Firefox, headless, with real
   keys and clicks. The browser's own windows (choosing a file, allowing to write to it) cannot be
   driven, so writing is tested with a file in Chrome's own storage.
+- `web/tests/speed.ts`: `deno task speed`, not part of the tests. It times 31 steps with a 10 MB file
+  in both browsers, from the key or click to the drawn window, and fails when a median is above the
+  goals of the spec.

@@ -18,6 +18,10 @@ its trigger comes up. The table was built from each skill's index, not from read
 ## Decisions
 
 - Host order: `tagy-tui` first, then `tagy-ffi` with `web/`, then `tagy-tauri` (owner, 2026-12-23).
+  The first two are built.
+- An action takes less than 50 ms with a 10 MB file, drawing included; measure the web page with
+  `deno task speed`. What is slow there is mostly the number of **Snapshots** and of copies of the
+  whole text for one action.
 - The TUI uses the approved O5 layout: **Document tree** as the main area, **Detail panel** as a
   sidebar, **Problems list** at the bottom (owner, 2026-12-23).
 - The approved pages are `design/system/pages/00`-`08`, drawn for web width. `ui-design` covers

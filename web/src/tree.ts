@@ -43,7 +43,11 @@ export class Tree {
   }
 
   row(index: number): ViewRow | undefined {
-    return this.held[index - this.first] ?? this.snapshot(index, index + 1).rows[0];
+    const held = this.held[index - this.first];
+    if (held) return held;
+    // It is about to be selected: the next Snapshot is taken there, not where the window is now.
+    this.top = this.reach(index);
+    return this.snapshot(index, index + 1).rows[0];
   }
 
   /** For another document. */
@@ -64,8 +68,7 @@ export class Tree {
     let top = this.top;
     if (selection && row !== null) {
       if (follow || selection.id !== this.selected?.id || row !== this.selected.row) {
-        const height = Math.max(ROW, this.element.clientHeight);
-        top = Math.min(Math.max(top, (row + 1) * ROW - height), row * ROW);
+        top = this.reach(row);
         follow = true;
       }
       this.selected = { id: selection.id, row };
@@ -78,6 +81,12 @@ export class Tree {
     this.draw();
     if (follow && row !== null) this.showIndent(this.row(row)!.depth);
     return snapshot;
+  }
+
+  /** The `top` closest to now that has `row` in the window. */
+  private reach(row: number): number {
+    const height = Math.max(ROW, this.element.clientHeight);
+    return Math.min(Math.max(this.top, (row + 1) * ROW - height), row * ROW);
   }
 
   private take(): Snapshot {

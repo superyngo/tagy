@@ -1,14 +1,9 @@
 // The built page in the installed Chrome and Firefox, with real keys and clicks.
 
 import assert from "node:assert/strict";
-import puppeteer, { type Browser, type ElementHandle, type Page } from "puppeteer-core";
+import type { Browser, ElementHandle, Page } from "puppeteer-core";
 import { serve } from "../serve.ts";
-
-const BROWSERS = {
-  chrome: "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
-  firefox: "/Applications/Firefox.app/Contents/MacOS/firefox",
-};
-type Name = keyof typeof BROWSERS;
+import { BROWSERS, launch, type Name } from "./browsers.ts";
 
 const server = serve(0, "127.0.0.1");
 const url = `http://127.0.0.1:${server.addr.port}/`;
@@ -21,23 +16,6 @@ async function onDisk(name: string, content: string | Uint8Array): Promise<strin
   const path = `${folder}/${name}`;
   await Deno.writeFile(path, typeof content === "string" ? encode(content) : content);
   return path;
-}
-
-async function launch(name: Name): Promise<Browser> {
-  return await puppeteer.launch({
-    browser: name,
-    executablePath: BROWSERS[name],
-    headless: true,
-    defaultViewport: { width: 1000, height: 600 },
-    extraPrefsFirefox: {
-      "browser.download.dir": downloads,
-      // It would take the next key.
-      "browser.download.alwaysOpenPanel": false,
-      "browser.download.folderList": 2,
-      "browser.download.useDownloadDir": true,
-    },
-    ...(name === "chrome" ? { downloadBehavior: { policy: "allow", downloadPath: downloads } } : {}),
-  });
 }
 
 /** What went wrong in a page, unless the test wanted it. */
@@ -167,7 +145,7 @@ async function downloaded(name: string): Promise<Uint8Array> {
 
 for (const name of Object.keys(BROWSERS) as Name[]) {
   Deno.test(name, { sanitizeResources: false, sanitizeOps: false }, async (t) => {
-    const browser = await launch(name);
+    const browser = await launch(name, downloads);
     try {
       await t.step("the example, by mouse", async () => {
         const page = await visit(browser);
