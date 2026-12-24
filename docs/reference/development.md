@@ -28,6 +28,7 @@ deno task dev                                                  # build, then ser
 
 A change in Rust or TypeScript reaches the page only through `deno task build`; a running `deno task dev`
 then serves it after a reload. The tests need Google Chrome and Firefox in `/Applications`.
+`deno task speed` fails on three actions in Firefox, 51-54 ms; that is accepted (BACKLOG O31).
 Deno installs the packages into `web/node_modules/` by itself; `esbuild` looks for them there.
 
 The server listens on all interfaces. The macOS firewall blocks `deno` from other devices unless it is

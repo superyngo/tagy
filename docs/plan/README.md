@@ -10,7 +10,6 @@ Older Done rows archive to [BACKLOG-done.md](BACKLOG-done.md).
 
 | Date | Document | Status |
 |---|---|---|
-| 2026-12-23 | [tagy-core M27, tagy-ffi and web 1: tagy in the browser](2026-12-23-web-plan.md) | In progress; task 7 done but for one speed goal |
 
 ## Landed
 
@@ -45,3 +44,4 @@ Older Done rows archive to [BACKLOG-done.md](BACKLOG-done.md).
 | 2026-12-23 | [tagy-core M24: fast edits on large files](2026-12-23-tagy-core-m24-plan.md) | Done |
 | 2026-12-23 | [tagy-core M25 and tagy-tui 3: search, filter, hide Comments](2026-12-23-search-filter-plan.md) | Done |
 | 2026-12-23 | [tagy-core M26 and tagy-tui 4: Raw pane and Repair](2026-12-23-raw-pane-repair-plan.md) | Done |
+| 2026-12-23 | [tagy-core M27, tagy-ffi and web 1: tagy in the browser](2026-12-23-web-plan.md) | Done |
