@@ -40,7 +40,7 @@ owner's machines reach it by HTTPS on port 13380, on the tailnet and through rea
 
 ## The public page
 
-Its address is `https://tagy.turkeyang.net/` (`wrangler.toml`). Once the repository is connected in the Cloudflare
-dashboard, **each push to `main` is public**: Cloudflare runs `web/cf-build.sh`, then `npx wrangler deploy`.
+Its address is `https://tagy.turkeyang.net/` (`wrangler.toml`). **Each push to `main` is
+public**, except when only `docs/` or `design/pages/` changed: Cloudflare runs `web/cf-build.sh`, then `npx wrangler deploy`.
 The script installs fixed versions of Rust, `wasm-pack` and Deno. After an update on this computer, change them
 there too, with the checksums. It runs only the tests that need no browser, so run `deno task test` before a push.
