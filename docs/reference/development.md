@@ -21,7 +21,13 @@ cargo fmt -p tagy-tui                                          # format
 cargo clippy -p tagy-ffi --all-targets -- -D warnings          # lint (must be clean before commit)
 cd web                                                         # needs Deno and wasm-pack
 deno task build                                                # core, script and styles into web/dist/, then types, lint, format
-deno task test                                                 # build, then drive the built core
+deno task test                                                 # build, then drive the core, and the page in Chrome and Firefox
+deno task dev                                                  # build, then serve on http://localhost:3380/
 ```
 
-A change in Rust reaches the page only through `deno task build`.
+A change in Rust or TypeScript reaches the page only through `deno task build`; a running `deno task dev`
+then serves it after a reload. The tests need Google Chrome and Firefox in `/Applications`.
+
+The server listens on all interfaces. The macOS firewall blocks `deno` from other devices unless it is
+allowed there; a proxy on the same computer, as `tailscale serve`, is not affected. Over plain HTTP from
+another device Chrome gives no access to the file, so Save becomes a download; HTTPS avoids that.

@@ -1,0 +1,187 @@
+// The Document tree: only the rows near the window are drawn, inside an element as high as all.
+
+import { el } from "./dom.ts";
+import { STRINGS } from "./strings.ts";
+import type { NodeId, Snapshot, ViewRow } from "./types.ts";
+
+export const ROW = 20;
+const STEP = 12;
+/** Firefox stops drawing an element somewhere above 16 million pixels. */
+const HIGHEST = 15_000_000;
+/** The least a row shows after its indentation. */
+const LEAST_TEXT = 240;
+/** Enough for any window; a text can be megabytes long. */
+const LONGEST_TEXT = 1000;
+
+export class Tree {
+  readonly element = el("div", {
+    role: "tree",
+    tabindex: 0,
+    "aria-label": STRINGS.documentTree,
+    class: "group/tree relative min-h-0 flex-1 overflow-auto bg-panel outline-none",
+  });
+  private readonly space = el("div", { role: "presentation", class: "relative" });
+  private readonly layer = el("div", { role: "presentation", class: "absolute inset-x-0" });
+  /** Pixels above the window, if the element were as high as all rows. */
+  private top = 0;
+  /** What `scrollTop` was set to, to know the user's scrolling from ours. */
+  private set = 0;
+  private total = 0;
+  private first = 0;
+  private held: ViewRow[] = [];
+  private selected: { id: NodeId; row: number } | null = null;
+
+  constructor(private readonly snapshot: (from: number, to: number) => Snapshot) {
+    this.space.append(this.layer);
+    this.element.append(this.space);
+    this.element.addEventListener("scroll", () => this.onScroll());
+  }
+
+  /** Whole rows in the window. */
+  get page(): number {
+    return Math.max(1, Math.floor(this.element.clientHeight / ROW));
+  }
+
+  row(index: number): ViewRow | undefined {
+    return this.held[index - this.first] ?? this.snapshot(index, index + 1).rows[0];
+  }
+
+  /** For another document. */
+  reset(): void {
+    this.top = 0;
+    this.selected = null;
+  }
+
+  /**
+   * Draws what is there now. Scrolls to the selected row when that is another one or elsewhere, or
+   * with `follow`; else the place the user scrolled to stays.
+   */
+  refresh(follow = false): Snapshot {
+    let snapshot = this.take();
+    this.total = snapshot.total_rows;
+    const { selection } = snapshot;
+    const row = selection?.row ?? null;
+    let top = this.top;
+    if (selection && row !== null) {
+      if (follow || selection.id !== this.selected?.id || row !== this.selected.row) {
+        const height = Math.max(ROW, this.element.clientHeight);
+        top = Math.min(Math.max(top, (row + 1) * ROW - height), row * ROW);
+        follow = true;
+      }
+      this.selected = { id: selection.id, row };
+    } else {
+      this.selected = null;
+      follow = false;
+    }
+    this.top = Math.max(0, Math.min(top, this.total * ROW - this.element.clientHeight));
+    if (!this.holdsWindow()) snapshot = this.take();
+    this.draw();
+    if (follow && row !== null) this.showIndent(this.row(row)!.depth);
+    return snapshot;
+  }
+
+  private take(): Snapshot {
+    const [at, page] = [Math.floor(this.top / ROW), this.page];
+    this.first = Math.max(0, at - page);
+    const snapshot = this.snapshot(this.first, at + 2 * page + 2);
+    this.held = snapshot.rows;
+    return snapshot;
+  }
+
+  private holdsWindow(): boolean {
+    const end = Math.min(this.total, Math.ceil((this.top + this.element.clientHeight) / ROW));
+    return this.first <= Math.floor(this.top / ROW) && end <= this.first + this.held.length;
+  }
+
+  private onScroll(): void {
+    const { scrollTop, clientHeight } = this.element;
+    if (Math.abs(scrollTop - this.set) < 1) return;
+    const [hidden, shown] = [this.total * ROW - clientHeight, this.space.offsetHeight - clientHeight];
+    this.top = shown > 0 ? scrollTop * Math.max(1, hidden / shown) : 0;
+    this.set = scrollTop;
+    if (this.holdsWindow()) {
+      this.place();
+    } else {
+      this.take();
+      this.draw();
+    }
+  }
+
+  private draw(): void {
+    const deepest = this.held.reduce((most, row) => Math.max(most, row.depth), 0);
+    this.space.style.height = `${Math.min(this.total * ROW, HIGHEST)}px`;
+    this.space.style.minWidth = `${deepest * STEP + LEAST_TEXT}px`;
+    this.layer.replaceChildren(...this.held.map((row) => drawRow(row, row.id === this.selected?.id)));
+    if (this.selected && this.held.some((row) => row.id === this.selected!.id)) {
+      this.element.setAttribute("aria-activedescendant", `row-${this.selected.id}`);
+    } else {
+      this.element.removeAttribute("aria-activedescendant");
+    }
+    const { clientHeight } = this.element;
+    const [hidden, shown] = [this.total * ROW - clientHeight, this.space.offsetHeight - clientHeight];
+    const wanted = hidden > 0 ? this.top * Math.min(1, shown / hidden) : 0;
+    if (Math.abs(this.element.scrollTop - wanted) >= 1) this.element.scrollTop = wanted;
+    this.set = this.element.scrollTop;
+    this.place();
+  }
+
+  /** Puts the rows where the window is; they stay in place while nothing is scaled. */
+  private place(): void {
+    const scaled = this.total * ROW > HIGHEST;
+    this.layer.style.top = `${this.first * ROW + (scaled ? this.set - this.top : 0)}px`;
+  }
+
+  private showIndent(depth: number): void {
+    const { scrollLeft, clientWidth } = this.element;
+    const x = depth * STEP;
+    if (x < scrollLeft || x + LEAST_TEXT > scrollLeft + clientWidth) {
+      this.element.scrollLeft = Math.max(0, x + LEAST_TEXT - clientWidth);
+    }
+  }
+}
+
+function drawRow(row: ViewRow, selected: boolean): HTMLElement {
+  const [before, after, color] = frame(row.kind);
+  const text = el("span", { class: "truncate font-mono" }, before);
+  let at = 0;
+  const shown = row.text.slice(0, LONGEST_TEXT);
+  for (const { start, end } of row.matches) {
+    text.append(
+      shown.slice(at, start),
+      el("mark", { class: "bg-transparent font-semibold text-accent underline" }, shown.slice(start, end)),
+    );
+    at = end;
+  }
+  text.append(shown.slice(at), after);
+  const element = el(
+    "div",
+    {
+      role: "treeitem",
+      id: `row-${row.id}`,
+      "data-id": row.id,
+      "aria-level": row.depth + 1,
+      "aria-selected": String(selected),
+      class:
+        `flex h-5 cursor-default items-center gap-1 rounded-control pr-1 text-body select-none hover:bg-hover aria-selected:bg-selected -outline-offset-2 outline-accent group-focus-visible/tree:aria-selected:outline-2 ${color}`,
+      style: `padding-left:${row.depth * STEP + 4}px`,
+    },
+    el(
+      "span",
+      { class: "w-3 shrink-0 self-stretch text-muted", "data-fold": row.fold !== null, "aria-hidden": "true" },
+      row.fold === null ? "" : row.fold === "Expanded" ? "▾" : "▸",
+    ),
+  );
+  if (row.fold !== null) element.setAttribute("aria-expanded", String(row.fold === "Expanded"));
+  if (typeof row.kind === "object" && "Text" in row.kind && row.kind.Text.cdata) {
+    element.append(el("span", { class: "shrink-0 text-micro text-dim" }, STRINGS.cdata));
+  }
+  element.append(text);
+  return element;
+}
+
+/** What stands around the text of a row, and its color. */
+function frame(kind: ViewRow["kind"]): [before: string, after: string, color: string] {
+  if (kind === "Element") return ["<", ">", "text-text"];
+  if (kind === "Comment") return ["<!--", "-->", "text-dim"];
+  return ["", "", "Declaration" in kind ? "text-muted" : "text-text"];
+}

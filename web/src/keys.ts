@@ -1,0 +1,152 @@
+// Which key does what. Those of `tagy-tui`, with the browser's own where people expect them.
+
+import type { Intent, NodeId, Snapshot } from "./types.ts";
+
+/** What a key can do; `app.ts` does it. */
+export interface Actions {
+  open(): void;
+  save(): void;
+  send(intent: Intent): void;
+  select(id: NodeId): void;
+  selectRow(row: number): void;
+  editSearch(): void;
+  endSearch(): void;
+  toggleFilter(): void;
+  step(intent: "NextMatch" | "PreviousMatch"): void;
+  toggleDetail(): void;
+  showKeys(): void;
+}
+
+const MAC = /Mac|iPhone|iPad/.test(navigator.platform);
+
+/** Whether the key was one of tagy's. */
+export function onKey(event: KeyboardEvent, on: Actions, snapshot: Snapshot | null, page: () => number): boolean {
+  // Letters that an input method is still putting together.
+  if (event.isComposing || event.keyCode === 229) return false;
+  const target = event.target instanceof Element ? event.target : document.body;
+  const typing = target.matches("input, textarea");
+  // On a Mac, Control moves the caret in a field.
+  if (event.metaKey || (event.ctrlKey && !(MAC && typing))) {
+    return !event.altKey && onShortcut(event, on, snapshot, typing);
+  }
+  if (event.altKey || event.ctrlKey || typing || !snapshot) return false;
+  switch (event.key) {
+    case "?":
+      on.showKeys();
+      return true;
+    case "/":
+      on.editSearch();
+      return true;
+  }
+  // Reached by Tab, a button or a panel has its own keys.
+  if (target !== document.body && !target.matches("[role=tree]")) return false;
+  return onTreeKey(event.key, on, snapshot, page);
+}
+
+function onShortcut(event: KeyboardEvent, on: Actions, snapshot: Snapshot | null, typing: boolean): boolean {
+  const key = event.key.toLowerCase();
+  if (key === "o" && !event.shiftKey) {
+    on.open();
+    return true;
+  }
+  if (!snapshot) return false;
+  if (key === "s" && !event.shiftKey) on.save();
+  else if (key === "f" && !event.shiftKey) on.editSearch();
+  // In a field, the field's own.
+  else if (key === "z" && !typing) on.send(event.shiftKey ? "Redo" : "Undo");
+  else if (key === "y" && !typing && !event.shiftKey) on.send("Redo");
+  else return false;
+  return true;
+}
+
+function onTreeKey(key: string, on: Actions, snapshot: Snapshot, page: () => number): boolean {
+  const { selection, search, total_rows } = snapshot;
+  const row = selection?.row ?? null;
+  const shown = selection && row !== null
+    ? { id: selection.id, row, fold: snapshot.rows.find(({ id }) => id === selection.id)?.fold ?? null }
+    : null;
+  switch (key) {
+    case "i":
+      on.toggleDetail();
+      return true;
+    case "w":
+      on.save();
+      return true;
+    case "z":
+      on.send("Undo");
+      return true;
+    case "y":
+      on.send("Redo");
+      return true;
+    case "n":
+      on.step("NextMatch");
+      return true;
+    case "N":
+      on.step("PreviousMatch");
+      return true;
+    case "f":
+      on.toggleFilter();
+      return true;
+    case "C":
+      on.send("ToggleComments");
+      return true;
+    case "Escape":
+      if (search) on.endSearch();
+      return search !== null;
+  }
+  const last = total_rows - 1;
+  if (last < 0) return false;
+  const at = row ?? 0;
+  // One row of overlap between pages.
+  const step = () => Math.max(1, page() - 1);
+  const go = (row: number) => on.selectRow(Math.max(0, Math.min(last, row)));
+  const parent = () => {
+    const above = shown && selection!.breadcrumb.at(-2);
+    if (above) on.select(above.id);
+  };
+  switch (key) {
+    case "ArrowUp":
+    case "k":
+      go(at - 1);
+      return true;
+    case "ArrowDown":
+    case "j":
+      go(at + 1);
+      return true;
+    case "PageUp":
+      go(at - step());
+      return true;
+    case "PageDown":
+      go(at + step());
+      return true;
+    case "Home":
+    case "g":
+      go(0);
+      return true;
+    case "End":
+    case "G":
+      go(last);
+      return true;
+    case "Backspace":
+      parent();
+      return true;
+    case "ArrowRight":
+    case "l":
+      if (shown?.fold === "Collapsed") on.send({ ToggleCollapse: shown.id });
+      else if (shown?.fold === "Expanded") go(at + 1);
+      return true;
+    case "ArrowLeft":
+    case "h":
+      if (shown?.fold === "Expanded") on.send({ ToggleCollapse: shown.id });
+      else parent();
+      return true;
+    case " ":
+      if (shown?.fold) on.send({ ToggleCollapse: shown.id });
+      return true;
+    case "d":
+    case "Delete":
+      if (shown) on.send({ DeleteNode: shown.id });
+      return true;
+  }
+  return false;
+}

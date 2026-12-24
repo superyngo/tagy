@@ -1,0 +1,35 @@
+// Serves dist/, as built last. Run with: deno task dev
+//
+// On all interfaces, so that other devices reach it, also through a proxy: every address in the
+// page is relative, and no name of a host is asked for.
+
+export const PORT = 3380;
+
+const TYPES: Record<string, string> = {
+  html: "text/html; charset=utf-8",
+  js: "text/javascript; charset=utf-8",
+  css: "text/css; charset=utf-8",
+  map: "application/json",
+  wasm: "application/wasm",
+};
+const dist = new URL("./dist/", import.meta.url);
+
+export function serve(port: number, hostname: string): Deno.HttpServer<Deno.NetAddr> {
+  return Deno.serve({ port, hostname, onListen: () => {} }, async (request) => {
+    const name = new URL(request.url).pathname.slice(1) || "index.html";
+    const type = TYPES[name.split(".").at(-1)!];
+    // Only the files of dist/ itself.
+    if (!type || !/^[\w.-]+$/.test(name)) return new Response("not found", { status: 404 });
+    try {
+      const body = await Deno.readFile(new URL(name, dist));
+      return new Response(body, { headers: { "content-type": type, "cache-control": "no-store" } });
+    } catch {
+      return new Response("not found", { status: 404 });
+    }
+  });
+}
+
+if (import.meta.main) {
+  serve(PORT, "0.0.0.0");
+  console.log(`http://localhost:${PORT}/`);
+}

@@ -12,7 +12,8 @@ Current state only — see [ADR 0001](../adr/0001-tagy-architecture.md) for why.
 - `crates/tagy-tui`: the terminal host, binary `tagy`, `publish = false`. Browses, edits, searches and saves.
 
 - `crates/tagy-ffi`: the **Session** for JavaScript, `publish = false`.
-- `web/`: the browser host, in TypeScript. So far it starts the core and shows nothing else.
+- `web/`: the browser host, in TypeScript. It opens, shows, searches and saves; fields, the **Raw pane**
+  and **Repair** are not there yet.
 
 No `tagy-tauri` yet — it lands with the plan that first needs it.
 
@@ -311,7 +312,19 @@ Uses only the public **Session** interface and keeps no copy of document state.
 - `src/types.ts`: the shapes of **Intent** and **Snapshot**, written by hand.
 - `src/core.ts`: starting the core, opening a file, and the type of a `Session`. Nothing else imports
   `pkg/`.
-- `src/app.ts`: the entry point.
+- `src/app.ts`: the window and what can be done. It holds the last **Snapshot** and redraws from a new
+  one after each **Intent**; while something is opened, saved or asked, nothing else starts. A failure
+  of the core or the page ends in one dialog that offers a copy of unsaved changes, when the core can
+  still give them.
+- `src/tree.ts`: the **Document tree**. It draws the rows in the window and a page around them, and asks
+  for others only when these run out. Its element is at most 15 million pixels high, because Firefox
+  stops drawing above 16 million; beyond that the scroll bar is scaled.
+- `src/files.ts`: opening and saving. With a handle (Chromium, and only over https or on the same
+  computer) the file itself is written, after comparing its time and size; else Save is a download.
+- `src/keys.ts` (which key does what), `src/dialog.ts` (questions), `src/detail.ts` (**Detail panel**),
+  `src/strings.ts` (every text), `src/dom.ts` (elements and buttons).
+- `serve.ts`: serves `dist/` on all interfaces, port 3380, never cached. All addresses in the page are
+  relative and any host name is answered, so it works behind a proxy.
 
 ## Testing
 
@@ -411,3 +424,6 @@ Uses only the public **Session** interface and keeps no copy of document state.
 - `web/tests/core_test.ts`: drives the built wasm through every **Intent**, with characters of two
   UTF-16 units, and compares random typing with a JavaScript string. It also fails when `types.ts` and
   the core differ in an **Intent** or in a field of a **Snapshot**.
+- `web/tests/browser_test.ts`: the built page in the installed Chrome and Firefox, headless, with real
+  keys and clicks. The browser's own windows (choosing a file, allowing to write to it) cannot be
+  driven, so writing is tested with a file in Chrome's own storage.

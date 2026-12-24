@@ -4,6 +4,7 @@
     "lib": ["deno.ns", "dom", "dom.iterable", "esnext"]
   },
   "imports": {
+    "puppeteer-core": "npm:puppeteer-core@^24",
     "esbuild": "npm:esbuild@0.28.2",
     "tailwindcss": "npm:tailwindcss@4.1.18"
   },
@@ -12,6 +13,7 @@
   "tasks": {
     "check": "deno check && deno lint && deno fmt --check",
     "build": "deno run --allow-read --allow-write --allow-env --allow-run build.ts && deno task check",
-    "test": "deno task build && deno test --allow-read --allow-write --allow-env --allow-run tests/"
+    "dev": "deno task build && deno run --allow-read=dist --allow-net serve.ts",
+    "test": "deno task build && deno test --allow-read --allow-write --allow-env --allow-run --allow-net --allow-sys --allow-ffi tests/"
   }
 }

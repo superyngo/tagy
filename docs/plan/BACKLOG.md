@@ -9,7 +9,7 @@ last checked against the tree — not when it was opened.
 
 | ID | Opened | Verified | Pri | Finding | Evidence | Effort | Acceptance |
 |---|---|---|---|---|---|---|---|
-| O31 | 2026-12-23 | 2026-12-23 | P2 | UI step 6: `tagy-ffi` and `web/` from the approved design pages; `Intent` and `Snapshot` become serializable | `web/src/app.ts` only starts the core | L | [Plan](2026-12-23-web-plan.md), approved; tasks 1-3 done |
+| O31 | 2026-12-23 | 2026-12-23 | P2 | UI step 6: `tagy-ffi` and `web/` from the approved design pages; `Intent` and `Snapshot` become serializable | `web/src/` has no fields, **Raw pane** or **Repair** | L | [Plan](2026-12-23-web-plan.md), approved; tasks 1-4 done |
 | O32 | 2026-12-23 | 2026-12-23 | P3 | UI step 7: `tagy-tauri` over the web UI | no `tagy-tauri` crate | L | Own plan after O31 |
 | O34 | 2026-12-23 | 2026-12-23 | P2 | The second of two **Comments** on one line is invisible: in `<a/><!--1--><!--2-->` it has no **View row**, and `trailing_comment` returns only the first. Saving still keeps it | `crates/tagy-core/src/edit.rs` `is_trailing_comment` treats the hidden first **Comment** as the second one's owner | S | Diagnosis report and owner approval first; then every **Comment** is reachable from a row or the **Detail panel** |
 | O35 | 2026-12-23 | 2026-12-23 | P3 | The spec index lists the document-tree spec as Draft; the spec itself says Approved | `docs/spec/README.md`; `docs/spec/2026-11-27-document-tree.md` `Status` | S | Both agree |
@@ -21,6 +21,8 @@ last checked against the tree — not when it was opened.
 | O50 | 2026-12-23 | 2026-12-23 | P3 | `Move` guesses the IDs by content first and then corrects them, which caused O49. `mv` knows where every **Node** lands and could set all IDs itself; then several of the `move_*_shape` functions may go | `crates/tagy-core/src/edit.rs` `splice`, `move_shape` and its siblings; `session.rs` `mv` | M | `mv` needs no `move_*_shape`; `moving_among_equal_comments_keeps_every_id` and the random sequences pass |
 | O52 | 2026-12-23 | 2026-12-23 | P3 | On one very long line with wide characters, a key in the **Raw pane** gets slower with the distance from the line's start: 0.26 s at the end of 10 MB, against 17 ms when the line is ASCII. Each key counts the columns before the caret again, twice | `crates/tagy-tui/src/raw.rs` `column_of`, `offset_of`; the speed test in `ui.rs` prints it | S | Under 50 ms there too, or the owner accepts it |
 | O53 | 2026-12-23 | 2026-12-23 | P3 | The web page has no public address, cannot be installed and does not work offline | `web/index.html` has no manifest; [web plan](2026-12-23-web-plan.md), "Not in this plan" | M | Own plan after O31: where it is hosted, a manifest and a service worker that never serves an old build |
+| O54 | 2026-12-24 | 2026-12-24 | P2 | The web page must be reachable from the owner's work computer through realme, by HTTPS: over plain HTTP Chrome cannot write the opened file and Save becomes a download | `web/serve.ts` `PORT`; no forward for it on realme yet | S | Owner, 2026-12-24. The server listens on all interfaces at 3380; the macOS firewall blocks `deno` from outside, which `tailscale serve` is not affected by. Still to do, each with the owner's approval: `tailscale serve` 13380, realme's Caddy blocks, and the rows in the `macmini-ops` repo |
+| O55 | 2026-12-24 | 2026-12-24 | P3 | In a file with mixed line endings, deleting a **Node** on its own line takes the line ending before it instead of its own: `<a/>⏎LF <b/>⏎CRLF` without `<b/>` leaves `<a/>⏎CRLF`, so a line nobody touched changes | `crates/tagy-core/src/session.rs` `delete_node`; seen through the web page, not yet diagnosed | S | Diagnosis report first (bug-fix protocol), also for `MoveTo`, which removes in the same way |
 
 ## Pending verification
 
@@ -32,6 +34,7 @@ Landed, but the check needs a platform or pipeline not available locally.
 | `tagy-tui` editing and saving in the owner's own terminal | O40 | The owner runs the six steps in [the plan](2026-12-23-tagy-tui-2-plan.md), "Owner's check in a real terminal" | Run in `tmux` 2026-12-23 at 80×24 and 50×15 |
 | `tagy-tui` search, filter and hidden **Comments** in the owner's own terminal | O29 | The owner searches with an input method, steps with `n`, filters with `f`, and the found letters are easy to see in the terminal's colors | Run in `tmux` 2026-12-23 at 100×20 on 10 MB: search, step, filter, edit, undo, save; the file was the same byte for byte |
 | `tagy-tui` **Raw pane** and **Repair** in the owner's own terminal | O30 | The owner types with an input method, selects with `Shift` + arrows, cuts and pastes, applies and saves; then opens a broken file, and accepts once and declines once | Run in `tmux` 2026-12-23 at 80×14, also on 10 MB: edit, apply, undo, save; accept, decline, fix by hand |
+| The web page writing a file on disk | O31 | The owner opens a copy of a file in Chrome, deletes a **Node**, saves, allows it when the browser asks, and finds the change in the file | Tested in Chrome with a file in the page's own storage; the browser's question cannot be answered by a test |
 
 ## Awaiting external
 
