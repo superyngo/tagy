@@ -19,7 +19,7 @@ const DIST = new URL("./dist/", import.meta.url);
 
 /** Those that build.ts wrote for all files. */
 async function headers(dist: URL): Promise<[string, string][]> {
-  const lines = (await Deno.readTextFile(new URL("_headers", dist))).trim().split("\n").slice(1);
+  const lines = (await Deno.readTextFile(new URL("_headers", dist))).split(/\n(?=\S)/)[0].split("\n").slice(1);
   return lines.map((line) => [line.slice(0, line.indexOf(":")).trim(), line.slice(line.indexOf(":") + 1).trim()]);
 }
 

@@ -142,13 +142,16 @@ const policy = [
   "form-action 'none'",
   "frame-ancestors 'none'",
 ].join("; ");
-// In the form that Cloudflare reads; serve.ts sends the same.
+// In the form that Cloudflare reads; serve.ts sends the part for all files. Cloudflare may not change the page,
+// or it adds a script of its own. That also turns off compression, so the other files do not say it.
 await write(
   "_headers",
   `/*
   Content-Security-Policy: ${policy}
   X-Content-Type-Options: nosniff
   Referrer-Policy: no-referrer
+/
+  Cache-Control: public, max-age=0, must-revalidate, no-transform
 `,
 );
 

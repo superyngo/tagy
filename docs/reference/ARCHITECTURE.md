@@ -319,6 +319,8 @@ Uses only the public **Session** interface and keeps no copy of document state.
 - `dist/_headers`: what is sent with every file, written by `build.ts` in the form Cloudflare reads. Its policy
   lets the page load from and send to its own server only. Firefox reports each refusal as an error of the
   page, so the tests notice when the page needs something that is not allowed.
+  The page itself also has `no-transform`, or Cloudflare adds a script of its own; the other files do not, because
+  it turns off compression.
 - `cf-build.sh`: the same build on Cloudflare's machine, which has no Rust, `wasm-pack` or Deno
   ([The public page](development.md#the-public-page)).
 - `src/worker.ts`: the service worker, built to `sw.js` with the names of the files (`FILES`) and a hash of all
