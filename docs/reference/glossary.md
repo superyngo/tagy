@@ -94,7 +94,7 @@ _Avoid_: Markdown AST.
 
 **Session**:
 One open document in `tagy-core`: its **Document tree** plus all editor state (selection,
-collapse). The only interface hosts (TUI, web, app) use, and the one seam tests use.
+collapse). The selection is one **Node**, or several side by side in one parent. The only interface hosts (TUI, web, app) use, and the one seam tests use.
 _Avoid_: Editor, buffer, workspace.
 
 **Problem**:

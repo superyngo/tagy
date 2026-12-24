@@ -4,6 +4,7 @@
 
 ### 2026-12-24
 
+- docs: the XML editing is complete (O44, O65), with the time of edits of a whole 10 MB file (XML editing plan, task 8)
 - feat: add an Attribute to a text, which gets a tag first (XML editing plan, task 7)
 - feat: select several Nodes side by side, to cut, copy, delete, wrap or remark them together (XML editing plan, task 6)
 - feat: cut a Node with its comments, by `X`, the menu or `Cmd+X` (XML editing plan, task 5)

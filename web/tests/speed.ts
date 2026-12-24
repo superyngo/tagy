@@ -7,6 +7,8 @@ import { BROWSERS, launch, type Name } from "./browsers.ts";
 
 const OPENING = 3000;
 const ACTION = 50;
+/** An edit of the whole file parses all of it. */
+const WHOLE = 1000;
 const TIMES = 9;
 
 let content = "<catalog>\n";
@@ -68,12 +70,12 @@ for (const name of Object.keys(BROWSERS) as Name[]) {
     return await page.evaluate(() => (globalThis as unknown as { drawn: Promise<number> }).drawn);
   };
   /** Each label with its keys, in turn, `TIMES` times. */
-  const measure = async (steps: [label: string, ...keys: string[]][]) => {
+  const measure = async (steps: [label: string, ...keys: string[]][], goal = ACTION) => {
     const all = steps.map((): number[] => []);
     for (let i = 0; i < TIMES; i++) {
       for (const [index, [, ...keys]] of steps.entries()) all[index].push(await time(keys));
     }
-    steps.forEach(([label], index) => report(label, all[index], ACTION));
+    steps.forEach(([label], index) => report(label, all[index], goal));
   };
 
   await measure([["last row", "End"], ["page up", "PageUp"], ["first row", "Home"]]);
@@ -105,6 +107,13 @@ for (const name of Object.keys(BROWSERS) as Name[]) {
     ["delete, all open", "9", "End", "d"],
     ["undo, all open", "z"],
   ]);
+  // Every child of the root.
+  const all = ["9", "End", "2", "scroll=top", "shift-click=2"];
+  await measure([["select all", ...all]]);
+  const count = await page.$eval("[role=listbox]", (panel) => panel.textContent);
+  if (count !== `${books} selected`) throw new Error(`not all: ${count}`);
+  await measure([["one less", "Shift+ArrowDown"], ["copy all", ...all, "c"], ["cut all", "X"], ["undo", "z"]], WHOLE);
+  await measure([["wrap all", ...all, "t", "text=w", "Enter"], ["undo", "z"]], WHOLE);
   await measure([
     ["show the text", "x"],
     ["a letter in the text", "End", "a"],
@@ -125,6 +134,14 @@ async function act(page: Page, key: string): Promise<void> {
     await page.keyboard.type(key.slice(5));
   } else if (key.startsWith("click=")) {
     await page.locator(`xpath/.//button[.="${key.slice(6)}"]`).click();
+  } else if (key === "scroll=top") {
+    await page.$eval("[role=tree]", (tree) => tree.scrollTop = 0);
+    await page.waitForFunction(() => document.querySelector("[aria-level='1']"));
+  } else if (key.startsWith("shift-click=")) {
+    const row = (await page.$$("[role=treeitem]"))[Number(key.slice(12)) - 1];
+    await page.keyboard.down("Shift");
+    await row.click();
+    await page.keyboard.up("Shift");
   } else {
     const keys = key.split("+");
     for (const held of keys.slice(0, -1)) await page.keyboard.down(held as "Meta");

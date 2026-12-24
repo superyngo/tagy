@@ -7,15 +7,13 @@ last checked against the tree — not when it was opened.
 
 ## Open
 
-Order, set by the owner 2026-12-24: O44 with O65, O60, O61, O62, O63, O64. O44 and O65 have a
-[plan](2026-12-24-xml-editing-gaps-plan.md).
+Order, set by the owner 2026-12-24: O60, O61, O62, O63, O64.
 
 | ID | Opened | Verified | Pri | Finding | Evidence | Effort | Acceptance |
 |---|---|---|---|---|---|---|---|
 | O32 | 2026-12-23 | 2026-12-24 | P3 | UI step 7: `tagy-tauri` over the web UI. Put off by the owner 2026-12-24: the features come first | no `tagy-tauri` crate | L | The owner takes it up again; own plan |
 | O37 | 2026-12-23 | 2026-12-23 | P3 | `tagy-tui` ignores the mouse: no click on a row or the **Breadcrumb**, no wheel. Every action has a key | `crates/tagy-tui/src/main.rs` `run` handles key events only | M | The owner asks for it; own plan, which weighs losing the terminal's own text selection |
 | O38 | 2026-12-23 | 2026-12-23 | P3 | The `tagy-tui` **Detail panel** has a fixed width, and hiding it is forgotten on quit | `crates/tagy-tui/src/ui.rs` `areas` | M | Width adjustable by key; width and visibility kept between runs |
-| O44 | 2026-12-23 | 2026-12-24 | P3 | Editing gaps against the spec: `Session::cut` does not return the **Node**'s comments, and no host has a key for it; **Wrap** takes one **Node**, not adjacent siblings (story 35); no automatic **Wrap** (stories 36, 38) | `crates/tagy-core/src/session.rs` `cut`, `wrap`, `set_attribute` | M | Each works as its story says, or the owner drops it |
 | O50 | 2026-12-23 | 2026-12-23 | P3 | `Move` guesses the IDs by content first and then corrects them, which caused O49. `mv` knows where every **Node** lands and could set all IDs itself; then several of the `move_*_shape` functions may go | `crates/tagy-core/src/edit.rs` `splice`, `move_shape` and its siblings; `session.rs` `mv` | M | `mv` needs no `move_*_shape`; `moving_among_equal_comments_keeps_every_id` and the random sequences pass |
 | O52 | 2026-12-23 | 2026-12-23 | P3 | On one very long line with wide characters, a key in the **Raw pane** gets slower with the distance from the line's start: 0.26 s at the end of 10 MB, against 17 ms when the line is ASCII. Each key counts the columns before the caret again, twice | `crates/tagy-tui/src/raw.rs` `column_of`, `offset_of`; the speed test in `ui.rs` prints it | S | Under 50 ms there too, or the owner accepts it |
 | O60 | 2026-12-24 | 2026-12-24 | P3 | **Format** is specified but not built: re-indent the whole document or one subtree on command | `docs/spec/2026-11-30-format-and-lint.md` stories 1-15; no such **Intent** in `session.rs` | L | Own plan; the spec's stories pass for XML |
@@ -23,7 +21,6 @@ Order, set by the owner 2026-12-24: O44 with O65, O60, O61, O62, O63, O64. O44 a
 | O62 | 2026-12-24 | 2026-12-24 | P3 | **Validate** (DTD and XSD) is specified but not built | `docs/spec/2026-11-30-validate.md`; no code for it | L | Own plan, after O61, as both share the **Problems list** |
 | O63 | 2026-12-24 | 2026-12-24 | P3 | HTML is specified but cannot be opened as HTML | `docs/spec/2026-11-27-document-tree.md` stories 2, 31, 37; `crates/tagy-core/src/syntax/` has `xml.rs` only | L | Own plan; the stories pass |
 | O64 | 2026-12-24 | 2026-12-24 | P3 | Markdown with **Front matter** is specified but cannot be opened | `docs/spec/2026-11-27-document-tree.md` stories 3, 4, 41, 75, 85-87; `crates/tagy-core/src/syntax/` has `xml.rs` only | L | Own plan; the stories pass |
-| O65 | 2026-12-24 | 2026-12-24 | P3 | XML small gaps against the spec: copy and cut take one **Node**, not adjacent siblings (story 55) | `crates/tagy-core/src/session.rs` `copy`, `cut` | M | Each works as its story says, or the owner drops it |
 | O66 | 2026-12-24 | 2026-12-24 | P3 | Move a **Node** into another parent by dragging it. `MoveTo` is in the core, but no host uses it, and it needs repair first: it does not re-indent (story 54), leaves a line of spaces where the **Node** was, and a leading comment moved right after a **Node** becomes that **Node**'s **Trailing comment**. Until then the way is cut and paste (owner, 2026-12-24) | `crates/tagy-core/src/session.rs` `move_to`, `place_moved` | M | A dragged **Node** looks hand-written in its new place, on the web page |
 | O67 | 2026-12-24 | 2026-12-24 | P3 | In the seconds while Cloudflare changes to a new build, a visit can show "tagy could not be loaded": the new page is there before its script. Reload helps | Seen once on 2026-12-24 right after build `040ca79`; `web/src/worker.ts` `page` | S | The page tries again by itself, or the owner accepts it |
 
@@ -40,6 +37,7 @@ Landed, but the check needs a platform or pipeline not available locally.
 | Copy and paste with the system's own keys on the web page | O31 | The owner presses `Cmd+C` on a **Node** in Chrome and pastes it into another program, then `Cmd+V` in the tree with text from there | Tested in both browsers with the same events, sent by the test |
 | The web page in Safari, and with the owner's input method in the text and in a field | O31 | The owner opens, edits and saves a file in Safari, and types Chinese in both places | Input method driven in Chrome only; Safari's engine ran the core before the plan |
 | `UPPER.XML` in the browser's own file window | O36 | The owner presses **Open** in Chrome and can choose a file with its extension in upper case | The web page opens one that is dropped on it |
+| Several **Nodes** and Cut with the system's own keys | O44, O65 | In the owner's own terminal `Shift+↑` and `Shift+↓` select, as some terminals keep them for themselves; on the web page `Cmd+X` cuts a **Node** that can be pasted into another program | `Shift+↓` seen in `tmux` 2026-12-24; `Cmd+X` tested in both browsers with the same event, sent by the test |
 
 ## Awaiting external
 
@@ -118,3 +116,4 @@ that would promote it to Open, and the date it was last re-read.
 | O58 | A push to `main` builds and publishes by itself | The owner gave Cloudflare's GitHub App access to `tagy`; the pushes of `6fa37d3` and `a398620` each started a build, 2026-12-24 |
 | O53 | The web page is public at `https://tagy.turkeyang.net/`, can be installed and works without a network | [Plan](2026-12-24-web-public-offline-plan.md); `wrangler.toml`, `web/cf-build.sh`, `web/src/worker.ts`; `web/tests/`. The owner installed it in Chrome, opened files from Finder, saved a change into the file and read it with another program, and used it offline, 2026-12-24. That also answers the check left from O31, that the web page writes a file on disk |
 | O59 | The whole tree opens and closes at once, or by one level, as in confy: `9` `0` `1` `2`, and two buttons on the web page | [Plan](2026-12-24-open-close-tree-plan.md); `crates/tagy-core/src/session.rs` `Intent::ExpandAll`, `CollapseAll`, `ExpandLevel`, `CollapseLevel`; `web/src/app.ts` `expandButton`; tests in `snapshot.rs`, `search.rs`, `web/tests/browser_test.ts` |
+| O44, O65 | The XML editing works as its stories say: Cut with the comments, several **Nodes** at once, tidy lines after an insert, a **Wrap** or an **Unwrap**, an **Attribute** on a text, `xml:space="preserve"`, and 14 file name endings. What the stories say of HTML and Markdown comes with O63 and O64 | [Plan](2026-12-24-xml-editing-gaps-plan.md); `crates/tagy-core/src/session.rs` `several`, `extent`; `crates/tagy-core/tests/editing.rs`, `web/tests/browser_test.ts` |

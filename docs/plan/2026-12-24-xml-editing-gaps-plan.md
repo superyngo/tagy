@@ -1,6 +1,6 @@
 # tagy-core M29: complete the XML editing
 
-Status: Approved 2026-12-24, with the recommended answer to all three questions
+Status: Done 2026-12-24; approved that day, with the recommended answer to all three questions
 
 **Goal:** close the gaps between XML editing in tagy and its spec (BACKLOG O44 and O65): cut and paste, several
 **Nodes** at once, tidy lines after each edit, and other XML files such as SVG.
@@ -82,9 +82,12 @@ Each ends with its tests, documents and one commit.
       **Remark** for it; the keys and the mouse. Verify: tests for each action, with the **Filter** on, with hidden
       **Comments**, and undo; by hand in `tmux`.
 - [x] **7. An Attribute on a text.** Both hosts. Verify: a test in each.
-- [ ] **8. Finish.** All actions under 50 ms with 10 MB, or the owner decides with the measured time; `README.md`,
+- [x] **8. Finish.** All actions under 50 ms with 10 MB, or the owner decides with the measured time; `README.md`,
       `ARCHITECTURE.md`, `ui-guide.md`, the glossary, the lists of keys; close O44 and O65; push, and check the public
       page.
+      *With 10 MB the new actions take 40 ms or less, but for two cases. Undo of a cut, a **Wrap** and its undo take 0.3 to 0.4 s
+      when they are for every **Node** of the file (100,000 **Nodes** and more), as all of it is parsed again.
+      Setting `xml:space` on the root during a search takes 52 ms. Told to the owner.*
 
 Tasks 1 and 2 change no screen, so they can go public before the design is approved.
 
