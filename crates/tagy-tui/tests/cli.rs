@@ -19,7 +19,12 @@ fn file(name: &str, bytes: &[u8]) -> String {
 
 #[track_caller]
 fn fails(path: &str, message: &str) {
-    let output = tagy(&[path]);
+    fails_in("en", path, message);
+}
+
+#[track_caller]
+fn fails_in(language: &str, path: &str, message: &str) {
+    let output = tagy(&["--lang", language, path]);
     assert_eq!(String::from_utf8_lossy(&output.stderr).trim_end(), message);
     assert_eq!(output.status.code(), Some(1));
     assert!(output.stdout.is_empty());
@@ -29,7 +34,7 @@ fn fails(path: &str, message: &str) {
 fn no_argument_prints_the_full_help() {
     let output = tagy(&[]);
     let text = String::from_utf8_lossy(&output.stderr);
-    assert!(text.contains("Usage: tagy <FILE>") && text.contains("--version"));
+    assert!(text.contains("Usage: tagy [OPTIONS] <FILE>") && text.contains("--version"));
     assert_eq!(output.status.code(), Some(2));
 }
 
@@ -55,6 +60,22 @@ fn a_missing_file_gives_the_system_error() {
 fn another_extension_is_refused() {
     let path = file("note.txt", b"<a/>");
     fails(&path, &format!("{path}: only .xml files open for now"));
+}
+
+#[test]
+fn the_reasons_in_chinese() {
+    let path = file("zh.txt", b"<a/>");
+    fails_in("zh-TW", &path, &format!("{path}: 目前只能開啟 .xml 檔"));
+    let path = file("zh.xml", b"<a>\n  <b></a>");
+    fails_in("zh-TW", &path, &format!("{path}:2:3: <b> 沒有結束標籤"));
+}
+
+#[test]
+fn another_language_is_refused_with_those_there_are() {
+    let output = tagy(&["--lang", "fr", "a.xml"]);
+    let text = String::from_utf8_lossy(&output.stderr);
+    assert!(text.contains("en, zh-TW"), "{text}");
+    assert_eq!(output.status.code(), Some(2));
 }
 
 #[test]

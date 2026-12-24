@@ -5,11 +5,14 @@
 use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyEventKind, KeyModifiers};
 use ratatui::layout::Size;
 use tagy_core::{DetailBody, Fold, InsertPosition, Intent, MoveDirection, NodeId};
-use tagy_core::{RawPane, Refusal, RepairPane, SearchState, Selection, Session, Snapshot, ViewRow};
+use tagy_core::{
+    RawPane, Reason, Refusal, RepairPane, SearchState, Selection, Session, Snapshot, ViewRow,
+};
 
 use crate::field::{Field, Outcome, Target};
 use crate::file::{File, SaveError};
 use crate::raw::{self, Action, Raw};
+use crate::text::Texts;
 use crate::ui::{self, Areas, DetailView, Palette, Part};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -39,6 +42,7 @@ pub enum Then {
 pub struct App {
     session: Session,
     pub file: File,
+    pub texts: &'static Texts,
     pub palette: Palette,
     size: Size,
     /// `None` while the window is too small to draw in.
@@ -77,12 +81,13 @@ pub struct App {
 }
 
 impl App {
-    pub fn new(mut session: Session, file: File, color: bool) -> Self {
+    pub fn new(mut session: Session, file: File, texts: &'static Texts, color: bool) -> Self {
         select_first(&mut session);
         Self {
             snapshot: session.snapshot(0..0),
             session,
             file,
+            texts,
             palette: Palette { color },
             size: Size::ZERO,
             areas: None,
@@ -148,6 +153,10 @@ impl App {
             Some(_) => Focus::Detail,
             None => self.focus,
         }
+    }
+
+    fn tell(&self, reason: &Reason) -> String {
+        reason.text(self.texts.language)
     }
 
     pub fn unsaved(&self) -> bool {
@@ -260,7 +269,7 @@ impl App {
     pub fn on_paste(&mut self, text: &str) {
         self.notice = None;
         if let Some(field) = &mut self.field {
-            field.paste(text);
+            field.paste(text, self.texts);
             self.search_typed();
         } else if self.question.is_none() && self.keys_top.is_none() {
             // Terminals send a line break as a carriage return.
@@ -301,7 +310,7 @@ impl App {
                     Action::Copy(range) => {
                         self.copy_text(range);
                         self.edit(Intent::MoveCaret(caret));
-                        self.notice = Some("copied".into());
+                        self.notice = Some(self.texts.copied.into());
                     }
                     Action::Cut(range) => {
                         self.copy_text(range.clone());
@@ -309,7 +318,7 @@ impl App {
                     }
                     Action::Paste => match self.copied.clone() {
                         Some(text) => self.put_text(&text),
-                        None => self.notice = Some("nothing copied yet".into()),
+                        None => self.notice = Some(self.texts.nothing_copied.into()),
                     },
                 }
             }
@@ -352,7 +361,7 @@ impl App {
         match self.session.dispatch(Intent::ShowTree) {
             // So the next Snapshot is asked for by rows, not lines.
             Ok(()) => self.snapshot.raw = None,
-            Err(Refusal { reason }) => self.notice = Some(reason.to_string()),
+            Err(Refusal { reason }) => self.notice = Some(self.tell(&reason)),
         }
         self.refresh();
     }
@@ -371,7 +380,7 @@ impl App {
             }
             Err(Refusal { reason }) => {
                 self.refresh();
-                self.notice = Some(reason.to_string());
+                self.notice = Some(self.tell(&reason));
             }
         }
     }
@@ -405,7 +414,7 @@ impl App {
         let then = self.then.take();
         if let Err(Refusal { reason }) = self.session.dispatch(Intent::AcceptRepair) {
             self.refresh();
-            self.notice = Some(reason.to_string());
+            self.notice = Some(self.tell(&reason));
             return;
         }
         select_first(&mut self.session);
@@ -423,7 +432,7 @@ impl App {
     }
 
     fn on_keys_key(&mut self, code: KeyCode, top: usize) {
-        let last = ui::key_lines(self.raw_pane().is_some(), self.size.width)
+        let last = ui::key_lines(self.raw_pane().is_some(), self.size.width, self.texts)
             .len()
             .saturating_sub(self.page());
         self.keys_top = match code {
@@ -461,29 +470,29 @@ impl App {
         if self.repair().is_some() {
             // The document is still the old one, without what was typed.
             self.then = Some(Then::Save { quit });
-            self.notice = Some("accept or decline the changes first".into());
+            self.notice = Some(self.tell(&Reason::AcceptOrDeclineFirst));
             return;
         }
         if self.raw_pane().is_some_and(|p| p.changed || !p.has_tree) {
             self.apply(Then::Save { quit });
             return;
         }
-        match self.file.save(&self.session.bytes(), overwrite) {
+        match self.file.save(&self.session.bytes(), overwrite, self.texts) {
             Ok(()) => {
                 self.session.mark_saved();
                 self.quit = quit;
-                self.notice = Some("saved".into());
+                self.notice = Some(self.texts.saved.into());
                 self.refresh();
             }
             Err(SaveError::Changed) => self.question = Some(Question::Overwrite { quit }),
-            Err(SaveError::Failed(message)) => self.notice = Some(format!("not saved: {message}")),
+            Err(SaveError::Failed(message)) => self.notice = Some((self.texts.not_saved)(&message)),
         }
     }
 
     /// Sends an edit that has no field; a refusal goes to the bottom row.
     fn edit(&mut self, intent: Intent) {
         if let Err(Refusal { reason }) = self.session.dispatch(intent) {
-            self.notice = Some(reason.to_string());
+            self.notice = Some(self.tell(&reason));
         }
         self.refresh();
     }
@@ -620,7 +629,7 @@ impl App {
             let (id, name) = (field.id, field.text());
             match self.session.check_new_attribute(id, &name) {
                 Ok(()) => self.open_field(Target::Value(name), id, ""),
-                Err(refusal) => self.refuse(refusal.reason.to_string()),
+                Err(refusal) => self.refuse(&refusal.reason),
             }
             return;
         }
@@ -646,11 +655,12 @@ impl App {
                     self.choose_part(next.map_or(0, |next| next - 1));
                 }
             }
-            Err(Refusal { reason }) => self.refuse(reason.to_string()),
+            Err(Refusal { reason }) => self.refuse(&reason),
         }
     }
 
-    fn refuse(&mut self, message: String) {
+    fn refuse(&mut self, reason: &Reason) {
+        let message = self.tell(reason);
         if let Some(field) = &mut self.field {
             field.error = Some(message);
         }
@@ -690,7 +700,7 @@ impl App {
             KeyCode::Char(' ') if self.fold().is_some() => self.toggle(),
             KeyCode::Backspace => self.select_parent(),
             KeyCode::Char('n' | 'N') if self.search().is_none() => {
-                self.notice = Some("nothing searched for yet: / searches".into());
+                self.notice = Some(self.texts.not_searched.into());
             }
             KeyCode::Char('n') => self.edit(Intent::NextMatch),
             KeyCode::Char('N') => self.edit(Intent::PreviousMatch),
@@ -733,12 +743,12 @@ impl App {
                 if let Ok(text) = self.session.copy(id) {
                     self.to_clipboard = Some(text.clone());
                     self.copied = Some(text);
-                    self.notice = Some("copied".into());
+                    self.notice = Some(self.texts.copied.into());
                 }
             }
             KeyCode::Char('v') => match self.copied.clone() {
                 Some(text) => self.open_insert(id, &text),
-                None => self.notice = Some("nothing copied yet: c copies a Node".into()),
+                None => self.notice = Some(self.texts.nothing_copied_node.into()),
             },
             _ => return false,
         }
@@ -949,7 +959,7 @@ impl App {
                 &selection.detail,
                 area.width - 1,
                 shown == Focus::Detail,
-                &self.palette,
+                self,
             ),
             _ => DetailView::default(),
         };
@@ -1000,11 +1010,25 @@ fn keep_visible(top: usize, row: usize, page: usize, total: usize) -> usize {
 #[cfg(test)]
 pub mod tests {
     use super::*;
+    use crate::text::texts;
+    use tagy_core::Language;
 
     pub fn app(xml: &str, width: u16, height: u16) -> App {
         let session = Session::load(xml, "a.xml").expect("well-formed");
-        let mut app = App::new(session, File::new("a.xml".as_ref()), true);
+        let mut app = App::new(
+            session,
+            File::new("a.xml".as_ref()),
+            texts(Language::English),
+            true,
+        );
         app.resize(Size::new(width, height));
+        app
+    }
+
+    pub fn chinese(xml: &str, width: u16, height: u16) -> App {
+        let mut app = app(xml, width, height);
+        app.texts = texts(Language::TraditionalChinese);
+        app.refresh();
         app
     }
 
@@ -1545,7 +1569,7 @@ pub mod tests {
         press(&mut app, &[Char('?'), Down, Char('d')]);
         assert_eq!((app.keys_top, row(&app)), (Some(1), 0));
         press(&mut app, &[End, Down]);
-        let last = ui::key_lines(false, 80).len() - 10;
+        let last = ui::key_lines(false, 80, texts(Language::English)).len() - 10;
         assert_eq!(app.keys_top, Some(last));
         press(&mut app, &[Char('q')]);
         assert_eq!(
@@ -1709,9 +1733,10 @@ pub mod tests {
     fn on_disk(folder: &tempfile::TempDir) -> App {
         let path = folder.path().join("a.xml");
         std::fs::write(&path, "<r/>").unwrap();
+        let english = texts(Language::English);
         let mut file = File::new(&path);
-        let session = file.load().unwrap();
-        let mut app = App::new(session, file, true);
+        let session = file.load(english).unwrap();
+        let mut app = App::new(session, file, english, true);
         app.resize(Size::new(80, 24));
         app
     }
@@ -1971,8 +1996,9 @@ pub mod tests {
         let folder = tempfile::tempdir().unwrap();
         let path = folder.path().join("a.xml");
         std::fs::write(&path, "<r/>").unwrap();
+        let english = texts(Language::English);
         let mut file = File::new(&path);
-        let mut app = App::new(file.load().unwrap(), file, true);
+        let mut app = App::new(file.load(english).unwrap(), file, english, true);
         app.resize(Size::new(80, 24));
         let on_disk = || std::fs::read_to_string(&path).unwrap();
 
@@ -2005,8 +2031,9 @@ pub mod tests {
     fn broken(folder: &tempfile::TempDir, xml: &str) -> App {
         let path = folder.path().join("a.xml");
         std::fs::write(&path, xml).unwrap();
+        let english = texts(Language::English);
         let mut file = File::new(&path);
-        let mut app = App::new(file.load().unwrap(), file, true);
+        let mut app = App::new(file.load(english).unwrap(), file, english, true);
         app.resize(Size::new(80, 24));
         app
     }

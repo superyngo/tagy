@@ -6,8 +6,8 @@ Status: Approved 2026-12-24, with the recommended answer to all three questions
 reasons the core gives for a **Refusal** and the errors of a broken file (BACKLOG O39). The desktop app
 (O32) gets it with the web page.
 
-**Terminology:** no new entry. The glossary stays English; the Chinese words are in "Words" below and
-move to `docs/reference/` with task 2.
+**Terminology:** no new entry. The glossary stays English; the Chinese words are in
+[words-zh-tw.md](../reference/words-zh-tw.md).
 
 **Not in this plan:** Simplified Chinese or other languages, Chinese documentation, translating the
 document itself.
@@ -53,23 +53,7 @@ it cannot translate it without comparing sentences.
 
 ## Words
 
-| English | Chinese | English | Chinese |
-|---|---|---|---|
-| Node | 節點 | Document tree | 文件樹 |
-| Element | 元素 | Detail panel | 詳細資料 |
-| root Element | 根元素 | Raw pane | 原始文字 |
-| Attribute | 屬性 | Breadcrumb | 路徑 |
-| tag | 標籤 | search, match | 搜尋、符合項目 |
-| text | 文字 | Filter | 篩選 |
-| comment | 註解 | proposed changes | 建議的修改 |
-| declaration | 宣告 | accept, decline | 接受、拒絕 |
-| Wrap in a tag | 包進標籤 | apply, drop | 套用、捨棄 |
-| Unwrap | 拆掉外層標籤 | not well-formed | 語法有誤 |
-| turn into a comment | 轉成註解 | unsaved | 尚未存檔 |
-| turn back from a comment | 從註解還原 | undo, redo | 復原、重做 |
-
-Sentences are short and say what to do, as in English: "write & as &amp;" is "& 要寫成 &amp;";
-"nothing to undo" is "沒有可以復原的動作".
+In [words-zh-tw.md](../reference/words-zh-tw.md).
 
 ## Tasks
 
@@ -78,12 +62,14 @@ Each ends with its checks, changelog, docs and one commit.
 - [x] **1. Core.** `Reason` and both languages. → verify: every present test of an English message passes
       with its sentence unchanged; a new test makes each reason a user can cause and checks that its
       Chinese has the same names in it; the wasm target builds.
-      Built 2026-12-24. The words of the table are now in `reason.rs`; the table moves to
-      `docs/reference/` with task 2, where the first labels need it.
-- [ ] **2. Terminal.** `--lang`, the environment, all texts of `tagy-tui` in one new file. → verify:
+      Built 2026-12-24. 70 of its 71 reasons are tested; no way was found to
+      cause the other (a **Declaration** becoming another kind).
+- [x] **2. Terminal.** `--lang`, the environment, all texts of `tagy-tui` in one new file. → verify:
       the present tests run in fixed English whatever the computer's language; screens in Chinese at 80 and at 40
       columns, with nothing cut in the middle of a character; the built `tagy` opened, edited, refused,
       repaired and saved in Chinese.
+      Built 2026-12-24. The texts are in `text.rs`. The core names a **Leaf node** in the **Breadcrumb** in
+      English ("text", "comment", "declaration"); the terminal shows its own word there, and the page has to as well.
 - [ ] **3. Web.** Design page for the choice first, **reviewed by the owner before the code**. Then
       `tagy-ffi`, the Chinese table and the choice. → verify: tests in Chrome and Firefox in both languages;
       changing the language while typing loses nothing; screenshots of each window at full and narrow width.

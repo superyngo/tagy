@@ -8,6 +8,8 @@ use ratatui::widgets::Widget;
 use ratatui_textarea::{CursorMove, TextArea, WrapMode};
 use tagy_core::{InsertPosition, Intent, NodeId};
 
+use crate::text::Texts;
+
 /// What the typed text becomes.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Target {
@@ -138,14 +140,14 @@ impl Field {
         }
     }
 
-    pub fn paste(&mut self, text: &str) {
+    pub fn paste(&mut self, text: &str, texts: &Texts) {
         // Terminals send a line break as a carriage return.
         let text = text.replace("\r\n", "\n").replace('\r', "\n");
         self.error = None;
         if self.one_line() && text.contains('\n') {
             let what = match self.target {
-                Target::Search => "one line only",
-                _ => "a name is one line",
+                Target::Search => texts.one_line,
+                _ => texts.name_one_line,
             };
             self.error = Some(what.into());
         } else {

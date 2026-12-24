@@ -1,4 +1,4 @@
-//! Layout and drawing. The screen's fixed strings are here.
+//! Layout and drawing.
 
 use std::ops::Range;
 
@@ -14,74 +14,12 @@ use unicode_width::{UnicodeWidthChar, UnicodeWidthStr};
 use crate::app::{App, Focus, Question, Then};
 use crate::field::{Field, Target};
 use crate::raw::{cells, cells_from, column_of, offset_of};
+use crate::text::Texts;
 
 /// From this width on, the tree and the Detail panel show side by side.
 pub const TWO_REGIONS: u16 = 60;
 const MIN_WIDTH: u16 = 20;
 const MIN_HEIGHT: u16 = 6;
-
-const TREE_TITLE: &str = "DOCUMENT TREE";
-const DETAIL_TITLE: &str = "DETAIL PANEL";
-const RAW_TITLE: &str = "RAW PANE";
-const TOO_SMALL: &str = "too small";
-const KEYS_TITLE: &str = "KEYS";
-const KEYS: [(&str, &str); 30] = [
-    ("↑ ↓  k j", "move; in the Detail panel, choose a line"),
-    ("PgUp PgDn  Home End  g G", "a page up, down; first, last"),
-    ("→ l", "open; if open, go to the first child"),
-    ("← h", "close; if closed, go to the parent"),
-    ("space", "open or close"),
-    ("backspace", "go to the parent"),
-    ("tab", "go to the Detail panel and back"),
-    ("i", "hide or show the Detail panel"),
-    ("enter  e", "edit"),
-    ("a", "insert a Node; in the Detail panel, add an Attribute"),
-    ("d  del", "delete"),
-    ("/", "search the tree; again to change the text"),
-    ("n  N", "next, previous match"),
-    ("f", "show only matches and their ancestors, or all"),
-    ("esc", "end the search"),
-    ("C", "hide or show all comments"),
-    ("n", "in the Detail panel, rename the Attribute"),
-    ("K  J", "move the Node up, down"),
-    ("t  T", "wrap in a tag; unwrap"),
-    ("r", "turn into a comment, or back"),
-    ("c  v", "copy; insert what was copied"),
-    ("z  y", "undo, redo"),
-    ("x", "show the text of the file (Raw pane)"),
-    ("w  ctrl+s", "save"),
-    ("q  ctrl+c", "quit"),
-    ("enter  esc", "while typing: save, cancel"),
-    ("ctrl+j  alt+enter", "while typing: new line"),
-    ("ctrl+a  ctrl+e", "while typing: start, end of the line"),
-    (
-        "ctrl+w  ctrl+u  ctrl+k",
-        "while typing: delete a word, to start, to end",
-    ),
-    ("ctrl+z", "while typing: undo"),
-];
-/// Those of the Raw pane, where every letter is typed.
-const RAW_KEYS: [(&str, &str); 15] = [
-    ("esc", "back to the tree; apply or drop changes first"),
-    ("ctrl+s", "apply and save"),
-    ("ctrl+z  ctrl+r", "undo, redo"),
-    ("arrows  PgUp PgDn", "move"),
-    ("home  end  ctrl+a  ctrl+e", "start, end of the line"),
-    ("ctrl+home  ctrl+end", "start, end of the text"),
-    ("ctrl+←  ctrl+→  alt+b  alt+f", "a word back, forward"),
-    ("shift+arrows", "select text"),
-    ("ctrl+space", "start to select; then move; esc ends it"),
-    ("ctrl+x  alt+w  ctrl+y", "cut, copy, paste"),
-    ("ctrl+w  alt+d", "delete a word before, after"),
-    (
-        "ctrl+u  ctrl+k",
-        "delete to the start, to the end of the line",
-    ),
-    ("ctrl+l", "show or hide spaces and tabs at line ends"),
-    ("f1", "this list"),
-    ("ctrl+c", "quit"),
-];
-const ADD_ATTRIBUTE: &str = "+ Attribute";
 
 /// Colors are the terminal's own, so light and dark themes both work.
 pub struct Palette {
@@ -192,8 +130,8 @@ pub fn draw(frame: &mut Frame, app: &mut App) {
     app.resize(frame.area().as_size());
     let Some(areas) = &app.areas else {
         let text = match app.question {
-            Some(question) => ask(question, "", usize::from(frame.area().width)),
-            None => TOO_SMALL.to_string(),
+            Some(question) => ask(question, "", usize::from(frame.area().width), app.texts),
+            None => app.texts.too_small.to_string(),
         };
         frame.render_widget(text, frame.area());
         return;
@@ -212,11 +150,14 @@ pub fn draw(frame: &mut Frame, app: &mut App) {
     }
     frame.render_widget(ends(&name, version, areas.title.width), areas.title);
     if let Some(selection) = app.selection() {
-        let labels: Vec<&str> = selection
+        let mut labels: Vec<&str> = selection
             .breadcrumb
             .iter()
             .map(|crumb| crumb.label.as_str())
             .collect();
+        if let (Some(last), Some(leaf)) = (labels.last_mut(), leaf_name(app)) {
+            *last = leaf;
+        }
         let width = usize::from(areas.breadcrumb.width) - 2;
         frame.render_widget(format!(" {}", breadcrumb(&labels, width)), areas.breadcrumb);
     }
@@ -261,7 +202,7 @@ pub fn draw(frame: &mut Frame, app: &mut App) {
 /// A question comes before a notice, and that before the keys.
 fn bottom(app: &App, width: usize, hints: impl Fn(&App, usize) -> String) -> String {
     match (app.question, &app.notice) {
-        (Some(question), _) => ask(question, &app.file.name, width),
+        (Some(question), _) => ask(question, &app.file.name, width, app.texts),
         (None, Some(notice)) => notice.clone(),
         (None, None) => hints(app, width),
     }
@@ -269,18 +210,18 @@ fn bottom(app: &App, width: usize, hints: impl Fn(&App, usize) -> String) -> Str
 
 /// Each error, then the lines it is on, before and after its change.
 fn draw_repair(frame: &mut Frame, app: &App, pane: &RepairPane, areas: &Areas, version: &str) {
-    const REASON: &str = " is not well-formed";
+    let reason = app.texts.not_well_formed;
     let width = areas.title.width;
-    let room = usize::from(width).saturating_sub(version.width() + 3 + REASON.len());
-    let name = format!("{}{REASON}", fit(&app.file.name, room));
+    let room = usize::from(width).saturating_sub(version.width() + 3 + reason.width());
+    let name = format!("{}{reason}", fit(&app.file.name, room));
     frame.render_widget(ends(&name, version, width), areas.title);
     let title = match pane.errors {
-        1 => " 1 ERROR AND THE PROPOSED CHANGE".to_string(),
-        errors => format!(" {errors} ERRORS AND THE PROPOSED CHANGES"),
+        1 => format!(" {}", app.texts.one_error),
+        errors => (app.texts.errors)(errors),
     };
     let title = filled(&title, usize::from(width));
     let mut lines = vec![Line::styled(title, app.palette.strong())];
-    lines.extend(repair_lines(&pane.rows, usize::from(width), &app.palette));
+    lines.extend(repair_lines(&pane.rows, usize::from(width), app));
     let region = Rect::new(0, 1, width, app.repair_page() as u16 + 1);
     frame.render_widget(Paragraph::new(lines), region);
 
@@ -294,7 +235,7 @@ fn draw_repair(frame: &mut Frame, app: &App, pane: &RepairPane, areas: &Areas, v
     frame.render_widget(ends(&text, &position, width), areas.hints);
 }
 
-fn repair_lines(rows: &[RepairRow], width: usize, palette: &Palette) -> Vec<Line<'static>> {
+fn repair_lines(rows: &[RepairRow], width: usize, app: &App) -> Vec<Line<'static>> {
     let place = |row: &RepairRow| match row {
         RepairRow::Error(error) => format!("✖ {}:{}", error.line, error.column),
         RepairRow::Old { line, .. } => format!("  - {line}"),
@@ -321,7 +262,7 @@ fn repair_lines(rows: &[RepairRow], width: usize, palette: &Palette) -> Vec<Line
             let (text, changed, new) = match row {
                 RepairRow::Error(error) => {
                     spans.push(Span::styled(
-                        fit(&error.reason.to_string(), room),
+                        fit(&error.reason.text(app.texts.language), room),
                         Modifier::BOLD,
                     ));
                     lines.push(Line::from(spans));
@@ -332,7 +273,7 @@ fn repair_lines(rows: &[RepairRow], width: usize, palette: &Palette) -> Vec<Line
             };
             let left = left.unwrap_or(shared);
             spans.extend(changed_text(text, changed, left, room));
-            lines.push(Line::from(spans).style(palette.change(new)));
+            lines.push(Line::from(spans).style(app.palette.change(new)));
         }
     }
     lines
@@ -383,32 +324,37 @@ fn changed_text(
 
 /// Says what accepting does. Both answers stay readable longest.
 fn repair_hints(app: &App, pane: &RepairPane, width: usize) -> String {
+    let t = app.texts;
     let accept = match app.then {
-        Some(Then::Save { .. }) => "a accept and save",
-        Some(Then::ShowTree) => "a accept: apply it",
-        None => "a accept: load it, not saved yet",
+        Some(Then::Save { .. }) => t.accept_save,
+        Some(Then::ShowTree) => t.accept_apply,
+        None => t.accept_load,
     };
     let scrolls = pane.total_rows > pane.rows.len();
     let hints = |accept, decline| {
         let mut hints = vec![(0, accept), (0, decline)];
         if scrolls {
-            hints.push((2, "↑↓ scroll"));
+            hints.push((2, t.scroll));
         }
-        hints.push((1, "q quit"));
+        hints.push((1, t.quit));
         hints
     };
-    let long = fitting(hints(accept, "d decline: edit the text"), width);
-    match long.width() <= width && long.contains("q quit") {
+    let long = fitting(hints(accept, t.decline_edit), width);
+    match long.width() <= width && long.contains(t.quit) {
         true => long,
-        false => fitting(hints("a accept", "d decline"), width),
+        false => fitting(hints(t.accept, t.decline), width),
     }
 }
 
 /// The list of all keys, or of those in the Raw pane, wrapped to `width`
 /// columns.
-pub fn key_lines(raw: bool, width: u16) -> Vec<Line<'static>> {
+pub fn key_lines(raw: bool, width: u16, texts: &'static Texts) -> Vec<Line<'static>> {
     let width = usize::from(width).saturating_sub(2);
-    let keys: &[(&str, &str)] = if raw { &RAW_KEYS } else { &KEYS };
+    let keys: &[(&str, &str)] = if raw {
+        &texts.raw_pane_keys
+    } else {
+        &texts.tree_keys
+    };
     let names = keys.iter().map(|(key, _)| key.width()).max().unwrap_or(0) + 2;
     let mut lines = Vec::new();
     for &(key, meaning) in keys {
@@ -435,33 +381,31 @@ fn draw_keys(frame: &mut Frame, app: &App, top: usize) {
         return;
     };
     let width = areas.title.width;
-    let lines = key_lines(app.raw_pane().is_some(), width);
+    let lines = key_lines(app.raw_pane().is_some(), width, app.texts);
     // The window may have grown since the last key.
     let top = top.min(lines.len().saturating_sub(areas.page));
     let end = lines.len().min(top + areas.page);
-    let title = filled(&format!(" {KEYS_TITLE}"), usize::from(width));
+    let title = filled(&format!(" {}", app.texts.keys_title), usize::from(width));
     let mut shown = vec![Line::styled(title, app.palette.strong())];
     shown.extend(lines[top..end].iter().map(indented));
     let region = Rect::new(0, 2, width, areas.page as u16 + 1);
     frame.render_widget(Paragraph::new(shown), region);
+    let close = app.texts.close;
     let (hints, position) = if lines.len() > areas.page {
         let position = format!("{}-{end}/{}", top + 1, lines.len());
-        ("esc close  ↑↓ scroll", position)
+        (format!("{close}  {}", app.texts.scroll), position)
     } else {
-        ("esc close", String::new())
+        (close.to_string(), String::new())
     };
-    frame.render_widget(ends(hints, &position, width), areas.hints);
+    frame.render_widget(ends(&hints, &position, width), areas.hints);
 }
 
 /// The longest form that fits. The keys matter more than the sentence.
-fn ask(question: Question, file: &str, width: usize) -> String {
+fn ask(question: Question, file: &str, width: usize, t: &Texts) -> String {
     let (reason, keys) = match question {
-        Question::Quit => (
-            "has unsaved changes.",
-            "s save and quit  d discard  esc stay",
-        ),
-        Question::Overwrite { .. } => ("changed on disk.", "o overwrite  esc cancel"),
-        Question::Apply => ("apply your changes?", "a apply  d drop  esc keep typing"),
+        Question::Quit => (t.quit_why, t.quit_keys),
+        Question::Overwrite { .. } => (t.overwrite_why, t.overwrite_keys),
+        Question::Apply => (t.apply_why, t.apply_keys),
     };
     let file = match question {
         Question::Apply => "",
@@ -474,7 +418,7 @@ fn ask(question: Question, file: &str, width: usize) -> String {
     let short = format!("{reason}  {keys}");
     match question {
         _ if short.width() <= width => short,
-        Question::Quit if keys.width() > width => "s save  d discard  esc".into(),
+        Question::Quit if keys.width() > width => t.quit_short.into(),
         _ => keys.into(),
     }
 }
@@ -521,13 +465,14 @@ fn draw_field(frame: &mut Frame, app: &App, field: &Field, area: Rect) {
         let part = index.map_or(Part::Add, Part::Attribute);
         find(&|p| p == part)
     };
+    let t = app.texts;
     let (label, replaced) = match &field.target {
-        Target::Tag => ("tag", find(&|p| p == Part::Content)),
-        Target::Name(name) => ("name", attribute(name)),
+        Target::Tag => (t.tag, find(&|p| p == Part::Content)),
+        Target::Name(name) => (t.name, attribute(name)),
         Target::Value(name) => (name.as_str(), attribute(name)),
-        Target::NewName => ("name", find(&|p| p == Part::Add)),
+        Target::NewName => (t.name, find(&|p| p == Part::Add)),
         Target::Insert(_) | Target::Search => ("", None),
-        Target::Wrap => ("tag", None),
+        Target::Wrap => (t.tag, None),
         Target::Comment if app.selection().is_some_and(|s| s.id != field.id) => {
             ("", find(&|p| p == Part::Comment))
         }
@@ -558,10 +503,10 @@ fn draw_field(frame: &mut Frame, app: &App, field: &Field, area: Rect) {
     let above = replaced.start.min(page - errors.len() - height);
 
     let title = match field.target {
-        Target::Insert(InsertPosition::After) => Some("INSERT AFTER"),
-        Target::Insert(InsertPosition::Inside) => Some("INSERT INSIDE"),
-        Target::Insert(InsertPosition::Before) => Some("INSERT BEFORE"),
-        Target::Wrap => Some("WRAP"),
+        Target::Insert(InsertPosition::After) => Some(t.insert_after),
+        Target::Insert(InsertPosition::Inside) => Some(t.insert_inside),
+        Target::Insert(InsertPosition::Before) => Some(t.insert_before),
+        Target::Wrap => Some(t.wrap),
         _ => None,
     };
     let title = match title {
@@ -610,7 +555,17 @@ fn selected_name(app: &App) -> String {
     if app.is_element() {
         format!("<{label}>")
     } else {
-        label.to_string()
+        leaf_name(app).unwrap_or(label).to_string()
+    }
+}
+
+/// What the selected Node is called when it is no Element.
+fn leaf_name(app: &App) -> Option<&'static str> {
+    match app.selection()?.detail.body {
+        DetailBody::Element { .. } => None,
+        DetailBody::Text { .. } => Some(app.texts.text),
+        DetailBody::Comment { .. } => Some(app.texts.comment),
+        DetailBody::Declaration { .. } => Some(app.texts.declaration),
     }
 }
 
@@ -639,8 +594,11 @@ fn draw_raw(frame: &mut Frame, app: &App, pane: &RawPane, area: Rect) {
     let caret_line = line(pane.caret_line);
     let before = caret_line.map_or("", |line| &line.text[..pane.caret - line.start]);
     let place = format!("{}:{}", pane.caret_line + 1, before.chars().count() + 1);
-    let changed = if pane.changed { "   changed" } else { "" };
-    let title = ends(&format!("{RAW_TITLE}{changed}"), &place, area.width);
+    let mut title = app.texts.raw_pane.to_string();
+    if pane.changed {
+        title = format!("{title}   {}", app.texts.changed);
+    }
+    let title = ends(&title, &place, area.width);
     let mut lines = vec![Line::styled(title, palette.strong())];
     let selected = app.raw.selected(pane.caret).unwrap_or(0..0);
     let width = usize::from(area.width - MARGIN);
@@ -739,15 +697,18 @@ fn search_status(app: &App) -> String {
     };
     let count = match (search.total, search.current) {
         _ if search.text.is_empty() => String::new(),
-        (0, _) => "no match".into(),
+        (0, _) => app.texts.no_match.into(),
         (total, None) => format!("-/{total}"),
         (total, Some(current)) => format!("{}/{total}", current + 1),
     };
-    let filter = if search.filter { "  filter" } else { "" };
-    format!("{count}{filter}")
+    match search.filter {
+        true => format!("{count}  {}", app.texts.filter),
+        false => count,
+    }
 }
 
 fn region_title(app: &App, region: Focus, width: u16) -> Line<'static> {
+    let tree = app.texts.document_tree;
     let title = match (region, app.search()) {
         (Focus::Tree, Some(search)) => {
             ends(&format!("/{}", search.text), &search_status(app), width)
@@ -756,13 +717,13 @@ fn region_title(app: &App, region: Focus, width: u16) -> Line<'static> {
             format!(
                 " {}",
                 fit(
-                    &format!("{TREE_TITLE}   comments hidden"),
+                    &format!("{tree}   {}", app.texts.comments_hidden),
                     usize::from(width) - 1
                 )
             )
         }
-        (Focus::Tree, None) => format!(" {TREE_TITLE}"),
-        (Focus::Detail, _) => format!(" {DETAIL_TITLE}"),
+        (Focus::Tree, None) => format!(" {tree}"),
+        (Focus::Detail, _) => format!(" {}", app.texts.detail_panel),
     };
     let style = if app.shown_focus() == region {
         app.palette.strong()
@@ -869,13 +830,14 @@ impl DetailView {
 }
 
 /// `editable` adds the line for a new Attribute.
-pub fn detail_view(detail: &Detail, width: u16, editable: bool, palette: &Palette) -> DetailView {
+pub fn detail_view(detail: &Detail, width: u16, editable: bool, app: &App) -> DetailView {
     let width = usize::from(width);
+    let (texts, palette) = (app.texts, &app.palette);
     let mut view = DetailView::default();
     match &detail.body {
         DetailBody::Element { tag, attributes } => {
             let rows = || {
-                std::iter::once((Part::Content, "tag", tag.as_str())).chain(
+                std::iter::once((Part::Content, texts.tag, tag.as_str())).chain(
                     attributes
                         .iter()
                         .enumerate()
@@ -904,7 +866,10 @@ pub fn detail_view(detail: &Detail, width: u16, editable: bool, palette: &Palett
                 );
             }
             if editable {
-                view.push(Part::Add, [Line::styled(ADD_ATTRIBUTE, palette.dim())]);
+                view.push(
+                    Part::Add,
+                    [Line::styled(texts.add_attribute, palette.dim())],
+                );
             }
         }
         DetailBody::Text { content, .. }
@@ -961,87 +926,87 @@ fn breadcrumb(labels: &[&str], width: usize) -> String {
 /// Only keys that do something now. The highest number drops first when they
 /// do not all fit.
 fn hints(app: &App, width: usize) -> String {
+    let t = app.texts;
     let mut hints: Vec<(u8, &str)> = Vec::new();
     if let Some(pane) = app.raw_pane() {
         return raw_hints(app, pane, width);
     }
-    let filter = match app.search() {
-        Some(search) if search.filter => "filter off",
-        _ => "filter on",
+    let (tab_filter, f_filter) = match app.search() {
+        Some(search) if search.filter => (t.tab_filter_off, t.filter_off),
+        _ => (t.tab_filter_on, t.filter_on),
     };
-    let (tab_filter, f_filter) = (format!("tab {filter}"), format!("f {filter}"));
     if let Some(field) = &app.field {
         if field.target == Target::Search {
-            hints = vec![(0, "enter go to match"), (2, &tab_filter), (1, "esc clear")];
+            hints = vec![(0, t.go_to_match), (2, tab_filter), (1, t.clear)];
             return fitting(hints, width);
         }
         hints.push((
             0,
             match field.target {
-                Target::NewName => "enter next",
-                _ => "enter save",
+                Target::NewName => t.next,
+                _ => t.enter_save,
             },
         ));
         if !field.one_line() {
-            hints.push((2, "ctrl+j new line"));
+            hints.push((2, t.new_line));
         }
         if let Target::Insert(_) = field.target {
-            hints.push((1, "tab place"));
+            hints.push((1, t.place));
         }
-        hints.push((1, "esc cancel"));
+        hints.push((1, t.cancel));
         return fitting(hints, width);
     }
     match app.focus {
         Focus::Tree => {
             if app.search().is_some() {
-                hints.push((2, "n N next, previous"));
-                hints.push((2, &f_filter));
-                hints.push((1, "esc clear"));
+                hints.push((2, t.matches));
+                hints.push((2, f_filter));
+                hints.push((1, t.clear));
             }
             let folds = app.fold().is_some();
             let parent = app.parent().is_some();
-            hints.push((2, "↑↓ move"));
+            hints.push((2, t.move_));
             if folds || parent {
-                hints.push((5, "←→ fold"));
+                hints.push((5, t.fold));
             }
             if folds {
-                hints.push((11, "space toggle"));
+                hints.push((11, t.toggle));
             }
             if parent {
-                hints.push((12, "⌫ parent"));
+                hints.push((12, t.parent));
             }
-            hints.push((3, "enter edit"));
-            hints.push((6, "a insert"));
-            hints.push((7, "d delete"));
-            hints.push((4, "tab detail"));
+            hints.push((3, t.edit));
+            hints.push((6, t.insert));
+            hints.push((7, t.delete));
+            hints.push((4, t.to_detail));
             if app.search().is_none() {
-                hints.push((8, "/ search"));
+                hints.push((8, t.search));
             }
         }
         Focus::Detail => {
             if app.detail.parts.len() > 1 {
-                hints.push((2, "↑↓ choose"));
+                hints.push((2, t.choose));
             } else if app.detail_end() > 0 {
-                hints.push((2, "↑↓ scroll"));
+                hints.push((2, t.scroll));
             }
             let part = app.chosen_part();
             hints.push((
                 3,
                 match part {
-                    Some(Part::Add) => "enter add",
-                    _ => "enter edit",
+                    Some(Part::Add) => t.enter_add,
+                    _ => t.edit,
                 },
             ));
             if let Some(Part::Attribute(_)) = part {
-                hints.push((8, "n rename"));
+                hints.push((8, t.rename));
             }
             if app.is_element() && part != Some(Part::Add) {
-                hints.push((7, "a add"));
+                hints.push((7, t.add));
             }
             if let Some(Part::Attribute(_) | Part::Comment) = part {
-                hints.push((6, "d delete"));
+                hints.push((6, t.delete));
             }
-            hints.push((4, "esc tree"));
+            hints.push((4, t.to_tree));
         }
     }
     if app
@@ -1050,53 +1015,54 @@ fn hints(app: &App, width: usize) -> String {
         .is_some_and(|areas| areas.hints.width >= TWO_REGIONS)
     {
         let label = if app.show_detail {
-            "i hide detail"
+            t.hide_detail
         } else {
-            "i show detail"
+            t.show_detail
         };
         hints.push((10, label));
     }
     if app.can_undo() {
-        hints.push((9, "z undo"));
+        hints.push((9, t.undo));
     }
     if app.unsaved() {
-        hints.push((1, "w save"));
+        hints.push((1, t.save));
     }
     if app.focus == Focus::Tree {
-        hints.push((10, "x text"));
+        hints.push((10, t.show_text));
     }
-    hints.push((1, "? keys"));
-    hints.push((0, "q quit"));
+    hints.push((1, t.keys));
+    hints.push((0, t.quit));
     fitting(hints, width)
 }
 
 /// The reason for an error on the caret's line comes before the keys.
 fn raw_hints(app: &App, pane: &RawPane, width: usize) -> String {
+    let t = app.texts;
     let mut hints: Vec<(u8, &str)> = vec![match (pane.changed, pane.has_tree) {
-        _ if app.raw.is_selecting() => (0, "esc end selection"),
-        (true, _) => (0, "esc apply or drop changes"),
-        (false, true) => (0, "esc tree"),
-        (false, false) => (0, "ctrl+s check"),
+        _ if app.raw.is_selecting() => (0, t.end_selection),
+        (true, _) => (0, t.apply_or_drop),
+        (false, true) => (0, t.to_tree),
+        (false, false) => (0, t.check),
     }];
     if app.raw.is_selecting() {
-        hints.push((1, "ctrl+x cut"));
-        hints.push((1, "alt+w copy"));
+        hints.push((1, t.cut));
+        hints.push((1, t.copy));
     } else if pane.changed {
-        hints.push((1, "ctrl+s apply and save"));
+        hints.push((1, t.raw_apply));
     } else if pane.has_tree && app.unsaved() {
-        hints.push((1, "ctrl+s save"));
+        hints.push((1, t.raw_save));
     }
     if app.can_undo() {
-        hints.push((2, "ctrl+z undo"));
+        hints.push((2, t.raw_undo));
     }
-    hints.push((3, "f1 keys"));
-    hints.push((2, "ctrl+c quit"));
+    hints.push((3, t.raw_keys));
+    hints.push((2, t.raw_quit));
     let error = (pane.caret_line.checked_sub(app.raw.top))
         .and_then(|row| pane.lines.get(row)?.error.as_ref());
     match error {
         None => fitting(hints, width),
         Some(error) => {
-            let error = fit(&format!("✖ {error}"), width);
+            let error = fit(&format!("✖ {}", error.text(t.language)), width);
             let room = width.saturating_sub(error.width() + 2);
             let keys = fitting(hints, room);
             match keys.width() <= room {
@@ -1234,7 +1200,7 @@ fn wrap(text: &str, width: usize) -> Vec<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::app::tests::{app, press, type_text};
+    use crate::app::tests::{app, chinese, press, type_text};
     use ratatui::backend::TestBackend;
     use ratatui::buffer::Buffer;
     use ratatui::crossterm::event::KeyCode::{
@@ -1304,6 +1270,54 @@ mod tests {
             rows[13],
             " ↑↓ move  ←→ fold  enter edit  a insert  d delete  tab detail  ? keys  q quit"
         );
+    }
+
+    #[test]
+    fn the_screen_in_chinese() {
+        let mut app = chinese(BOOKS, 80, 14);
+        press(&mut app, &[End, Right, Up, Up, Up]);
+        let rows = screen(&mut app, 80, 14);
+        assert!(rows[2].starts_with(" 文件樹 ") && rows[2].ends_with("│ 詳細資料"));
+        assert!(rows[3].ends_with("│ 標籤  book"), "{rows:#?}");
+        assert!(rows[4].ends_with("│ id    b1"), "{rows:#?}");
+        assert_eq!(
+            rows[13],
+            " ↑↓ 移動  ←→ 收合  enter 編輯  a 插入  d 刪除  tab 詳細資料  ? 按鍵  q 離開"
+        );
+        press(&mut app, &[Home, Down]);
+        assert_eq!(screen(&mut app, 80, 14)[1], " 註解");
+        press(&mut app, &[Char('v')]);
+        let rows = screen(&mut app, 80, 14);
+        assert_eq!(rows[13], " 還沒有複製任何東西：按 c 複製節點");
+        // Why the core refuses is in the same language.
+        press(&mut app, &[Char('z')]);
+        assert_eq!(screen(&mut app, 80, 14)[13], " 沒有可以復原的動作");
+    }
+
+    /// Every screen, wide and narrow: nothing is cut inside a character, and
+    /// the last row keeps the way out.
+    #[test]
+    fn chinese_fits_a_narrow_window() {
+        let ways: [(&[KeyCode], &str); 9] = [
+            (&[], "q 離開"),
+            (&[Tab], "q 離開"),
+            (&[Char('?')], "esc 關閉"),
+            (&[Char('x')], "ctrl+c 離開"),
+            (&[Char('/'), Char('b')], "esc 清除"),
+            (&[Char('a')], "esc 取消"),
+            (&[Char('t')], "esc 取消"),
+            (&[End, Char('d'), Char('q')], "esc"),
+            (&[End, Char('d')], "w 存檔"),
+        ];
+        for width in [80, 40] {
+            for (keys, way_out) in ways {
+                let mut app = chinese(BOOKS, width, 14);
+                press(&mut app, keys);
+                let rows = screen(&mut app, width, 14);
+                assert!(rows[13].contains(way_out), "{width} {keys:?} {rows:#?}");
+                assert!(rows.iter().all(|row| row.width() <= usize::from(width)));
+            }
+        }
     }
 
     #[test]
@@ -1741,7 +1755,7 @@ mod tests {
     fn a_narrow_window_shows_one_region() {
         let rows = after(BOOKS, &[End, Up, Up, Up], 40, 10);
         assert_eq!(rows[2], " DOCUMENT TREE");
-        assert!(!rows.concat().contains(DETAIL_TITLE));
+        assert!(!rows.concat().contains("DETAIL PANEL"));
         assert_eq!(rows[9], " ↑↓ move  enter edit  ? keys  q quit");
         let rows = after(BOOKS, &[End, Up, Up, Up, Tab], 40, 10);
         assert_eq!(rows[2], " DETAIL PANEL");
@@ -1808,7 +1822,7 @@ mod tests {
             press(&mut app, &[Esc, Char('?'), End]);
             buffer(&mut app, width, height);
         }
-        assert_eq!(after(BOOKS, &[], 19, 5)[0], TOO_SMALL);
+        assert_eq!(after(BOOKS, &[], 19, 5)[0], "too small");
     }
 
     #[test]

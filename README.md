@@ -59,6 +59,9 @@ so `<` and `&` are `&lt;` and `&amp;`.
 
 `NO_COLOR` is respected.
 
+The screen is in English or Traditional Chinese, as the system is set; `--lang en` or `--lang zh-TW`
+chooses one.
+
 ### In the browser
 
 ```bash

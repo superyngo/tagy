@@ -7,6 +7,8 @@ use std::time::SystemTime;
 
 use tagy_core::{LoadError, Session};
 
+use crate::text::Texts;
+
 pub struct File {
     pub path: PathBuf,
     pub name: String,
@@ -37,34 +39,34 @@ impl File {
 
     /// Also a text that is not well-formed. The error text continues right
     /// after the path.
-    pub fn load(&mut self) -> Result<Session, String> {
+    pub fn load(&mut self, texts: &Texts) -> Result<Session, String> {
         self.stamp = stamp(&self.path);
         let bytes = std::fs::read(&self.path).map_err(|error| format!(": {error}"))?;
         Session::open(&bytes, &self.name).map_err(|error| match error {
-            LoadError::UnrecognizedExtension => ": only .xml files open for now".into(),
-            LoadError::NotUtf8 => ": not a UTF-8 file".into(),
+            LoadError::UnrecognizedExtension => format!(": {}", texts.only_xml),
+            LoadError::NotUtf8 => format!(": {}", texts.not_utf8),
         })
     }
 
     /// Writes beside the target, then renames over it: a crash leaves the old
     /// file or the new one, never half of either.
-    pub fn save(&mut self, bytes: &[u8], overwrite: bool) -> Result<(), SaveError> {
+    pub fn save(&mut self, bytes: &[u8], overwrite: bool, texts: &Texts) -> Result<(), SaveError> {
         let now = stamp(&self.path);
         if !overwrite && now.is_some() && now != self.stamp {
             return Err(SaveError::Changed);
         }
-        self.write(bytes).map_err(SaveError::Failed)?;
+        self.write(bytes, texts).map_err(SaveError::Failed)?;
         self.stamp = stamp(&self.path);
         Ok(())
     }
 
-    fn write(&self, bytes: &[u8]) -> Result<(), String> {
+    fn write(&self, bytes: &[u8], texts: &Texts) -> Result<(), String> {
         // The rename would replace a symbolic link itself.
         let target = link_target(&self.path);
         // It would also get around a file that must not be written.
         match std::fs::File::options().write(true).open(&target) {
             Err(error) if error.kind() == ErrorKind::PermissionDenied => {
-                return Err("the file is read-only".into());
+                return Err(texts.read_only.into());
             }
             Err(error) if error.kind() != ErrorKind::NotFound => return Err(error.to_string()),
             _ => {}
@@ -77,7 +79,7 @@ impl File {
             .prefix(".tagy-")
             .suffix(".tmp")
             .tempfile_in(folder)
-            .map_err(|error| format!("cannot write in its folder: {}", error.kind()))?;
+            .map_err(|error| (texts.no_folder)(&error.kind().to_string()))?;
         let write = |temporary: &mut tempfile::NamedTempFile| {
             temporary.write_all(bytes)?;
             // A temporary file is private; a new file gets that too.
@@ -114,6 +116,12 @@ fn link_target(path: &Path) -> PathBuf {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::text::texts;
+    use tagy_core::Language;
+
+    fn english() -> &'static Texts {
+        texts(Language::English)
+    }
 
     fn open(folder: &tempfile::TempDir, bytes: &[u8]) -> (File, Session) {
         let path = folder.path().join("a.xml");
@@ -123,7 +131,7 @@ mod tests {
 
     fn reopen(path: &Path) -> (File, Session) {
         let mut file = File::new(path);
-        let session = file.load().expect("loads");
+        let session = file.load(english()).expect("loads");
         (file, session)
     }
 
@@ -146,10 +154,10 @@ mod tests {
         ] {
             let (mut file, session) = open(&folder, bytes);
             assert_eq!(session.uses_crlf(), bytes.contains(&b'\r'));
-            assert!(file.save(&session.bytes(), false).is_ok());
+            assert!(file.save(&session.bytes(), false, english()).is_ok());
             assert_eq!(std::fs::read(&file.path).unwrap(), bytes);
             assert!(
-                file.save(b"<a/>", false).is_ok(),
+                file.save(b"<a/>", false, english()).is_ok(),
                 "its own save is no change"
             );
         }
@@ -162,13 +170,16 @@ mod tests {
         let folder = tempfile::tempdir().unwrap();
         let (mut file, _) = open(&folder, b"<a/>");
         std::fs::write(&file.path, "<other/>").unwrap();
-        assert!(matches!(file.save(b"<b/>", false), Err(SaveError::Changed)));
+        assert!(matches!(
+            file.save(b"<b/>", false, english()),
+            Err(SaveError::Changed)
+        ));
         assert_eq!(std::fs::read(&file.path).unwrap(), b"<other/>");
-        assert!(file.save(b"<b/>", true).is_ok());
+        assert!(file.save(b"<b/>", true, english()).is_ok());
         assert_eq!(std::fs::read(&file.path).unwrap(), b"<b/>");
         // A deleted file is written again.
         std::fs::remove_file(&file.path).unwrap();
-        assert!(file.save(b"<c/>", false).is_ok());
+        assert!(file.save(b"<c/>", false, english()).is_ok());
         assert_eq!(std::fs::read(&file.path).unwrap(), b"<c/>");
     }
 
@@ -182,15 +193,18 @@ mod tests {
             std::fs::set_permissions(path, std::fs::Permissions::from_mode(mode)).unwrap();
         };
         set(&file.path, 0o640);
-        assert!(file.save(b"<b/>", false).is_ok());
+        assert!(file.save(b"<b/>", false, english()).is_ok());
         let mode = std::fs::metadata(&file.path).unwrap().permissions().mode();
         assert_eq!(mode & 0o777, 0o640);
 
         set(&file.path, 0o440);
-        assert_eq!(failure(file.save(b"<c/>", false)), "the file is read-only");
+        assert_eq!(
+            failure(file.save(b"<c/>", false, english())),
+            "the file is read-only"
+        );
         set(&file.path, 0o640);
         set(folder.path(), 0o500);
-        let message = failure(file.save(b"<c/>", false));
+        let message = failure(file.save(b"<c/>", false, english()));
         set(folder.path(), 0o700);
         assert_eq!(message, "cannot write in its folder: permission denied");
         assert_eq!(std::fs::read(&file.path).unwrap(), b"<b/>");
@@ -204,7 +218,7 @@ mod tests {
         let link = folder.path().join("link.xml");
         std::os::unix::fs::symlink("a.xml", &link).unwrap();
         let (mut file, _) = reopen(&link);
-        assert!(file.save(b"<b/>", false).is_ok());
+        assert!(file.save(b"<b/>", false, english()).is_ok());
         assert!(link.symlink_metadata().unwrap().is_symlink());
         assert_eq!(std::fs::read(&real.path).unwrap(), b"<b/>");
     }

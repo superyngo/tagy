@@ -275,6 +275,8 @@ Uses only the public **Session** interface and keeps no copy of document state.
 - `src/file.rs`: `File` — reads and writes bytes; what they mean is the core's. `save` writes a temporary
   file beside the target and renames it over; permissions and a symbolic link stay, a read-only file
   is refused, and a file another program changed is `SaveError::Changed`.
+- `src/text.rs`: `Texts` — every text of the screen and the command line, one table for each language.
+  `main.rs` chooses it (`--lang`, then `LC_ALL`, `LC_MESSAGES`, `LANG`, then English) and hands it on.
 - `src/field.rs`: `Field` — the box the user types in, around `ratatui-textarea`: a `Target` (what the
   text becomes), the keys, line endings, and the **Intent** to send. A refusal leaves it open.
   `Target::Search` is the search bar: the only one in the tree's title row, sent on every key.
@@ -290,7 +292,7 @@ Uses only the public **Session** interface and keeps no copy of document state.
   the disk before the answer.
 - `src/ui.rs`: `areas` (layout from the window size, `None` when too small), `detail_view` (the
   **Detail panel** as wrapped lines, and which `Part` each belongs to), drawing, cutting and
-  wrapping by display width, and the screen's fixed strings. `fit_places` also tells where the found
+  wrapping by display width. `fit_places` also tells where the found
   letters are after cutting. `draw_repair` takes the whole screen; a line of it is scrolled sideways
   on its own when its change would be out of the window.
 

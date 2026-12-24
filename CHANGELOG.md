@@ -4,6 +4,7 @@
 
 ### 2026-12-24
 
+- feat: `tagy-tui` in Traditional Chinese, chosen by `--lang` or the system (Chinese plan, task 2)
 - feat: the core tells its reasons in English or Traditional Chinese (Chinese plan, task 1)
 - docs: plan for tagy in Traditional Chinese (O39)
 - docs: the spec index says Approved for the document-tree spec, as the spec does (O35)

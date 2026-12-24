@@ -4,6 +4,7 @@ mod app;
 mod field;
 mod file;
 mod raw;
+mod text;
 mod ui;
 
 use std::io::{self, BufRead, IsTerminal, Write};
@@ -19,6 +20,8 @@ use ratatui::DefaultTerminal;
 
 use app::App;
 use file::File;
+use tagy_core::Language;
+use text::{texts, Texts};
 
 /// Files above this size are opened only after a question.
 const LARGE_FILE: u64 = 50_000_000;
@@ -29,11 +32,28 @@ const LARGE_FILE: u64 = 50_000_000;
 struct Cli {
     /// The file to open
     file: PathBuf,
+    /// Language of the screen; without it, that of the system
+    #[arg(long, value_name = "LANGUAGE", value_parser = ["en", "zh-TW"])]
+    lang: Option<String>,
+}
+
+/// The one asked for, else the system's, else English.
+fn language(asked: Option<&str>, system: impl Fn(&str) -> Option<String>) -> Language {
+    let system = || {
+        // The first one set decides, also when it names no language we have.
+        ["LC_ALL", "LC_MESSAGES", "LANG"]
+            .iter()
+            .find_map(|name| system(name).filter(|value| !value.is_empty()))
+    };
+    let name = asked.map(str::to_string).or_else(system);
+    name.and_then(|name| Language::of(&name))
+        .unwrap_or_default()
 }
 
 fn main() -> ExitCode {
     let cli = Cli::parse();
-    match start(&cli.file) {
+    let language = language(cli.lang.as_deref(), |name| std::env::var(name).ok());
+    match start(&cli.file, texts(language)) {
         Ok(()) => ExitCode::SUCCESS,
         Err(message) => {
             eprintln!("{message}");
@@ -42,27 +62,30 @@ fn main() -> ExitCode {
     }
 }
 
-fn start(path: &Path) -> Result<(), String> {
+fn start(path: &Path, texts: &'static Texts) -> Result<(), String> {
     let shown = path.display();
     let size = std::fs::metadata(path)
         .map_err(|error| format!("{shown}: {error}"))?
         .len();
-    if size > LARGE_FILE && !confirm_large(&shown.to_string(), size) {
-        return Err(format!("{shown}: not opened"));
+    if size > LARGE_FILE && !confirm_large(&shown.to_string(), size, texts) {
+        return Err(format!("{shown}: {}", texts.not_opened));
     }
     let mut file = File::new(path);
-    let session = file.load().map_err(|message| format!("{shown}{message}"))?;
+    let session = file
+        .load(texts)
+        .map_err(|message| format!("{shown}{message}"))?;
     if !io::stdout().is_terminal() {
         // Nobody can be asked about a Repair.
         if let Some(error) = session.errors().first() {
-            let (line, column, message) = (error.line, error.column, &error.reason);
+            let (line, column, message) =
+                (error.line, error.column, error.reason.text(texts.language));
             return Err(format!("{shown}:{line}:{column}: {message}"));
         }
-        return Err("tagy needs a terminal: its output is redirected".into());
+        return Err(texts.needs_terminal.into());
     }
 
     let no_color = std::env::var_os("NO_COLOR").is_some_and(|value| !value.is_empty());
-    let mut app = App::new(session, file, !no_color);
+    let mut app = App::new(session, file, texts, !no_color);
     let result = ratatui::try_init().and_then(|mut terminal| {
         // `try_init` restores the terminal on a panic, but knows no paste mode.
         let restore = std::panic::take_hook();
@@ -77,14 +100,11 @@ fn start(path: &Path) -> Result<(), String> {
     let _ = execute!(io::stdout(), DisableBracketedPaste);
     // Also after a failed `try_init`, which can stop halfway.
     ratatui::restore();
-    result.map_err(|error| format!("terminal error: {error}"))
+    result.map_err(|error| (texts.terminal_error)(&error.to_string()))
 }
 
-fn confirm_large(shown: &str, size: u64) -> bool {
-    eprint!(
-        "{shown} is {} MB. Opening it may be slow. Open anyway? [y/N] ",
-        size / 1_000_000
-    );
+fn confirm_large(shown: &str, size: u64, texts: &Texts) -> bool {
+    eprint!("{}", (texts.large)(shown, size / 1_000_000));
     let _ = io::stderr().flush();
     let mut answer = String::new();
     let _ = io::stdin().lock().read_line(&mut answer);
@@ -112,4 +132,33 @@ fn run(terminal: &mut DefaultTerminal, app: &mut App) -> io::Result<()> {
         }
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_language_asked_for_comes_before_the_systems() {
+        use Language::{English, TraditionalChinese as Chinese};
+        for (asked, all, messages, lang, expected) in [
+            (None, "", "", "", English),
+            (None, "", "", "zh_TW.UTF-8", Chinese),
+            (None, "", "en_US.UTF-8", "zh_TW.UTF-8", English),
+            (None, "C", "zh_TW", "zh_TW", English),
+            (None, "zh_HK", "C", "C", Chinese),
+            (Some("en"), "zh_TW", "", "", English),
+            (Some("zh-TW"), "C", "", "", Chinese),
+        ] {
+            let system = |name: &str| {
+                let value = match name {
+                    "LC_ALL" => all,
+                    "LC_MESSAGES" => messages,
+                    _ => lang,
+                };
+                Some(value.to_string())
+            };
+            assert_eq!(language(asked, system), expected);
+        }
+    }
 }
