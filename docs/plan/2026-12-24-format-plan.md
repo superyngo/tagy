@@ -71,6 +71,8 @@ Each ends with its tests, documents and one commit.
       panel** too; `=` only in the tree, as the other keys for a whole **Node**.*
 - [ ] **4. Design.** Where both stand on the web page, on the design pages. Verify: screenshots.
       **The owner approves before task 5.**
+      *Drawn: `design/system/pages/12-format.tsx`, three places for the whole document, and `=` in the menus of page
+      10. The top row is no choice, as it is full on a phone (O69). Not approved yet.*
 - [ ] **5. The web page.** The **Intents** are in `web/src/types.ts` since task 2, as a test asks for them. Verify: tests in both browsers.
 - [ ] **6. Finish.** Measure with 10 MB; documents; close O60; push, and check the public page.
 

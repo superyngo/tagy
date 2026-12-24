@@ -253,13 +253,14 @@ export function Chip(props: { label: string; on?: boolean }): Markup {
 export function OpenCloseAll(): Markup {
   return (
     <span class="flex shrink-0 items-center gap-1 text-muted">
-      <DoubleArrow label="Expand all" path="M7 6l5 5 5-5M7 13l5 5 5-5" />
-      <DoubleArrow label="Collapse all" path="M7 11l5-5 5 5M7 18l5-5 5 5" />
+      <TitleIcon label="Expand all" path="M7 6l5 5 5-5M7 13l5 5 5-5" />
+      <TitleIcon label="Collapse all" path="M7 11l5-5 5 5M7 18l5-5 5 5" />
     </span>
   );
 }
 
-function DoubleArrow(props: { label: string; path: string }): Markup {
+/// A button of a region's title row, drawn as a line.
+export function TitleIcon(props: { label: string; path: string }): Markup {
   return (
     <span class="-my-1.5 inline-flex h-5 w-6 items-center justify-center rounded-control" title={props.label}>
       <svg width="14" height="14" viewBox="0 0 24 24" aria-hidden="true">

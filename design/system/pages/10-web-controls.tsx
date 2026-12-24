@@ -18,6 +18,7 @@ const NODE_MENU: MenuItem[][] = [
     { label: "Wrap in a tag…", key: "t" },
     { label: "Unwrap", key: "T" },
     { label: "Turn into a comment", key: "r" },
+    { label: "Format", key: "=" },
   ],
   [
     { label: "Move up", key: "K" },
@@ -37,6 +38,7 @@ const SEVERAL_MENU: MenuItem[][] = [
     { label: "Wrap in a tag…", key: "t", state: "hover" },
     { label: "Unwrap", key: "T", state: "disabled" },
     { label: "Turn into a comment", key: "r" },
+    { label: "Format", key: "=" },
   ],
   [
     { label: "Move up", key: "K", state: "disabled" },
@@ -77,7 +79,7 @@ const KEYS_ZH: [string, string][] = [
 function NodeMenu(): Markup {
   return (
     <div class="relative">
-      <AppWindow width={320} height={350}>
+      <AppWindow width={320} height={374}>
         <Region title="Document tree" grow>
           <TreeRow depth={0} label="<catalog>" state="default" disclosure="expanded" />
           <TreeRow depth={1} label='<book id="b1">' state="selected" disclosure="collapsed" menu />
@@ -108,7 +110,7 @@ function SeveralRows(): Markup {
 
 function SeveralNodes(): Markup {
   return (
-    <AppWindow width={490} height={350}>
+    <AppWindow width={490} height={374}>
       <div class="flex min-h-0 flex-1">
         <Region title="Document tree" grow>
           <SeveralRows />
@@ -126,7 +128,7 @@ function SeveralNodes(): Markup {
 function SeveralMenu(): Markup {
   return (
     <div class="relative">
-      <AppWindow width={490} height={350}>
+      <AppWindow width={490} height={374}>
         <Region title="Document tree" grow>
           <SeveralRows />
         </Region>
@@ -159,7 +161,7 @@ function SpacesTree(): Markup {
 function AttributeMenu(): Markup {
   return (
     <div class="relative">
-      <AppWindow width={320} height={350}>
+      <AppWindow width={320} height={374}>
         <Region title="Detail panel" grow>
           <DetailField name="tag" value="book" />
           <DetailField name="id" value="b1" menu />
@@ -176,7 +178,7 @@ function AttributeMenu(): Markup {
 
 function RefusedField(): Markup {
   return (
-    <AppWindow width={320} height={350}>
+    <AppWindow width={320} height={374}>
       <Region title="Detail panel" grow>
         <DetailField name="tag" value="bo ok" editing />
         <Refusal reason="not a valid tag name" />
