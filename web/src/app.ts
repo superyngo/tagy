@@ -3,11 +3,13 @@
 import { open, type Session, start } from "./core.ts";
 import { drawDetail, type Part, partsOf } from "./detail.ts";
 import { ask, showKeys } from "./dialog.ts";
-import { button, chip, el, setOff, toolButton } from "./dom.ts";
+import { button, chip, el, setOff, toolButton, viewButton } from "./dom.ts";
 import { download, dropped, OpenFile, pick, type PickedFile } from "./files.ts";
 import { Field, type Target } from "./field.ts";
 import { onKey } from "./keys.ts";
 import { type Item, showMenu } from "./menu.ts";
+import { Raw } from "./raw.ts";
+import { RepairView } from "./repair.ts";
 import { EXAMPLE, STRINGS } from "./strings.ts";
 import { Tree } from "./tree.ts";
 import type { Crumb, Intent, LoadError, NodeId, Snapshot } from "./types.ts";
@@ -33,6 +35,13 @@ let field: { box: Field; part: Part | null; from: HTMLElement } | null = null;
 /** Of the parts of the Detail panel. */
 let chosen = 0;
 let copied: string | null = null;
+let view: "tree" | "text" | "repair" = "tree";
+/** While the text is shown. */
+let raw: Raw | null = null;
+/** Told when the changes are accepted or declined, by what waits for that. */
+let answered: ((accepted: boolean) => void) | null = null;
+/** The bottom row tells the error of the caret's line. */
+let showsReason = false;
 const ready = start();
 
 // --- The window
@@ -50,6 +59,8 @@ const undoButton = toolButton(STRINGS.undo);
 const redoButton = toolButton(STRINGS.redo);
 const keysButton = toolButton("?");
 keysButton.setAttribute("aria-label", STRINGS.keys);
+const treeButton = viewButton(STRINGS.tree);
+const textButton = viewButton(STRINGS.textView);
 const header = el(
   "header",
   { class: "flex h-9 shrink-0 items-center gap-1 border-b border-border bg-surface px-2" },
@@ -62,6 +73,16 @@ const header = el(
   undoButton,
   redoButton,
   el("span", { class: "flex-1" }),
+  el(
+    "span",
+    {
+      role: "group",
+      "aria-label": STRINGS.view,
+      class: "inline-flex shrink-0 overflow-hidden rounded-control border border-border text-label leading-5",
+    },
+    treeButton,
+    textButton,
+  ),
   keysButton,
 );
 
@@ -138,6 +159,39 @@ const panes = el(
   side,
 );
 
+const whitespaceChip = chip(STRINGS.whitespace);
+whitespaceChip.title = STRINGS.whitespaceTitle;
+const changedMark = el("span", {}, STRINGS.changed);
+const caretPlace = el("span", { class: "font-mono font-normal" });
+const cancelButton = button(STRINGS.cancel, "secondary");
+const applyButton = button(STRINGS.apply, "primary");
+const applyBar = el(
+  "div",
+  { class: "flex shrink-0 justify-end gap-2 border-t border-border bg-surface p-2" },
+  cancelButton,
+  applyButton,
+);
+const rawText = el("div", { class: "min-h-0 flex-1 bg-panel" });
+const rawPane = el(
+  "main",
+  { class: "flex min-h-0 flex-1 flex-col", hidden: true },
+  el(
+    "div",
+    {
+      class:
+        "flex shrink-0 items-center gap-3 border-b border-border bg-surface px-2 py-0.5 text-micro font-semibold text-muted",
+    },
+    el("h2", { class: "flex-1 tracking-wide uppercase" }, STRINGS.rawPane),
+    whitespaceChip,
+    changedMark,
+    caretPlace,
+  ),
+  rawText,
+  applyBar,
+);
+const repair = new RepairView((from, to) => session!.snapshot(from, to));
+repair.element.hidden = true;
+
 const startButton = button(STRINGS.openFile, "primary");
 const exampleButton = button(STRINGS.example, "secondary");
 const PANEL = "flex flex-1 flex-col items-center justify-center gap-3 rounded-panel border border-dashed p-4";
@@ -180,7 +234,7 @@ function title(text: string): HTMLElement {
 function refresh(follow = false): void {
   if (!session || !file) return;
   const before = snapshot?.selection?.id;
-  snapshot = tree.refresh(follow);
+  snapshot = view === "tree" ? tree.refresh(follow) : session.snapshot(0, 0);
   const { selection, search, unsaved } = snapshot;
 
   name.textContent = file.name;
@@ -189,8 +243,25 @@ function refresh(follow = false): void {
   setOff(saveButton, unsaved ? null : STRINGS.nothingToSave);
   setOff(undoButton, snapshot.can_undo ? null : STRINGS.nothingToUndo);
   setOff(redoButton, snapshot.can_redo ? null : STRINGS.nothingToRedo);
+  setOff(treeButton, snapshot.raw?.has_tree === false ? STRINGS.noTree : null);
+  setOff(textButton, null);
+  if (view === "repair") {
+    for (const off of [saveButton, undoButton, redoButton, treeButton, textButton]) setOff(off, STRINGS.answerFirst);
+  }
+  treeButton.setAttribute("aria-pressed", String(view === "tree"));
+  textButton.setAttribute("aria-pressed", String(view !== "tree"));
+  breadcrumb.hidden = view === "repair" || snapshot.raw?.has_tree === false;
 
   breadcrumb.replaceChildren(...drawBreadcrumb(selection?.breadcrumb ?? []));
+
+  if (raw && snapshot.raw) {
+    whitespaceChip.setAttribute("aria-pressed", String(snapshot.raw.whitespace_shown));
+    changedMark.hidden = applyBar.hidden = !snapshot.raw.changed;
+    caretPlace.textContent = raw.place;
+    if (showsReason || raw.reason) clearStatus();
+    return;
+  }
+  if (view === "repair") return;
 
   // What is being typed is the newer one.
   if (document.activeElement !== searchInput) searchInput.value = search?.text ?? "";
@@ -242,8 +313,53 @@ function drawBreadcrumb(crumbs: Crumb[]): HTMLElement[] {
   });
 }
 
+/** Shows the view the core is in now. */
+function show(): void {
+  const now = session!.snapshot(0, 0);
+  const next = now.repair ? "repair" : now.raw ? "text" : "tree";
+  if (next !== "text" || view !== "text") {
+    raw?.destroy();
+    raw = null;
+  }
+  const other = next !== view;
+  view = next;
+  panes.hidden = view !== "tree";
+  rawPane.hidden = view !== "text";
+  repair.element.hidden = view !== "repair";
+  if (raw) raw.sync();
+  else if (view === "text") {
+    raw = new Raw(session!, rawText, {
+      changed: refresh,
+      undo: (again) => send(again ? "Redo" : "Undo"),
+      differed: () => {
+        refresh();
+        tell(STRINGS.differed, true);
+      },
+      failed: stopped,
+    });
+  }
+  refresh(other);
+  if (view === "repair") repair.show(file!.name);
+  else if (other) focusView();
+}
+
+function focusView(): void {
+  if (view === "repair") repair.focus();
+  else if (raw) raw.focus();
+  else tree.element.focus();
+}
+
+/** Empty, but for the reason of an error on the caret's line. */
+function clearStatus(): void {
+  const reason = raw?.reason;
+  if (reason) tell(reason, true);
+  else status.replaceChildren();
+  showsReason = !!reason;
+}
+
 /** Why something was refused, or what was done; until the next key or press. */
 function tell(message: string, refused = false): void {
+  showsReason = false;
   status.replaceChildren(
     ...(refused ? [el("span", { class: "shrink-0 text-caption leading-none text-error" }, "✖")] : []),
     el("span", { class: `truncate ${refused ? "text-text" : ""}` }, message),
@@ -254,6 +370,7 @@ function tell(message: string, refused = false): void {
 
 function send(intent: Intent, follow = false): boolean {
   const refusal = session!.dispatch(intent);
+  if (view === "text") raw!.sync();
   refresh(follow);
   if (refusal) tell(refusal.message, true);
   return refusal === null;
@@ -492,8 +609,81 @@ function below(mark: Element): Point {
   return { x: box.left, y: box.bottom };
 }
 
+// --- The text, and its Repair
+
+function showText(): void {
+  session!.dispatch("ShowRaw");
+  show();
+}
+
+/** Makes the text the document. Waits when changes are proposed for it. False when it is not done. */
+async function apply(): Promise<boolean> {
+  if (!raw!.check()) {
+    refresh();
+    tell(STRINGS.differed, true);
+    return false;
+  }
+  const refusal = session!.dispatch("Apply");
+  show();
+  if (refusal) tell(refusal.message, true);
+  else if (view !== "repair") tell(STRINGS.applied);
+  if (refusal || view !== "repair") return refusal === null;
+  return await new Promise((resolve) => answered = resolve);
+}
+
+function answer(accepted: boolean): void {
+  const refusal = session!.dispatch(accepted ? "AcceptRepair" : "DeclineRepair");
+  if (!refusal && accepted) selectFirst();
+  show();
+  if (refusal) tell(refusal.message, true);
+  else if (accepted) tell(STRINGS.accepted);
+  const tellIt = answered;
+  answered = null;
+  tellIt?.(accepted && !refusal);
+}
+
+function selectFirst(): void {
+  const { selection, rows } = session!.snapshot(0, 1);
+  if (!selection && rows[0]) session!.dispatch({ SelectNode: rows[0].id });
+}
+
+const leaveText = () =>
+  alone(async () => {
+    if (snapshot!.raw!.changed) {
+      const answer = await ask(STRINGS.applyChanges, STRINGS.shownAfter, [
+        STRINGS.keepTyping,
+        STRINGS.drop,
+        STRINGS.apply,
+      ]);
+      if (answer === 0 || (answer === 2 && !await apply())) return;
+      if (answer === 1) session!.dispatch("Cancel");
+    }
+    const refusal = session!.dispatch("ShowTree");
+    show();
+    if (refusal) tell(refusal.message, true);
+  });
+
+/** The keys of a Repair. The browser itself scrolls with the arrows. */
+function onRepairKey(event: KeyboardEvent): boolean {
+  const key = event.key.toLowerCase();
+  if (event.metaKey || event.ctrlKey) {
+    if (key === "o" && !answered) openPicked();
+    else if (key === "s" || key === "o") tell(STRINGS.answerFirst, true);
+    else return false;
+  } else if (event.altKey) return false;
+  else if (event.key === "a") answer(true);
+  else if (event.key === "d" || event.key === "Escape") answer(false);
+  else if (event.key === "?") showKeys();
+  else return repair.scroll(event.key);
+  return true;
+}
+
 /** One at a time: a second file dropped while a question is open does nothing. */
 async function alone(task: () => Promise<unknown>): Promise<void> {
+  if (answered) {
+    tell(STRINGS.answerFirst, true);
+    return;
+  }
   if (busy || hasStopped) return;
   busy = true;
   try {
@@ -541,37 +731,27 @@ async function load(picked: PickedFile | null): Promise<void> {
     tell(STRINGS.notOpened(picked.name, reason), true);
     return;
   }
-  const { raw, repair, rows, selection } = next.snapshot(0, 1);
-  if (raw || repair) {
-    const error = next.snapshot(0, 1);
-    const first = error.repair?.rows.find((row) => "Error" in row);
-    const [line, reason] = first && "Error" in first ? [first.Error.line, first.Error.message] : rawError(next);
-    next.free();
-    tell(STRINGS.notOpened(picked.name, STRINGS.notWellFormed(line, reason)), true);
-    return;
-  }
+  raw?.destroy();
+  raw = null;
   session?.free();
   session = next;
   file = nextFile;
   toldOfDownload = false;
-  if (!selection && rows[0]) session.dispatch({ SelectNode: rows[0].id });
+  selectFirst();
   tree.reset();
-  startPage.replaceWith(header, breadcrumb, panes);
-  refresh();
-  tell(STRINGS.opened(file.name));
-  tree.element.focus();
-}
-
-function rawError(session: Session): [line: number, reason: string] {
-  const lines = session.snapshot(0, session.snapshot(0, 0).raw!.total_lines).raw!.lines;
-  const line = lines.findIndex((line) => line.error);
-  return [line + 1, lines[line]?.error ?? ""];
+  startPage.replaceWith(header, breadcrumb, panes, rawPane, repair.element);
+  show();
+  // Then the bottom row has the reason.
+  if (!showsReason) tell(STRINGS.opened(file.name));
+  focusView();
 }
 
 const save = () => settle() && alone(() => write(false));
 
 /** Whether it was saved. */
 async function write(overwrite: boolean): Promise<boolean> {
+  // What is typed in the text is applied first.
+  if (snapshot?.raw && (snapshot.raw.changed || !snapshot.raw.has_tree) && !await apply()) return false;
   const bytes = session!.bytes();
   const saved = await file!.save(bytes, overwrite);
   switch (saved) {
@@ -615,7 +795,9 @@ async function stopped(error: unknown): Promise<void> {
   const reason = error instanceof Error ? error.message : String(error);
   let kept: Uint8Array | null = null;
   try {
-    if (snapshot?.unsaved) kept = session!.bytes();
+    if (snapshot?.unsaved) {
+      kept = snapshot.raw?.changed ? new TextEncoder().encode(session!.rawText()) : session!.bytes();
+    }
   } catch {
     // The core is what failed.
   }
@@ -708,6 +890,13 @@ onPress(redoButton, () => send("Redo"));
 onPress(keysButton, showKeys);
 onPress(previousButton, () => step("PreviousMatch"));
 onPress(nextButton, () => step("NextMatch"));
+onPress(treeButton, () => view === "text" && leaveText());
+onPress(textButton, () => view === "tree" && showText());
+onPress(whitespaceChip, () => send("ToggleWhitespace"));
+onPress(cancelButton, () => send("Cancel"));
+onPress(applyButton, () => alone(apply));
+onPress(repair.accept, () => answer(true));
+onPress(repair.decline, () => answer(false));
 onPress(filterChip, toggleFilter);
 onPress(commentsChip, () => send("ToggleComments"));
 
@@ -715,7 +904,7 @@ breadcrumb.addEventListener("click", (event) => {
   const crumb = (event.target as Element).closest<HTMLElement>("[data-crumb]");
   if (!crumb) return;
   select(Number(crumb.dataset.crumb));
-  tree.element.focus();
+  focusView();
 });
 
 // First of all, a press elsewhere keeps what is typed. When that is refused, it does nothing more.
@@ -799,7 +988,7 @@ function partAt(target: Element): number {
 /** The keys go to the tree, and no text is marked elsewhere. */
 function isOnTree(event: ClipboardEvent): boolean {
   const { activeElement } = document;
-  return !event.defaultPrevented && !busy && parts().length > 0 &&
+  return !event.defaultPrevented && !busy && view === "tree" && parts().length > 0 &&
     (activeElement === tree.element || activeElement === document.body) && (getSelection()?.isCollapsed ?? true);
 }
 addEventListener("copy", (event) => {
@@ -839,10 +1028,14 @@ searchInput.addEventListener("keydown", (event) => {
   event.preventDefault();
 });
 
-addEventListener("pointerdown", () => status.replaceChildren(), true);
+addEventListener("pointerdown", clearStatus, true);
 addEventListener("keydown", (event) => {
   if (hasStopped || event.defaultPrevented) return;
-  if (!["Shift", "Control", "Alt", "Meta"].includes(event.key) && !busy) status.replaceChildren();
+  if (!["Shift", "Control", "Alt", "Meta"].includes(event.key) && (!busy || answered)) clearStatus();
+  if (view === "repair" && session) {
+    if (onRepairKey(event)) event.preventDefault();
+    return;
+  }
   const actions = {
     open: openPicked,
     save,
@@ -854,6 +1047,9 @@ addEventListener("keydown", (event) => {
     toggleFilter,
     step,
     toggleDetail,
+    showText,
+    leaveText,
+    noSearchInText: () => tell(STRINGS.noSearchInText),
     focusTree: () => tree.element.focus(),
     node: onNode,
     part: onPart,
@@ -909,9 +1105,12 @@ addEventListener("unhandledrejection", (event) => stopped(event.reason));
 document.body.replaceChildren(startPage, status, dropPage);
 drawWidth();
 let height = 0;
-new ResizeObserver(() => {
-  if (tree.element.clientHeight === height) return;
+const sizes = new ResizeObserver(() => {
+  if (view === "repair" && session) repair.draw();
+  if (view !== "tree" || tree.element.clientHeight === height) return;
   height = tree.element.clientHeight;
   refresh();
-}).observe(tree.element);
+});
+sizes.observe(tree.element);
+sizes.observe(document.body);
 await ready;

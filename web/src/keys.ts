@@ -14,6 +14,9 @@ export interface Actions {
   toggleFilter(): void;
   step(intent: "NextMatch" | "PreviousMatch"): void;
   toggleDetail(): void;
+  showText(): void;
+  leaveText(): void;
+  noSearchInText(): void;
   focusTree(): void;
   /** Does what the key means for the selected Node, or for the chosen part of the Detail panel. */
   node(key: string): boolean;
@@ -31,6 +34,7 @@ export function onKey(event: KeyboardEvent, on: Actions, snapshot: Snapshot | nu
   if (event.isComposing || event.keyCode === 229) return false;
   const target = event.target instanceof Element ? event.target : document.body;
   const typing = target.matches("input, textarea");
+  if (snapshot?.raw) return onTextKey(event, on, snapshot, target);
   // On a Mac, Control moves the caret in a field.
   if (event.metaKey || (event.ctrlKey && !(MAC && typing))) {
     return !event.altKey && onShortcut(event, on, snapshot, typing);
@@ -48,6 +52,21 @@ export function onKey(event: KeyboardEvent, on: Actions, snapshot: Snapshot | nu
   // Reached by Tab, a button has its own keys.
   if (target !== document.body && !target.matches("[role=tree]")) return false;
   return onTreeKey(event.key, on, snapshot, page);
+}
+
+/** While the Raw pane is shown. What is typed in it is no key of tagy's. */
+function onTextKey(event: KeyboardEvent, on: Actions, snapshot: Snapshot, target: Element): boolean {
+  if (event.metaKey || (event.ctrlKey && !MAC) || (event.ctrlKey && "soyz".includes(event.key.toLowerCase()))) {
+    if (event.altKey) return false;
+    if (event.key.toLowerCase() !== "f") return onShortcut(event, on, snapshot, false);
+    on.noSearchInText();
+    return true;
+  }
+  if (event.altKey || event.ctrlKey) return false;
+  if (event.key === "Escape") on.leaveText();
+  else if (event.key === "?" && !target.closest("[contenteditable=true]")) on.showKeys();
+  else return false;
+  return true;
 }
 
 function onShortcut(event: KeyboardEvent, on: Actions, snapshot: Snapshot | null, typing: boolean): boolean {
@@ -71,6 +90,9 @@ function onViewKey(key: string, on: Actions): boolean {
   switch (key) {
     case "i":
       on.toggleDetail();
+      return true;
+    case "x":
+      on.showText();
       return true;
     case "w":
       on.save();

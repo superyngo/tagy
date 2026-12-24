@@ -31,6 +31,8 @@ async function launch(name: Name): Promise<Browser> {
     defaultViewport: { width: 1000, height: 600 },
     extraPrefsFirefox: {
       "browser.download.dir": downloads,
+      // It would take the next key.
+      "browser.download.alwaysOpenPanel": false,
       "browser.download.folderList": 2,
       "browser.download.useDownloadDir": true,
     },
@@ -72,7 +74,7 @@ const click = (page: Page, label: string) => page.locator(`xpath/.//button[.="${
 async function press(page: Page, ...keys: string[]): Promise<void> {
   for (const key of keys) await page.keyboard.press(key as "Enter");
 }
-async function chord(page: Page, modifier: "Control" | "Shift", key: string): Promise<void> {
+async function chord(page: Page, modifier: "Control" | "Shift" | "Meta" | "Alt", key: string): Promise<void> {
   await page.keyboard.down(modifier);
   await page.keyboard.press(key as "Enter");
   await page.keyboard.up(modifier);
@@ -106,7 +108,10 @@ async function saved(page: Page, name: string): Promise<string> {
   await chord(page, "Control", "s");
   const bytes = await downloaded(name);
   // The first time it says that this is a copy.
-  if (await page.$("dialog")) await press(page, "Enter");
+  await page.waitForFunction(() =>
+    document.querySelector("dialog") || document.querySelector("[role=status]")!.textContent!.includes("saved")
+  );
+  if (await page.$("dialog")) await click(page, "OK");
   return new TextDecoder().decode(bytes);
 }
 const type = async (page: Page, text: string) => {
@@ -126,6 +131,22 @@ async function dots(row: ElementHandle<Element>): Promise<void> {
   await (await row.$("[data-menu]"))!.click();
 }
 const selectedRow = async (page: Page) => (await page.$("[role=tree] [aria-selected=true]"))!;
+
+/** The text that is seen, `|` at the caret. */
+const rawText = (page: Page) =>
+  page.evaluate(() => {
+    const lines = [...document.querySelectorAll(".cm-line")];
+    const { focusNode, focusOffset } = getSelection()!;
+    return lines.map((line) => {
+      if (!line.contains(focusNode)) return line.textContent;
+      const before = document.createRange();
+      before.setStart(line, 0);
+      before.setEnd(focusNode!, focusOffset);
+      const at = before.toString().length;
+      return `${line.textContent!.slice(0, at)}|${line.textContent!.slice(at)}`;
+    }).join("\n");
+  });
+const COMMAND = "Meta";
 
 async function downloaded(name: string): Promise<Uint8Array> {
   for (let i = 0; i < 100; i++) {
@@ -619,12 +640,187 @@ for (const name of Object.keys(BROWSERS) as Name[]) {
         assert.equal(await question, "beforeunload");
       });
 
+      await t.step("the text, and back to the tree", async () => {
+        const page = await visit(browser);
+        const lines = "<r>\r\n  <a>一😀</a>\r\n  <b/> \t\n</r>\n";
+        await open(page, await onDisk("text.xml", lines));
+        await waitStatus(page, "opened text.xml");
+        await clickRow(page, "<a");
+        await press(page, "x");
+        assert.equal(await rawText(page), "<r>\n  |<a>一😀</a>\n  <b/> \t\n</r>\n");
+        assert.equal(await page.$eval(".cm-line.bg-selected", (line) => line.textContent), "  <a>一😀</a>");
+        assert.equal(await text(page, "nav"), "r›a");
+        // Every key goes into the text, also those that mean something in the tree.
+        await press(page, "End");
+        await page.keyboard.type("x?/");
+        await press(page, "Enter", "Tab", "z", "Backspace", "Backspace", "Backspace", "Backspace", "Backspace");
+        assert.equal(await rawText(page), "<r>\n  <a>一😀</a>x|\n  <b/> \t\n</r>\n");
+        assert.match((await text(page, "main:not([hidden])"))!, /changed2:13/);
+        await press(page, "ArrowLeft", "ArrowLeft", "ArrowLeft", "ArrowLeft", "ArrowLeft", "Backspace");
+        assert.equal(await rawText(page), "<r>\n  <a>一|</a>x\n  <b/> \t\n</r>\n");
+        await chord(page, COMMAND, "z");
+        assert.equal(await rawText(page), "<r>\n  <a>一😀|</a>x\n  <b/> \t\n</r>\n");
+        // As from the browser's own menu.
+        await page.$eval(".cm-content", (content) => {
+          const again = { inputType: "historyRedo", bubbles: true, cancelable: true };
+          content.dispatchEvent(new InputEvent("beforeinput", again));
+        });
+        assert.equal(await rawText(page), "<r>\n  <a>一|</a>x\n  <b/> \t\n</r>\n");
+        await click(page, "Undo");
+
+        await press(page, "Escape");
+        assert.match((await text(page, "dialog"))!, /Apply your changes/);
+        await press(page, "Escape");
+        assert.match(await rawText(page), /\|/);
+        await click(page, "Apply");
+        await waitStatus(page, "applied");
+        await click(page, "Tree");
+        assert.deepEqual(await rows(page), ["▾<r>", "*▸<a>", "x\r\n  ", "<b>"]);
+        assert.equal(await saved(page, "text.xml"), lines.replace("</a>", "</a>x"));
+
+        // A new line gets the line ending of the file. Cancel drops all of it.
+        await click(page, "Text");
+        await chord(page, COMMAND, "a");
+        await page.keyboard.type("<n>");
+        await press(page, "Enter");
+        await page.keyboard.type("</n>");
+        await chord(page, COMMAND, "s");
+        assert.deepEqual(await downloaded("text.xml"), encode("<n>\r\n</n>"));
+        await page.keyboard.type("lost");
+        await click(page, "Cancel");
+        assert.equal((await rawText(page)).replace("|", ""), "<n>\n</n>");
+        await page.keyboard.type("lost");
+        await press(page, "Escape");
+        await click(page, "Drop");
+        assert.deepEqual(await rows(page), ["*<n>"]);
+        // The step before is the Apply.
+        await press(page, "z");
+        assert.deepEqual((await rows(page)).length, 4);
+
+        // A single carriage return is no line end, until a line feed is typed behind it. Then the
+        // two texts are different, which is told.
+        await open(page, await onDisk("return.xml", "<r>a\rb</r>"));
+        await click(page, "Discard");
+        await waitStatus(page, "opened return.xml");
+        await press(page, "x", "End", "ArrowLeft", "ArrowLeft", "ArrowLeft", "ArrowLeft", "ArrowLeft", "Enter");
+        await waitStatus(page, "not the same");
+        assert.equal((await rawText(page)).replace("|", ""), "<r>a\nb</r>");
+        await click(page, "Cancel");
+        await click(page, "Tree");
+        assert.deepEqual(await rows(page), ["▾<r>", "*a\rb"]);
+
+        await open(page, `${folder}/text.xml`);
+        await waitStatus(page, "opened text.xml");
+        await click(page, "Text");
+        assert.equal(await page.$(".cm-space"), null);
+        await click(page, "Whitespace");
+        assert.equal((await page.$$(".cm-space, .cm-tab")).length, 2);
+        await page.close();
+      });
+
+      await t.step("random typing in the text", async () => {
+        const page = await visit(browser);
+        const start = "\ufeff<r>\r\n  <a>一</a>\n\n<b>😀</b>\r\n</r>\r\n";
+        await open(page, await onDisk("random.xml", start));
+        await waitStatus(page, "opened random.xml");
+        await press(page, "x");
+        let seed = 11;
+        const random = (below: number) => (seed = (seed * 48271) % 2147483647) % below;
+        const moves = ["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown", "Home", "End", "PageUp", "PageDown"];
+        for (let step = 0; step < 250; step++) {
+          const kind = random(12);
+          if (kind < 4) {
+            const move = moves[random(moves.length)];
+            if (random(3)) await press(page, move);
+            else await chord(page, "Shift", move);
+          } else if (kind < 7) await page.keyboard.type(["a", "一", "😀", " "][random(4)]);
+          else if (kind === 7) await press(page, "Enter");
+          else if (kind === 8) await press(page, "Backspace");
+          else if (kind === 9) await press(page, "Delete");
+          else await chord(page, COMMAND, kind === 10 ? "z" : "y");
+          // Each line is compared with the core's as it is drawn.
+          assert.doesNotMatch((await text(page, "[role=status]"))!, /not the same/, `step ${step}`);
+        }
+        // Whatever is there now, as the text of a well-formed document: the core has the same.
+        await chord(page, COMMAND, "End");
+        await page.keyboard.type("-->");
+        await chord(page, COMMAND, "Home");
+        await page.keyboard.type("<!--");
+        await chord(page, COMMAND, "End");
+        await page.keyboard.type("<r/>");
+        const typed = (await rawText(page)).replace("|", "");
+        await click(page, "Apply");
+        await waitStatus(page, "applied");
+        assert.equal((await saved(page, "random.xml")).replaceAll("\r\n", "\n"), typed);
+        await page.close();
+      });
+
+      await t.step("a broken file", async () => {
+        const broken = "<r>\n  <a>1</r>\n";
+        const mended = "<r>\n  <a>1</a></r>\n";
+        const page = await visit(browser);
+        const path = await onDisk("bad.xml", broken);
+        await open(page, path);
+        const main = "main:not([hidden])";
+        await page.waitForSelector(`${main} [role=region]`);
+        assert.equal(
+          await text(page, main),
+          "bad.xml is not well-formed1 error and the proposed changes" +
+            "✖2:3<a> has no end tag-2  <a>1</r>+2  <a>1</a></r>DeclineAccept",
+        );
+        // Nothing else answers it.
+        await press(page, "Enter", "x", "z", "/");
+        await chord(page, "Control", "s");
+        await waitStatus(page, "accept or decline the changes first");
+        assert(await isOff(page, "Save"));
+        await press(page, "a");
+        assert.deepEqual(await rows(page), ["*▾<r>", "▸<a>"]);
+        assert.match(await page.title(), /^●/);
+        assert(await isOff(page, "Undo"));
+        assert.equal(await saved(page, "bad.xml"), mended);
+
+        // Declined, it is mended by hand. Another file can be opened instead.
+        await open(page, path);
+        await page.waitForSelector(`${main} [role=region]`);
+        await open(page, path);
+        await page.waitForSelector(`${main} [role=region]`);
+        await click(page, "Decline");
+        assert.equal(await rawText(page), "<r>\n  |<a>1</r>\n");
+        await waitStatus(page, "<a> has no end tag");
+        assert.equal(await page.$eval("[data-mark]", (line) => line.textContent), "  <a>1</r>");
+        assert.equal(await page.$eval("nav", (nav) => nav.checkVisibility()), false);
+        await press(page, "Escape");
+        await waitStatus(page, "there is no tree until the errors are fixed");
+        await press(page, "ArrowRight", "ArrowRight", "ArrowRight", "ArrowRight");
+        await page.keyboard.type("2</a>");
+        await press(page, "Escape", "Enter");
+        assert.deepEqual(await rows(page), ["*▾<r>", "▸<a>"]);
+        assert.equal(await saved(page, "bad.xml"), broken.replace("1", "12</a>"));
+
+        // Typed with an error: declined, all is still there; accepted, it is saved.
+        await press(page, "x", "End");
+        await page.keyboard.type("<i>");
+        await chord(page, COMMAND, "s");
+        assert.match((await text(page, main))!, /^the text is not well-formed/);
+        await chord(page, COMMAND, "o");
+        await waitStatus(page, "accept or decline the changes first");
+        await press(page, "Escape");
+        assert.match(await rawText(page), /<\/a><i><\/r>|<i>/);
+        await click(page, "Save");
+        await click(page, "Accept");
+        assert.match(new TextDecoder().decode(await downloaded("bad.xml")), /<i>.*<\/i>/s);
+        assert(await page.$(".cm-content"));
+        await page.close();
+      });
+
       await t.step("what cannot be opened", async () => {
         const page = await visit(browser);
-        await open(page, await onDisk("bad.xml", "<r>\n<b></r>"));
-        await waitStatus(page, "bad.xml was not opened: line 2: <b> has no end tag");
+        // Nothing can be proposed: it opens as text.
         await open(page, await onDisk("empty.xml", " "));
-        await waitStatus(page, "line 1: missing root element");
+        await waitStatus(page, "missing root element");
+        assert.equal(await page.title(), "empty.xml — tagy");
+        await page.reload();
+        await page.waitForSelector("text/Try an example");
         await open(page, await onDisk("latin.xml", new Uint8Array([60, 114, 62, 233, 60, 47, 114, 62])));
         await waitStatus(page, "not a UTF-8 file");
         await open(page, await onDisk("a.txt", "<r/>"));
@@ -632,8 +828,8 @@ for (const name of Object.keys(BROWSERS) as Name[]) {
         // The start page is still there.
         await click(page, "Try an example");
         await waitStatus(page, "opened example.xml");
-        await open(page, `${folder}/bad.xml`);
-        await waitStatus(page, "bad.xml was not opened");
+        await open(page, `${folder}/a.txt`);
+        await waitStatus(page, "a.txt was not opened");
         assert.equal(await page.title(), "example.xml — tagy");
         await page.close();
       });
@@ -801,6 +997,28 @@ async function chromeOnly(t: Deno.TestContext, browser: Browser): Promise<void> 
     assert.match((await count())!, /^0\/1/);
     await press(page, "Enter");
     assert.equal(await selected(page), "範例");
+    await page.close();
+  });
+
+  await t.step("typing in the text with an input method", async () => {
+    const page = await visit(browser);
+    await open(page, await onDisk("method.xml", "<r>\n<a/></r>"));
+    await waitStatus(page, "opened");
+    await press(page, "x", "ArrowDown", "ArrowRight", "ArrowRight", "ArrowRight", "ArrowRight");
+    const client = await page.createCDPSession();
+    for (const text of ["ㄈ", "ㄈㄢ", "ㄈㄢˋ"]) {
+      await client.send("Input.imeSetComposition", { text, selectionStart: text.length, selectionEnd: text.length });
+    }
+    await client.send("Input.insertText", { text: "範" });
+    await page.keyboard.type("!");
+    assert.equal(await rawText(page), "<r>\n<a/>範!|</r>");
+    assert.equal(await text(page, "[role=status]"), "");
+    // Given up, nothing is left of it.
+    await client.send("Input.imeSetComposition", { text: "ㄌ", selectionStart: 1, selectionEnd: 1 });
+    await client.send("Input.imeSetComposition", { text: "", selectionStart: 0, selectionEnd: 0 });
+    assert.equal(await rawText(page), "<r>\n<a/>範!|</r>");
+    await click(page, "Apply");
+    assert.equal(await saved(page, "method.xml"), "<r>\n<a/>範!</r>");
     await page.close();
   });
 

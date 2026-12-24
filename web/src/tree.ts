@@ -7,7 +7,7 @@ import type { NodeId, Snapshot, ViewRow } from "./types.ts";
 export const ROW = 20;
 const STEP = 12;
 /** Firefox stops drawing an element somewhere above 16 million pixels. */
-const HIGHEST = 15_000_000;
+export const HIGHEST = 15_000_000;
 /** The least a row shows after its indentation. */
 const LEAST_TEXT = 240;
 /** Enough for any window; a text can be megabytes long. */
@@ -95,6 +95,8 @@ export class Tree {
 
   private onScroll(): void {
     const { scrollTop, clientHeight } = this.element;
+    // Hidden, it is at the top, whatever was seen.
+    if (clientHeight === 0) return;
     if (Math.abs(scrollTop - this.set) < 1) return;
     const [hidden, shown] = [this.total * ROW - clientHeight, this.space.offsetHeight - clientHeight];
     this.top = shown > 0 ? scrollTop * Math.max(1, hidden / shown) : 0;

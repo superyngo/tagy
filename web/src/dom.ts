@@ -43,6 +43,16 @@ export function button(label: string, variant: "primary" | "secondary"): HTMLBut
 export const MENU =
   "invisible ml-auto shrink-0 cursor-default rounded-control px-1 text-muted before:content-[attr(data-menu)] hover:bg-hover hover:text-text";
 
+/** One of two views, beside the other. */
+export function viewButton(label: string): HTMLButtonElement {
+  return el("button", {
+    type: "button",
+    "aria-pressed": "false",
+    class:
+      "px-2 text-muted -outline-offset-2 outline-accent focus-visible:outline-2 aria-disabled:text-dim aria-pressed:bg-selected aria-pressed:font-semibold aria-pressed:text-accent",
+  }, label);
+}
+
 /** A switch of the view. */
 export function chip(label: string): HTMLButtonElement {
   return el("button", {
