@@ -667,9 +667,13 @@ impl App {
             self.close_field();
             return;
         }
+        let attribute_next = field.attribute_next;
         match self.session.dispatch(field.intent()) {
             Ok(()) => {
                 self.close_field();
+                if let (true, Some(selection)) = (attribute_next, self.selection()) {
+                    self.open_field(Target::NewName, selection.id, "");
+                }
                 if new_attribute {
                     // It went last, just before the line for the next one.
                     let add = |part: &(Part, _)| part.0 == Part::Add;
@@ -825,6 +829,12 @@ impl App {
             (KeyCode::Char('a'), Some(_)) if self.is_element() => {
                 self.open_field(Target::NewName, id, "");
             }
+            (KeyCode::Char('a'), Some(_)) if self.is_text() => {
+                self.open_field(Target::Wrap, id, "");
+                if let Some(field) = &mut self.field {
+                    field.attribute_next = true;
+                }
+            }
             (KeyCode::Char('d') | KeyCode::Delete, Some(Part::Attribute(index))) => {
                 let name = self.attributes()[index].0.clone();
                 self.edit(Intent::RemoveAttribute(id, name));
@@ -852,6 +862,14 @@ impl App {
         matches!(
             self.selection().map(|selection| &selection.detail.body),
             Some(DetailBody::Element { .. })
+        )
+    }
+
+    /// A text has no Attributes: it gets a tag first.
+    pub fn is_text(&self) -> bool {
+        matches!(
+            self.selection().map(|selection| &selection.detail.body),
+            Some(DetailBody::Text { .. })
         )
     }
 
@@ -1368,6 +1386,28 @@ pub mod tests {
             xml,
             "cancelled before the value"
         );
+    }
+
+    #[test]
+    fn a_text_gets_a_tag_before_its_attribute() {
+        let mut app = app_at("<r>one</r>", "one");
+        press(&mut app, &[Tab, Char('a'), Enter]);
+        assert_eq!(error(&app), Some("a name cannot be empty"));
+        type_text(&mut app, "b");
+        press(&mut app, &[Enter]);
+        type_text(&mut app, "k");
+        press(&mut app, &[Enter]);
+        type_text(&mut app, "v");
+        press(&mut app, &[Enter]);
+        assert_eq!(app.session.serialize(), "<r><b k=\"v\">one</b></r>");
+        press(&mut app, &[Char('z')]);
+        assert_eq!(app.session.serialize(), "<r><b>one</b></r>");
+        press(&mut app, &[Char('z')]);
+        assert_eq!(app.session.serialize(), "<r>one</r>");
+        // Without a name, the tag stays.
+        press(&mut app, &[Char('a'), Char('b'), Enter, Esc]);
+        assert_eq!(app.session.serialize(), "<r><b>one</b></r>");
+        assert_eq!((label(&app), app.focus), ("b", Focus::Detail));
     }
 
     #[test]

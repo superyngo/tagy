@@ -81,7 +81,7 @@ Each ends with its tests, documents and one commit.
 - [x] **6. Several Nodes.** The selection in the **Session** and the **Snapshot**; copy, cut, delete, wrap and
       **Remark** for it; the keys and the mouse. Verify: tests for each action, with the **Filter** on, with hidden
       **Comments**, and undo; by hand in `tmux`.
-- [ ] **7. An Attribute on a text.** Both hosts. Verify: a test in each.
+- [x] **7. An Attribute on a text.** Both hosts. Verify: a test in each.
 - [ ] **8. Finish.** All actions under 50 ms with 10 MB, or the owner decides with the measured time; `README.md`,
       `ARCHITECTURE.md`, `ui-guide.md`, the glossary, the lists of keys; close O44 and O65; push, and check the public
       page.

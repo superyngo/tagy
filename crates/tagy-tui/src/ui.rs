@@ -982,6 +982,7 @@ fn hints(app: &App, width: usize) -> String {
             0,
             match field.target {
                 Target::NewName => t.next,
+                _ if field.attribute_next => t.next,
                 _ => t.enter_save,
             },
         ));
@@ -1045,7 +1046,7 @@ fn hints(app: &App, width: usize) -> String {
             if let Some(Part::Attribute(_)) = part {
                 hints.push((8, t.rename));
             }
-            if app.is_element() && part != Some(Part::Add) {
+            if app.is_element() && part != Some(Part::Add) || app.is_text() {
                 hints.push((7, t.add));
             }
             if let Some(Part::Attribute(_) | Part::Comment) = part {
@@ -1818,9 +1819,8 @@ mod tests {
         assert_eq!(rows[1], " r › a › text");
         assert!(rows[3].ends_with("│ six seven eight nine ten"), "{rows:#?}");
         assert!(rows[5].contains('…'), "{rows:#?}");
-        assert!(
-            rows[9].starts_with(" ↑↓ scroll  enter edit  esc tree  i hide detail  ? keys  q quit")
-        );
+        assert!(rows[9]
+            .starts_with(" ↑↓ scroll  enter edit  a add  esc tree  i hide detail  ? keys  q quit"));
         assert!(rows[9].ends_with(" 2-7/10"), "{rows:#?}");
     }
 

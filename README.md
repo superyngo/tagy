@@ -27,7 +27,7 @@ Opens an XML file in the terminal to browse and edit. The file changes only when
 | `Backspace` | go to the parent | |
 | `Tab` | go to the Detail panel | back to the tree |
 | `Enter` or `e` | edit: tag, text, Comment, Declaration | edit the chosen line |
-| `a` | insert markup; `Tab` changes the place: after, inside, before | add an Attribute |
+| `a` | insert markup; `Tab` changes the place: after, inside, before | add an Attribute; for a text, wrap it in a tag first |
 | `d` or `Del` | delete the Node | delete the Attribute or Trailing comment |
 | `n` | | rename the Attribute |
 | `/` | search tags, Attributes, text and Comments | same, in the tree |

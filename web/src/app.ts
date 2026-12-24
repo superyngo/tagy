@@ -31,7 +31,7 @@ let busy = false;
 let toldOfDownload = false;
 let hasStopped = false;
 /** What is being typed, where in the Detail panel, and what had the focus before. */
-let field: { box: Field; part: Part | null; from: HTMLElement } | null = null;
+let field: { box: Field; part: Part | null; from: HTMLElement; attributeNext: boolean } | null = null;
 /** Of the parts of the Detail panel. */
 let chosen = 0;
 let copied: string | null = null;
@@ -441,7 +441,7 @@ function openField(
   target: Target,
   part: Part | null,
   content: string,
-  { id = snapshot!.selection!.id, isNew = false } = {},
+  { id = snapshot!.selection!.id, isNew = false, attributeNext = false } = {},
 ): void {
   const all = several();
   const isElement = "Element" in snapshot!.selection!.detail.body && !all;
@@ -457,7 +457,7 @@ function openField(
     cancel: closeField,
   });
   const from = field?.from ?? (document.activeElement === detail ? detail : tree.element);
-  field = { box, part, from };
+  field = { box, part, from, attributeNext };
   drawWidth();
   showDetail();
   box.focusAtEnd();
@@ -476,7 +476,7 @@ function closeField(): void {
 
 /** Gives what is typed to the core. False when it is refused: then the field stays. */
 function submit(): boolean {
-  const { box } = field!;
+  const { box, attributeNext } = field!;
   const { target, text } = box;
   if (target === "NewName") {
     const refusal = session!.checkNewAttribute(box.id, text);
@@ -498,16 +498,18 @@ function submit(): boolean {
     chosen = parts().indexOf(`=${target.Value}`);
     showDetail();
   }
+  if (attributeNext) openField("NewName", "add", "");
   return true;
 }
 
 /** Before anything else is done: what is typed is kept. False when it is refused. */
 function settle(): boolean {
-  if (field && !field.box.changed && !field.box.isNew) closeField();
   while (field) {
-    if (submit()) continue;
-    field.box.focus();
-    return false;
+    if (!field.box.changed && !field.box.isNew) closeField();
+    else if (!submit()) {
+      field.box.focus();
+      return false;
+    }
   }
   return true;
 }
@@ -591,6 +593,8 @@ function onPart(key: string): boolean {
   const { id, detail: { body, trailing_comment } } = snapshot!.selection!;
   if (key === "e") editPart(part);
   else if (key === "a" && "Element" in body) editPart("add");
+  // A text has no Attributes: it gets a tag first.
+  else if (key === "a" && "Text" in body) openField("Wrap", null, "", { attributeNext: true });
   else if (key === "n" && part.startsWith("=")) openField({ Name: part.slice(1) }, part, part.slice(1));
   else if (key === "d" && part.startsWith("=")) send({ RemoveAttribute: [id, part.slice(1)] });
   else if (key === "d" && part === "comment") send({ DeleteNode: trailing_comment!.id });

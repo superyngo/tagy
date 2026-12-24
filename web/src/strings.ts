@@ -295,7 +295,11 @@ export const KEYS: ({ key: string } & Record<Language, string>)[] = [
   { key: "tab  esc", en: "go to the Detail panel; back", "zh-TW": "到詳細資料；回來" },
   { key: "i", en: "hide or show the Detail panel", "zh-TW": "隱藏或顯示詳細資料" },
   { key: "enter  e", en: "edit", "zh-TW": "編輯" },
-  { key: "a", en: "insert a Node; in the Detail panel, add an Attribute", "zh-TW": "插入節點；在詳細資料裡是新增屬性" },
+  {
+    key: "a",
+    en: "insert a Node; in the Detail panel, add an Attribute",
+    "zh-TW": "插入節點；在詳細資料裡是新增屬性",
+  },
   { key: "d  del", en: "delete", "zh-TW": "刪除" },
   { key: "n", en: "in the Detail panel, rename the Attribute", "zh-TW": "在詳細資料裡：把屬性改名" },
   { key: "K  J", en: "move the Node up, down", "zh-TW": "把節點上移、下移" },

@@ -442,6 +442,21 @@ for (const name of Object.keys(BROWSERS) as Name[]) {
           await add(page);
         };
         assert.equal(await edited("field.xml", "<a", byMouse), added);
+        // A text gets a tag first.
+        const toText = async (page: Page) => {
+          await press(page, "ArrowRight", "ArrowRight", "Tab", "a");
+          await enter(page, "i");
+          await add(page);
+          await press(page, "Escape");
+        };
+        const tagged = LINES.replace(">t<", '><i y="3">t</i><');
+        assert.equal(await edited("field.xml", "<b", toText), tagged);
+        const leaves = async (page: Page) => {
+          await press(page, "ArrowRight", "ArrowRight", "Tab", "a");
+          await away(page, "i");
+          assert.equal(await page.$("textarea"), null);
+        };
+        assert.equal(await edited("field.xml", "<b", leaves), LINES.replace(">t<", "><i>t</i><"));
         const without = LINES.replace(" x='1'", "");
         const renamed = LINES.replace("x=", "q=");
         assert.equal(await edited("field.xml", "<a", (page) => press(page, "Tab", "j", "d")), without);

@@ -38,6 +38,8 @@ pub struct Field {
     area: TextArea<'static>,
     start: Vec<String>,
     crlf: bool,
+    /// A **Wrap** whose new Element gets an Attribute next.
+    pub attribute_next: bool,
     /// Why the last `Enter` was refused.
     pub error: Option<String>,
 }
@@ -71,6 +73,7 @@ impl Field {
             area,
             start,
             crlf,
+            attribute_next: false,
             error: None,
         }
     }
