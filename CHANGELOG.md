@@ -4,6 +4,7 @@
 
 ### 2026-12-24
 
+- docs: how to use, install and publish the web page; close O56, O57 and O58 (public web plan, task 5)
 - fix: Cloudflare may not add its own script to the public page (O56)
 - docs: a push does not start a build at Cloudflare yet (O58)
 - docs: the web page is public at tagy.turkeyang.net (public web plan, task 4)

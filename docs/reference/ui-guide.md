@@ -26,7 +26,9 @@ its trigger comes up. The table was built from each skill's index, not from read
   sidebar, **Problems list** at the bottom (owner, 2026-12-23).
 - The approved pages are `design/system/pages/00`-`08`, drawn for web width. `ui-design` covers
   pixel UI only, so TUI sketches go in the TUI plan as text. The owner
-  approved `09` and `10` (the web page) on 2026-12-24.
+  approved `09` and `10` (the web page) on 2026-12-24, and chose the app icon (`11`, `AppIcon`) that day.
+- The web page is public at `https://tagy.turkeyang.net/`, from each push to `main` (owner, 2026-12-24). An open
+  page is never replaced by a newer build; that comes at the next opening.
 
 ## Load on demand
 

@@ -42,7 +42,7 @@ owner's machines reach it by HTTPS on port 13380, on the tailnet and through rea
 
 Its address is `https://tagy.turkeyang.net/` (`wrangler.toml`). **Each push to `main` is
 public**, except when only `docs/` or `design/pages/` changed: Cloudflare runs
-`web/cf-build.sh`, then `npx wrangler deploy`. This does not start by itself yet (BACKLOG O58); by hand it is
+`web/cf-build.sh`, then `npx wrangler deploy`. To start it by hand:
 `cf builds create <tag> --branch main`, with the `id` that `cf workers get tagy` gives.
 The script installs fixed versions of Rust, `wasm-pack` and Deno. After an update on this computer, change them
 there too, with the checksums. It runs only the tests that need no browser, so run `deno task test` before a push.

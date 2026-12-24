@@ -64,14 +64,14 @@ chooses one.
 
 ### In the browser
 
-```bash
-cd web && deno task dev      # needs Rust, Deno and wasm-pack; then open http://localhost:3380/
-```
-
-The same editor as a web page, with the same keys and also by mouse: double-click to open, click a
+Open **<https://tagy.turkeyang.net/>**. The same editor as a web page, with the same keys and also by mouse: double-click to open, click a
 value in the Detail panel to edit it, right-click or `⋮` for what can be done with a Node. Drop a file
 on the page or choose **Open**. Files stay on your computer. Chrome saves into the file itself; other
 browsers save a copy as a download.
+
+After the first visit it works without a network. It can be installed as an app from the browser's address bar
+or menu; installed with Chrome or Edge on a computer, it can open `.xml` files from the file manager
+(**Open With**), each in its own window.
 
 The page is in English or Traditional Chinese, as the browser is set; `?` shows the keys and the choice of
 the language, which is remembered on this device.
@@ -82,7 +82,9 @@ the search is not available: go back to the tree for it.
 ## Develop
 
 `cargo test` runs the test suite; `cargo check -p tagy-core --target
-wasm32-unknown-unknown` checks the wasm target.
+wasm32-unknown-unknown` checks the wasm target. `cd web && deno task dev` builds the web page and serves it on
+<http://localhost:3380/>; it needs Rust, Deno and wasm-pack. More in
+[docs/reference/development.md](docs/reference/development.md).
 
 ## License
 
