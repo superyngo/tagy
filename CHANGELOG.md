@@ -4,6 +4,7 @@
 
 ### 2026-12-24
 
+- docs: a visit while a new build goes public can fail once (O67)
 - docs: draw several selected Nodes, Cut, and rows of only spaces (XML editing plan, task 4)
 - feat: all spaces inside `xml:space="preserve"` have a row, and no edit changes them (O65, XML editing plan, task 3)
 - feat: Wrap, Unwrap and insert leave tidy lines; an insert goes inside `<a/>` (O44, XML editing plan, task 2)

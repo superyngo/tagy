@@ -25,6 +25,7 @@ Order, set by the owner 2026-12-24: O44 with O65, O60, O61, O62, O63, O64. O44 a
 | O64 | 2026-12-24 | 2026-12-24 | P3 | Markdown with **Front matter** is specified but cannot be opened | `docs/spec/2026-11-27-document-tree.md` stories 3, 4, 41, 75, 85-87; `crates/tagy-core/src/syntax/` has `xml.rs` only | L | Own plan; the stories pass |
 | O65 | 2026-12-24 | 2026-12-24 | P3 | XML small gaps against the spec: copy and cut take one **Node**, not adjacent siblings (story 55) | `crates/tagy-core/src/session.rs` `copy`, `cut` | M | Each works as its story says, or the owner drops it |
 | O66 | 2026-12-24 | 2026-12-24 | P3 | Move a **Node** into another parent by dragging it. `MoveTo` is in the core, but no host uses it, and it needs repair first: it does not re-indent (story 54), leaves a line of spaces where the **Node** was, and a leading comment moved right after a **Node** becomes that **Node**'s **Trailing comment**. Until then the way is cut and paste (owner, 2026-12-24) | `crates/tagy-core/src/session.rs` `move_to`, `place_moved` | M | A dragged **Node** looks hand-written in its new place, on the web page |
+| O67 | 2026-12-24 | 2026-12-24 | P3 | In the seconds while Cloudflare changes to a new build, a visit can show "tagy could not be loaded": the new page is there before its script. Reload helps | Seen once on 2026-12-24 right after build `040ca79`; `web/src/worker.ts` `page` | S | The page tries again by itself, or the owner accepts it |
 
 ## Pending verification
 
