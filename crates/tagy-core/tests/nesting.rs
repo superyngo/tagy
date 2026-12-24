@@ -21,7 +21,7 @@ fn error(text: &str) -> (usize, String) {
     let snapshot = session.snapshot(0..0);
     assert!(snapshot.repair.is_none() && snapshot.raw.is_some_and(|raw| !raw.has_tree));
     let error = session.errors().pop().expect("an error");
-    (error.column, error.message)
+    (error.column, error.reason.to_string())
 }
 
 /// The innermost Element, the last one with a row.
@@ -83,7 +83,7 @@ fn no_edit_goes_past_the_limit() {
         Intent::InsertNode(id, InsertPosition::After, "<b><c/></b>".into()),
     ] {
         let refusal = session.dispatch(intent).expect_err("refused");
-        assert_eq!(refusal.message, too_deep);
+        assert_eq!(refusal.reason.to_string(), too_deep);
         assert_eq!(session.serialize(), text);
     }
     let beside = Intent::InsertNode(id, InsertPosition::After, "<b/>".into());

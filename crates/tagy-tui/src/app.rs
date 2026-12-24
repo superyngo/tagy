@@ -352,7 +352,7 @@ impl App {
         match self.session.dispatch(Intent::ShowTree) {
             // So the next Snapshot is asked for by rows, not lines.
             Ok(()) => self.snapshot.raw = None,
-            Err(Refusal { message }) => self.notice = Some(message),
+            Err(Refusal { reason }) => self.notice = Some(reason.to_string()),
         }
         self.refresh();
     }
@@ -369,9 +369,9 @@ impl App {
                     None => self.go_on(then),
                 }
             }
-            Err(Refusal { message }) => {
+            Err(Refusal { reason }) => {
                 self.refresh();
-                self.notice = Some(message);
+                self.notice = Some(reason.to_string());
             }
         }
     }
@@ -403,9 +403,9 @@ impl App {
     /// Makes the repaired text the document, and goes on.
     fn accept(&mut self) {
         let then = self.then.take();
-        if let Err(Refusal { message }) = self.session.dispatch(Intent::AcceptRepair) {
+        if let Err(Refusal { reason }) = self.session.dispatch(Intent::AcceptRepair) {
             self.refresh();
-            self.notice = Some(message);
+            self.notice = Some(reason.to_string());
             return;
         }
         select_first(&mut self.session);
@@ -482,8 +482,8 @@ impl App {
 
     /// Sends an edit that has no field; a refusal goes to the bottom row.
     fn edit(&mut self, intent: Intent) {
-        if let Err(Refusal { message }) = self.session.dispatch(intent) {
-            self.notice = Some(message);
+        if let Err(Refusal { reason }) = self.session.dispatch(intent) {
+            self.notice = Some(reason.to_string());
         }
         self.refresh();
     }
@@ -620,7 +620,7 @@ impl App {
             let (id, name) = (field.id, field.text());
             match self.session.check_new_attribute(id, &name) {
                 Ok(()) => self.open_field(Target::Value(name), id, ""),
-                Err(refusal) => self.refuse(refusal.message),
+                Err(refusal) => self.refuse(refusal.reason.to_string()),
             }
             return;
         }
@@ -646,7 +646,7 @@ impl App {
                     self.choose_part(next.map_or(0, |next| next - 1));
                 }
             }
-            Err(Refusal { message }) => self.refuse(message),
+            Err(Refusal { reason }) => self.refuse(reason.to_string()),
         }
     }
 

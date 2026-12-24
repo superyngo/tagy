@@ -121,7 +121,10 @@ fn stepping_without_a_match_is_refused() {
     for text in ["", "nowhere"] {
         search(&mut session, text);
         for intent in [Intent::NextMatch, Intent::PreviousMatch] {
-            assert_eq!(session.dispatch(intent).unwrap_err().message, "no match");
+            assert_eq!(
+                session.dispatch(intent).unwrap_err().reason.to_string(),
+                "no match"
+            );
         }
     }
 }
@@ -420,7 +423,7 @@ fn a_move_that_could_pass_hidden_nodes_is_refused() {
     let id = id(&session, "note");
     let up = Intent::Move(id, MoveDirection::Up);
     assert_eq!(
-        session.dispatch(up.clone()).unwrap_err().message,
+        session.dispatch(up.clone()).unwrap_err().reason.to_string(),
         "end the filter first: this could pass Nodes it hides"
     );
     session.dispatch(Intent::ToggleFilter).unwrap();

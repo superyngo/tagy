@@ -5,6 +5,7 @@
 //! Breadcrumb and Detail panel content. Raw pane, Problems, and
 //! Resource-request fields are later work.
 
+use crate::reason::Reason;
 pub use crate::tree::node::{DeclarationKind, NodeId};
 use crate::tree::node::{LeafKind, NodeKind};
 use crate::tree::search;
@@ -89,7 +90,7 @@ pub enum RepairRow {
 pub struct TextError {
     pub line: usize,
     pub column: usize,
-    pub message: String,
+    pub reason: Reason,
 }
 
 /// One line, without its line break.
@@ -103,7 +104,7 @@ pub struct RawLine {
     pub selected: bool,
     /// The first error on it, found by the last `Apply` or when the file was
     /// opened.
-    pub error: Option<String>,
+    pub error: Option<Reason>,
 }
 
 /// The search and what it found.

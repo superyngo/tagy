@@ -14,18 +14,17 @@
 //! [`apply_structural`].
 
 use crate::history::{text_change, Change};
+use crate::reason::Reason;
 use crate::syntax::xml;
 use crate::tree::node::{LeafKind, Node, NodeId, NodeKind};
 use crate::tree::project;
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::ops::Range;
 
-/// Why an edit was refused (§Edit pipeline: "refused with a reason"). One
-/// reason string, not a typed enum of every failure mode — M2 has too few
-/// distinct failure shapes to need one yet.
+/// Why an edit was refused (§Edit pipeline: "refused with a reason").
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct Refusal {
-    pub message: String,
+    pub reason: Reason,
 }
 
 /// One text replacement, by its place before the edit.
@@ -76,7 +75,7 @@ pub(crate) fn apply(
     path: &[usize],
     tags_only: bool,
     splices: Vec<Splice>,
-    allow: impl Fn(&NodeKind, &NodeKind) -> Result<(), String>,
+    allow: impl Fn(&NodeKind, &NodeKind) -> Result<(), Reason>,
 ) -> Result<Edit, Refusal> {
     let (&index, parent_path) = path.split_last().expect("a path to a Node is never empty");
     let run = Run {
@@ -96,9 +95,9 @@ pub(crate) fn apply(
     } else if assign_ids(&mut new, &document_order_ids(old)) {
         assert_same_shape_except(old, &new, target.id, &allow)
     } else {
-        Err("this would add or remove other Nodes".to_string())
+        Err(Reason::OtherNodes)
     };
-    checked.map_err(|message| Refusal { message })?;
+    checked.map_err(|reason| Refusal { reason })?;
     Ok(Edit {
         run,
         splices,
@@ -508,9 +507,7 @@ pub(crate) fn reparse(text: &str) -> Result<Vec<Node>, Refusal> {
 fn reparse_within(text: &str, max_depth: usize) -> Result<Vec<Node>, Refusal> {
     let result = xml::parse_within(text, max_depth);
     if let Some(err) = result.error {
-        return Err(Refusal {
-            message: err.message,
-        });
+        return Err(Refusal { reason: err.reason });
     }
     Ok(project::project(&xml::syntax_node(result.green)).0)
 }
@@ -568,19 +565,23 @@ pub(crate) fn assert_same_shape_except(
     old: &[Node],
     new: &[Node],
     target: NodeId,
-    allow: &dyn Fn(&NodeKind, &NodeKind) -> Result<(), String>,
-) -> Result<(), String> {
+    allow: &dyn Fn(&NodeKind, &NodeKind) -> Result<(), Reason>,
+) -> Result<(), Reason> {
     if old.len() != new.len() {
-        return Err("the edit changed the number of sibling Nodes".to_string());
+        return Err(Reason::Internal(
+            "the edit changed the number of sibling Nodes".into(),
+        ));
     }
     for (o, n) in old.iter().zip(new.iter()) {
         if o.id != n.id {
-            return Err("the edit changed Node order or identity".to_string());
+            return Err(Reason::Internal(
+                "the edit changed Node order or identity".into(),
+            ));
         }
         if o.id == target {
             allow(&o.kind, &n.kind)?;
         } else {
-            same_kind(&o.kind, &n.kind)?;
+            same_kind(&o.kind, &n.kind).map_err(Reason::Internal)?;
         }
         assert_same_shape_except(&o.children, &n.children, target, allow)?;
     }
@@ -773,7 +774,7 @@ pub(crate) fn apply_structural(
 /// it was: two texts that now touch have become one.
 pub(crate) fn joins_texts() -> Refusal {
     Refusal {
-        message: "this would join two texts into one".to_string(),
+        reason: Reason::JoinsTexts,
     }
 }
 

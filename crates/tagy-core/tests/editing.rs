@@ -108,7 +108,7 @@ fn undo_and_redo_restore_text_ids_rows_and_selection_for_every_edit() {
         let intent = edit(&session);
         session
             .dispatch(intent)
-            .unwrap_or_else(|e| panic!("{name}: {}", e.message));
+            .unwrap_or_else(|e| panic!("{name}: {}", e.reason));
         let after = state(&session);
         assert_ne!(session.serialize(), MIXED, "{name} changed nothing");
         selected_row(&session);
@@ -139,7 +139,10 @@ fn undo_and_redo_refuse_when_there_is_nothing_to_do() {
         (Intent::Undo, "nothing to undo"),
         (Intent::Redo, "nothing to redo"),
     ] {
-        assert_eq!(session.dispatch(intent).unwrap_err().message, reason);
+        assert_eq!(
+            session.dispatch(intent).unwrap_err().reason.to_string(),
+            reason
+        );
     }
 }
 
@@ -773,7 +776,11 @@ fn a_value_switches_quotes_only_when_it_has_to() {
     let a = id(&session, "a k=\"1\"");
     let both = set("k", "it's \"it\"")(a);
     let err = session.dispatch(both).unwrap_err();
-    assert!(err.message.contains("&quot;"), "{}", err.message);
+    assert!(
+        err.reason.to_string().contains("&quot;"),
+        "{}",
+        err.reason.to_string()
+    );
     assert_eq!(session.serialize(), "<r><a k='1'/></r>");
 }
 
@@ -856,7 +863,7 @@ fn a_refusal_says_what_to_type_instead() {
     for (intent, expected) in cases {
         let mut session = open_typed();
         let refusal = session.dispatch(intent.clone()).expect_err("a refusal");
-        assert_eq!(refusal.message, expected, "{intent:?}");
+        assert_eq!(refusal.reason.to_string(), expected, "{intent:?}");
         assert_eq!(session.serialize(), TYPED);
         assert!(!session.snapshot(0..0).can_undo);
     }
@@ -880,7 +887,7 @@ fn a_move_that_would_join_texts_says_so() {
     let c = id(&session, "c");
     let refusal = session.dispatch(Intent::Move(c, MoveDirection::Up));
     assert_eq!(
-        refusal.unwrap_err().message,
+        refusal.unwrap_err().reason.to_string(),
         "this would join two texts into one"
     );
 }
@@ -1027,7 +1034,7 @@ fn blank_text_cannot_move_outside_the_root() {
                     .dispatch(Intent::MoveTo(blank, target.id, position))
                     .unwrap_err();
                 assert_eq!(
-                    refused.message,
+                    refused.reason.to_string(),
                     "text cannot stand outside the root Element"
                 );
                 assert_eq!(state(&session), before);
@@ -1071,7 +1078,7 @@ fn a_refused_content_edit_changes_nothing() {
         let node = select(&mut session, row);
         let before = state(&session);
         let refusal = session.dispatch(edit(node)).unwrap_err();
-        assert_eq!(refusal.message, reason, "{row}");
+        assert_eq!(refusal.reason.to_string(), reason, "{row}");
         assert_eq!(state(&session), before, "{row}");
         // The step that could be redone still can be.
         let snapshot = session.snapshot(0..0);

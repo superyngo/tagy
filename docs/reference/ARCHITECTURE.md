@@ -48,6 +48,9 @@ No `tagy-tauri` yet — it lands with the plan that first needs it.
   a byte order mark is kept aside) and `bytes` gives them back; `uses_crlf` says how the file ends its
   lines; `check_new_attribute` checks a name before its value is asked for. **Intent**, **Snapshot** and
   `Refusal` can be serialized with `serde`, for a host in another language (M27).
+- `src/reason.rs`: why something was refused or is not well-formed, as a `Reason`. `Reason::text` tells it
+  in a `Language`, English or Traditional Chinese; both stand in one `match`, so none can be missing. The
+  host chooses the language. `Reason::Internal` is for what no key or click can cause, always in English.
 - `src/edit.rs`: the Edit pipeline mechanism (§Edit pipeline). An edit is worked
   out first and made after (M24). `parse_run` parses only a `Run`: the few siblings the edit touches,
   wrapped in an Element of their own. For a change to an Element's tags that is the tags without the

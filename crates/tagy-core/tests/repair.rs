@@ -8,7 +8,7 @@ fn open(text: &str) -> Session {
 
 fn put(session: &mut Session, intent: Intent) {
     if let Err(refusal) = session.dispatch(intent) {
-        panic!("{}", refusal.message);
+        panic!("{}", refusal.reason);
     }
 }
 
@@ -27,7 +27,7 @@ fn repair(session: &Session) -> RepairPane {
 fn shown(repair: &RepairPane) -> Vec<String> {
     (repair.rows.iter())
         .map(|row| match row {
-            RepairRow::Error(e) => format!("✖ {}:{} {}", e.line, e.column, e.message),
+            RepairRow::Error(e) => format!("✖ {}:{} {}", e.line, e.column, e.reason),
             RepairRow::Old { line, text, .. } => format!("- {line} {text}"),
             RepairRow::New { line, text, .. } => format!("+ {line} {text}"),
         })
@@ -38,7 +38,7 @@ fn shown(repair: &RepairPane) -> Vec<String> {
 fn check(text: &str, errors: &[&str], repaired: &str) {
     let mut session = open(text);
     let found: Vec<_> = (session.errors().iter())
-        .map(|error| format!("{} {}", error.column, error.message))
+        .map(|error| format!("{} {}", error.column, error.reason))
         .collect();
     assert_eq!(found, errors, "{text}");
     assert_eq!(repair(&session).errors, errors.len());
@@ -211,7 +211,7 @@ fn an_error_without_a_sure_fix_opens_the_text_at_once() {
             "{text:?}"
         );
         assert_eq!(raw.caret_line, line - 1);
-        assert_eq!(raw.lines[line - 1].error.as_ref(), Some(&errors[0].message));
+        assert_eq!(raw.lines[line - 1].error.as_ref(), Some(&errors[0].reason));
         assert!(session.dispatch(Intent::ShowTree).is_err());
         assert!(session.dispatch(Intent::Apply).is_err());
         // Written by hand.
@@ -362,7 +362,10 @@ fn nothing_else_happens_while_it_waits() {
         Intent::Apply,
     ] {
         let refusal = session.dispatch(intent).unwrap_err();
-        assert_eq!(refusal.message, "accept or decline the changes first");
+        assert_eq!(
+            refusal.reason.to_string(),
+            "accept or decline the changes first"
+        );
     }
     assert_eq!(session.serialize(), BROKEN);
     let mut session = open("<a/>");

@@ -34,6 +34,7 @@
 use crate::buffer::Buffer;
 use crate::edit::{self, children_at, node_at, Edit, Refusal, Run, Splice};
 use crate::history::{History, Part};
+use crate::reason::Reason;
 use crate::repair::{self, Repair};
 use crate::snapshot::{
     Crumb, Detail, DetailBody, RawLine, RawPane, SearchState, Selection, Snapshot, TextError,
@@ -331,17 +332,17 @@ impl Session {
             return Ok(());
         }
         let first = errors.list.first();
-        let message = first.map_or(error.message, |(_, first)| {
-            format!("line {}: {}", first.line, first.message)
+        let reason = first.map_or(error.reason, |(_, first)| {
+            Reason::AtLine(first.line, Box::new(first.reason.clone()))
         });
         self.mark(errors);
-        Err(refusal(message))
+        Err(refusal(reason))
     }
 
     /// Shows the **Raw pane** with `errors` marked.
     fn mark(&mut self, errors: repair::Errors) {
         let list = errors.list.into_iter();
-        let list = list.map(|(at, error)| (at, error.message)).collect();
+        let list = list.map(|(at, error)| (at, error.reason)).collect();
         let text = &self.text;
         self.raw.get_or_insert_with(|| Buffer::new(text)).mark(list);
     }
@@ -381,7 +382,7 @@ impl Session {
         if self.repair.is_some() {
             let answers = matches!(intent, Intent::AcceptRepair | Intent::DeclineRepair);
             if !answers {
-                return Err(refusal("accept or decline the changes first"));
+                return Err(refusal(Reason::AcceptOrDeclineFirst));
             }
         }
         if intent.edits_tree() {
@@ -426,9 +427,7 @@ impl Session {
             Intent::Unwrap(id) => self.unwrap(id),
             Intent::Remark(ids) => self.remark(ids),
             Intent::Unremark(id) => self.unremark(id),
-            Intent::Move(..) if self.filter().is_some() => Err(refusal(
-                "end the filter first: this could pass Nodes it hides",
-            )),
+            Intent::Move(..) if self.filter().is_some() => Err(refusal(Reason::EndFilterFirst)),
             Intent::Move(id, direction) => self.mv(id, direction),
             Intent::MoveTo(id, target, position) => self.move_to(id, target, position),
             Intent::Undo if self.undo_typed(false) => Ok(()),
@@ -438,7 +437,7 @@ impl Session {
                 let (selected, place) = self
                     .history
                     .undo(&mut self.text, &mut self.nodes, &self.search)
-                    .ok_or_else(|| refusal("nothing to undo"))?;
+                    .ok_or_else(|| refusal(Reason::NothingToUndo))?;
                 let place = place.clone();
                 self.show_selected_comment(&place, selected);
                 self.check();
@@ -454,7 +453,7 @@ impl Session {
                 let (selected, place) = self
                     .history
                     .redo(&mut self.text, &mut self.nodes, &self.search)
-                    .ok_or_else(|| refusal("nothing to redo"))?;
+                    .ok_or_else(|| refusal(Reason::NothingToRedo))?;
                 let place = place.clone();
                 self.show_selected_comment(&place, selected);
                 self.check();
@@ -501,7 +500,7 @@ impl Session {
             Intent::EditBuffer(range, text) => {
                 let buffer = self.raw.as_mut().ok_or_else(no_raw_pane)?;
                 if !buffer.edit(&self.text, range, &text) {
-                    return Err(refusal("no such place in the text"));
+                    return Err(refusal(Reason::NoSuchPlace));
                 }
                 self.select_at_caret();
                 Ok(())
@@ -534,9 +533,7 @@ impl Session {
     /// Refuses while something typed in the **Raw pane** is not applied.
     fn check_applied(&self) -> Result<(), Refusal> {
         match &self.raw {
-            Some(buffer) if buffer.is_changed() => {
-                Err(refusal("apply or cancel the changes to the text first"))
-            }
+            Some(buffer) if buffer.is_changed() => Err(refusal(Reason::ApplyFirst)),
             _ => Ok(()),
         }
     }
@@ -544,7 +541,7 @@ impl Session {
     fn show_tree(&mut self) -> Result<(), Refusal> {
         self.check_applied()?;
         if !self.has_tree() {
-            return Err(refusal("there is no tree until the errors are fixed"));
+            return Err(refusal(Reason::NoTree));
         }
         self.raw = None;
         // The Raw pane selects Nodes without opening the tree around them.
@@ -699,7 +696,7 @@ impl Session {
     fn step(&mut self, forward: bool) -> Result<(), Refusal> {
         let total = search::total(&self.nodes);
         if total == 0 {
-            return Err(refusal("no match"));
+            return Err(refusal(Reason::NoMatch));
         }
         let path = self.selected.and_then(|id| self.locate(id).ok());
         let number = match (path, forward) {
@@ -942,7 +939,7 @@ impl Session {
         if edit::is_at(&self.nodes, &self.selected_path, id) {
             return Ok(self.selected_path.clone());
         }
-        edit::locate(&self.nodes, id).ok_or_else(|| refusal("no such Node"))
+        edit::locate(&self.nodes, id).ok_or_else(|| refusal(Reason::NoSuchNode))
     }
 
     /// What to select once `edit` has taken away the siblings `gone`: the
@@ -984,26 +981,28 @@ impl Session {
         let path = self.locate(id)?;
         let NodeKind::Leaf(LeafKind::Text { cdata, span, .. }) = &node_at(&self.nodes, &path).kind
         else {
-            return Err(refusal("EditText targets a Text node"));
+            return Err(refusal(Reason::Internal(
+                "EditText targets a Text node".into(),
+            )));
         };
         let (span, is_cdata) = (span.clone(), *cdata);
         if is_cdata && new_content.contains("]]>") {
-            return Err(refusal("a CDATA section's content cannot contain ']]>'"));
+            return Err(refusal(Reason::CdataEnd));
         }
         if !is_cdata && new_content.contains('<') {
-            return Err(refusal("write < as &lt;"));
+            return Err(refusal(Reason::WriteLt));
         }
         if !is_cdata && new_content.is_empty() {
-            return Err(refusal("text cannot be empty; delete it instead"));
+            return Err(refusal(Reason::EmptyText));
         }
         self.edit_content(&path, span, new_content, |old, new| match (old, new) {
             (
                 NodeKind::Leaf(LeafKind::Text { cdata: oc, .. }),
                 NodeKind::Leaf(LeafKind::Text { cdata: nc, .. }),
             ) if oc == nc => Ok(()),
-            _ => {
-                Err("EditText must keep the Node a Text node with the same CDATA-ness".to_string())
-            }
+            _ => Err(Reason::Internal(
+                "EditText must keep the Node a Text node with the same CDATA-ness".into(),
+            )),
         })
     }
 
@@ -1014,7 +1013,7 @@ impl Session {
         path: &[usize],
         range: Range<usize>,
         text: String,
-        allow: impl Fn(&NodeKind, &NodeKind) -> Result<(), String>,
+        allow: impl Fn(&NodeKind, &NodeKind) -> Result<(), Reason>,
     ) -> Result<(), Refusal> {
         let splices = vec![Splice { range, text }];
         let edit = edit::apply(&self.text, &self.nodes, path, false, splices, allow)?;
@@ -1034,7 +1033,9 @@ impl Session {
             ..
         } = &node_at(&self.nodes, &path).kind
         else {
-            return Err(refusal("RenameTag targets an Element"));
+            return Err(refusal(Reason::Internal(
+                "RenameTag targets an Element".into(),
+            )));
         };
         check_name(&new_tag)?;
         let splices = std::iter::once(open_tag_name_span)
@@ -1053,9 +1054,9 @@ impl Session {
                     ..
                 },
             ) if oa == na && nt == &new_tag => Ok(()),
-            _ => {
-                Err("RenameTag must keep the Node an Element with the same Attributes".to_string())
-            }
+            _ => Err(Reason::Internal(
+                "RenameTag must keep the Node an Element with the same Attributes".into(),
+            )),
         };
         let edit = edit::apply(&self.text, &self.nodes, &path, true, splices, allow)?;
         self.commit(edit, self.selected);
@@ -1075,9 +1076,7 @@ impl Session {
             _ => '"',
         };
         let quote = match (value.contains('"'), value.contains('\'')) {
-            (true, true) => return Err(refusal(
-                "an Attribute value cannot contain both ' and \", write one as &apos; or &quot;",
-            )),
+            (true, true) => return Err(refusal(Reason::BothQuotes)),
             (true, false) => '\'',
             (false, true) => '"',
             (false, false) => quote,
@@ -1134,13 +1133,11 @@ impl Session {
     ) -> Result<(), Refusal> {
         let (path, mut attributes, spans, _) = self.attributes_of(id, "RenameAttribute")?;
         let Some(index) = attributes.iter().position(|(n, _)| *n == old_name) else {
-            return Err(refusal(format!("no such Attribute '{old_name}'")));
+            return Err(refusal(Reason::NoSuchAttribute(old_name)));
         };
         check_name(&new_name)?;
         if old_name != new_name && attributes.iter().any(|(n, _)| *n == new_name) {
-            return Err(refusal(format!(
-                "Attribute '{new_name}' already exists on this Element"
-            )));
+            return Err(refusal(Reason::AttributeExists(new_name)));
         }
         attributes[index].0 = new_name.clone();
         self.edit_open_tag(
@@ -1166,7 +1163,9 @@ impl Session {
             ..
         } = &node_at(&self.nodes, &path).kind
         else {
-            return Err(refusal(format!("{intent_name} targets an Element")));
+            return Err(refusal(Reason::Internal(format!(
+                "{intent_name} targets an Element"
+            ))));
         };
         let spans = project::attribute_spans(&self.text, open_tag_span.clone());
         Ok((path, attributes.clone(), spans, open_tag_name_span.end))
@@ -1191,9 +1190,9 @@ impl Session {
                     ..
                 },
             ) if ot == nt && na == &attributes => Ok(()),
-            _ => Err(format!(
+            _ => Err(Reason::Internal(format!(
                 "{intent_name} must keep the Node an Element with the same tag"
-            )),
+            ))),
         };
         let splices = vec![Splice { range, text }];
         let edit = edit::apply(&self.text, &self.nodes, path, true, splices, allow)?;
@@ -1209,10 +1208,12 @@ impl Session {
         let path = self.locate(id)?;
         let NodeKind::Leaf(LeafKind::Comment { span, .. }) = &node_at(&self.nodes, &path).kind
         else {
-            return Err(refusal("EditComment targets a Comment"));
+            return Err(refusal(Reason::Internal(
+                "EditComment targets a Comment".into(),
+            )));
         };
         if new_content.contains("--") || new_content.ends_with('-') {
-            return Err(refusal("a comment cannot contain -- or end in -"));
+            return Err(refusal(Reason::BadComment));
         }
         self.edit_content(&path, span.clone(), new_content, |old, new| {
             match (old, new) {
@@ -1220,7 +1221,9 @@ impl Session {
                     NodeKind::Leaf(LeafKind::Comment { .. }),
                     NodeKind::Leaf(LeafKind::Comment { .. }),
                 ) => Ok(()),
-                _ => Err("EditComment must keep the Node a Comment".to_string()),
+                _ => Err(Reason::Internal(
+                    "EditComment must keep the Node a Comment".into(),
+                )),
             }
         })
     }
@@ -1235,7 +1238,9 @@ impl Session {
         let path = self.locate(id)?;
         let NodeKind::Leaf(LeafKind::Declaration { span, .. }) = &node_at(&self.nodes, &path).kind
         else {
-            return Err(refusal("EditDeclaration targets a Declaration"));
+            return Err(refusal(Reason::Internal(
+                "EditDeclaration targets a Declaration".into(),
+            )));
         };
         self.edit_content(&path, span.clone(), new_content, |old, new| {
             match (old, new) {
@@ -1243,9 +1248,7 @@ impl Session {
                     NodeKind::Leaf(LeafKind::Declaration { kind: ok, .. }),
                     NodeKind::Leaf(LeafKind::Declaration { kind: nk, .. }),
                 ) if ok == nk => Ok(()),
-                _ => Err(
-                    "EditDeclaration must keep the Node a Declaration of the same kind".to_string(),
-                ),
+                _ => Err(Reason::OtherDeclaration),
             }
         })
     }
@@ -1266,8 +1269,8 @@ impl Session {
         text: String,
     ) -> Result<(), Refusal> {
         let (offset, parent_path, index, text) = self.placed_insert(target, position, text)?;
-        if let Some(message) = xml::content_error(&text, parent_path.len()) {
-            return Err(refusal(message));
+        if let Some(reason) = xml::content_error(&text, parent_path.len()) {
+            return Err(refusal(reason));
         }
         let first_new_id = self.next_id;
         let edit = edit::apply_structural(
@@ -1382,7 +1385,7 @@ impl Session {
                 .filter(|n| matches!(n.kind, NodeKind::Element { .. }))
                 .count();
             if root_elements <= 1 {
-                return Err(refusal("cannot delete the document's only root Element"));
+                return Err(refusal(Reason::DeleteRoot));
             }
         }
 
@@ -1479,7 +1482,7 @@ impl Session {
         let mut parent_path = self.locate(target)?;
         let node = node_at(&self.nodes, &parent_path);
         if !matches!(node.kind, NodeKind::Element { .. }) {
-            return Err(refusal("only an Element can be unwrapped"));
+            return Err(refusal(Reason::UnwrapLeaf));
         }
         let span = node.span.clone();
         let inner: String = node
@@ -1490,9 +1493,7 @@ impl Session {
 
         let index = parent_path.pop().expect("path to a Node is never empty");
         if parent_path.is_empty() {
-            return Err(refusal(
-                "cannot unwrap a top-level Node, the document needs exactly one root Element",
-            ));
+            return Err(refusal(Reason::UnwrapRoot));
         }
 
         let edit = edit::apply_structural(
@@ -1526,7 +1527,9 @@ impl Session {
     /// is a top-level document's only root Element.
     fn remark(&mut self, targets: Vec<NodeId>) -> Result<(), Refusal> {
         if targets.is_empty() {
-            return Err(refusal("Remark needs at least one target"));
+            return Err(refusal(Reason::Internal(
+                "Remark needs at least one target".into(),
+            )));
         }
 
         let mut parent_path: Option<Vec<usize>> = None;
@@ -1540,7 +1543,11 @@ impl Session {
             match &parent_path {
                 None => parent_path = Some(path),
                 Some(p) if *p == path => {}
-                _ => return Err(refusal("Remark targets must be adjacent siblings")),
+                _ => {
+                    return Err(refusal(Reason::Internal(
+                        "Remark targets must be adjacent siblings".into(),
+                    )))
+                }
             }
             entries.push((index, span, is_element));
         }
@@ -1564,7 +1571,9 @@ impl Session {
             .skip(min_index)
         {
             if !named.contains(&index) && !edit::is_hidden_whitespace(sibling) {
-                return Err(refusal("Remark targets must be adjacent siblings"));
+                return Err(refusal(Reason::Internal(
+                    "Remark targets must be adjacent siblings".into(),
+                )));
             }
         }
 
@@ -1575,7 +1584,7 @@ impl Session {
                 .filter(|n| matches!(n.kind, NodeKind::Element { .. }))
                 .count();
             if root_elements <= 1 {
-                return Err(refusal("cannot remark the document's only root Element"));
+                return Err(refusal(Reason::RemarkRoot));
             }
         }
 
@@ -1583,9 +1592,7 @@ impl Session {
         let end = entries.last().expect("entries is non-empty").1.end;
         let inner = self.text[start..end].to_string();
         if inner.contains("--") {
-            return Err(refusal(
-                "this already holds a comment or --, so it cannot become a comment",
-            ));
+            return Err(refusal(Reason::RemarkComment));
         }
 
         let first_new_id = self.next_id;
@@ -1615,14 +1622,16 @@ impl Session {
         let mut parent_path = self.locate(target)?;
         let node = node_at(&self.nodes, &parent_path);
         let NodeKind::Leaf(LeafKind::Comment { span: content, .. }) = &node.kind else {
-            return Err(refusal("Unremark targets a Comment"));
+            return Err(refusal(Reason::Internal(
+                "Unremark targets a Comment".into(),
+            )));
         };
         let (span, content_span) = (node.span.clone(), content.clone());
         let inner = self.text[content_span].to_string();
         let markup = inner.contains('<');
         let index = parent_path.pop().expect("path to a Node is never empty");
-        if let Some(message) = xml::content_error(&inner, parent_path.len()) {
-            return Err(refusal(message));
+        if let Some(reason) = xml::content_error(&inner, parent_path.len()) {
+            return Err(refusal(reason));
         }
 
         let first_new_id = self.next_id;
@@ -1637,7 +1646,7 @@ impl Session {
         )
         .map_err(|_| match markup {
             true => cannot_stand(&parent_path),
-            false => refusal("this comment holds no markup"),
+            false => refusal(Reason::NoMarkup),
         })?;
         let selected = first_new(&edit, index, first_new_id)
             .or_else(|| self.selection_after_removal(&edit, index..index + 1));
@@ -1713,8 +1722,8 @@ impl Session {
         }
         .ok_or_else(|| {
             refusal(match direction {
-                MoveDirection::Up => "already the first among its siblings",
-                MoveDirection::Down => "already the last among its siblings",
+                MoveDirection::Up => Reason::AlreadyFirst,
+                MoveDirection::Down => Reason::AlreadyLast,
             })
         })?;
 
@@ -1824,23 +1833,21 @@ impl Session {
         position: InsertPosition,
     ) -> Result<(), Refusal> {
         if moved == target {
-            return Err(refusal("cannot move a Node to itself"));
+            return Err(refusal(Reason::MoveToItself));
         }
         let moved_path = self.locate(moved)?;
         let target_path_before = self.locate(target)?;
         let moved_node = node_at(&self.nodes, &moved_path);
         let moved_span = moved_node.span.clone();
         if target_path_before.starts_with(moved_path.as_slice()) {
-            return Err(refusal(
-                "cannot move a Node into itself or its own descendant",
-            ));
+            return Err(refusal(Reason::MoveIntoItself));
         }
         // Spaces there would parse, but are no Node that could keep the ID.
         let beside_root = target_path_before.len() == 1 && position != InsertPosition::Inside;
         let is_blank = matches!(&moved_node.kind,
             NodeKind::Leaf(LeafKind::Text { content, cdata: false, .. }) if content.trim().is_empty());
         if beside_root && is_blank {
-            return Err(refusal("text cannot stand outside the root Element"));
+            return Err(refusal(Reason::TextBesideRoot));
         }
 
         let mut src_parent_path = moved_path;
@@ -1855,7 +1862,7 @@ impl Session {
                 .filter(|n| matches!(n.kind, NodeKind::Element { .. }))
                 .count();
             if root_elements <= 1 {
-                return Err(refusal("cannot move the document's only root Element"));
+                return Err(refusal(Reason::MoveRoot));
             }
         }
 
@@ -1942,8 +1949,11 @@ impl Session {
         blank_lines: &str,
         carried_old: &[Node],
     ) -> Result<Edit, Refusal> {
-        let target_path = edit::locate(&self.nodes, target)
-            .ok_or_else(|| refusal("the move target was lost by removing the moved Node"))?;
+        let target_path = edit::locate(&self.nodes, target).ok_or_else(|| {
+            refusal(Reason::Internal(
+                "the move target was lost by removing the moved Node".into(),
+            ))
+        })?;
         let target_node = node_at(&self.nodes, &target_path);
         let (offset, dest_parent_path, dest_old_range) =
             insert_position(target_node, target_path, position)?;
@@ -2052,7 +2062,7 @@ impl Session {
             start: place.start,
             text: buffer.text(&self.text)[place.clone()].to_string(),
             selected,
-            error: buffer.error_in(&place).map(str::to_string),
+            error: buffer.error_in(&place).cloned(),
         })
     }
 
@@ -2152,7 +2162,7 @@ impl Session {
         let (_, attributes, ..) = self.attributes_of(element, "SetAttribute")?;
         check_name(name)?;
         if attributes.iter().any(|(n, _)| n == name) {
-            return Err(refusal(format!("'{name}' is already here; edit its value")));
+            return Err(refusal(Reason::AttributeHere(name.to_string())));
         }
         Ok(())
     }
@@ -2165,7 +2175,7 @@ impl Session {
     /// the clipboard itself. Not an Intent — `dispatch`'s
     /// `Result<(), Refusal>` has nowhere to carry the returned text.
     pub fn copy(&self, target: NodeId) -> Result<String, Refusal> {
-        let node = find(&self.nodes, target).ok_or_else(|| refusal("no such Node"))?;
+        let node = find(&self.nodes, target).ok_or_else(|| refusal(Reason::NoSuchNode))?;
         Ok(self.text[node.span.clone()].to_string())
     }
 
@@ -2179,7 +2189,7 @@ impl Session {
     /// asymmetry §Extent states.
     pub fn cut(&mut self, target: NodeId) -> Result<String, Refusal> {
         if self.repair.is_some() {
-            return Err(refusal("accept or decline the changes first"));
+            return Err(refusal(Reason::AcceptOrDeclineFirst));
         }
         self.check_applied()?;
         let text = self.copy(target)?;
@@ -2216,27 +2226,25 @@ impl Session {
 }
 
 fn no_repair() -> Refusal {
-    refusal("there is no change to accept or decline")
+    refusal(Reason::NoRepair)
 }
 
 fn no_raw_pane() -> Refusal {
-    refusal("show the text first")
+    refusal(Reason::NoRawPane)
 }
 
-fn refusal(message: impl Into<String>) -> Refusal {
-    Refusal {
-        message: message.into(),
-    }
+fn refusal(reason: Reason) -> Refusal {
+    Refusal { reason }
 }
 
 /// Refuses what cannot be a tag or an **Attribute** name. For a host that
 /// asks for the name first and the value after it.
 pub fn check_name(name: &str) -> Result<(), Refusal> {
     if name.is_empty() {
-        return Err(refusal("a name cannot be empty"));
+        return Err(refusal(Reason::EmptyName));
     }
     if !xml::is_name(name) {
-        return Err(refusal(format!("not a valid name: '{name}'")));
+        return Err(refusal(Reason::BadName(name.to_string())));
     }
     Ok(())
 }
@@ -2244,9 +2252,9 @@ pub fn check_name(name: &str) -> Result<(), Refusal> {
 /// Why well-formed content was refused among the children of `parent_path`.
 fn cannot_stand(parent_path: &[usize]) -> Refusal {
     refusal(if parent_path.is_empty() {
-        "beside the root Element only comments and declarations can stand"
+        Reason::OnlyMiscBesideRoot
     } else {
-        "text here would join the text beside it; edit that text instead"
+        Reason::TextBesideText
     })
 }
 
@@ -2293,11 +2301,9 @@ fn insert_position(
                     close_tag_name_span: None,
                     ..
                 } => {
-                    return Err(refusal(format!(
-                        "nothing can go inside <{tag}/>; it would have to be <{tag}></{tag}>"
-                    )));
+                    return Err(refusal(Reason::NothingInside(tag.clone())));
                 }
-                _ => return Err(refusal("only an Element can hold other Nodes")),
+                _ => return Err(refusal(Reason::InsideLeaf)),
             };
             // The close tag's Name is always immediately preceded by `</`
             // (XML's ETag grammar allows no whitespace there), so its

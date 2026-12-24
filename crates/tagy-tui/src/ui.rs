@@ -320,7 +320,10 @@ fn repair_lines(rows: &[RepairRow], width: usize, palette: &Palette) -> Vec<Line
             let mut spans = vec![Span::raw(start)];
             let (text, changed, new) = match row {
                 RepairRow::Error(error) => {
-                    spans.push(Span::styled(fit(&error.message, room), Modifier::BOLD));
+                    spans.push(Span::styled(
+                        fit(&error.reason.to_string(), room),
+                        Modifier::BOLD,
+                    ));
                     lines.push(Line::from(spans));
                     continue;
                 }

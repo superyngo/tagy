@@ -28,7 +28,7 @@ fn text(session: &Session) -> String {
 fn put(session: &mut Session, intent: Intent) {
     let shown = format!("{intent:?}");
     if let Err(refusal) = session.dispatch(intent) {
-        panic!("{shown}: {}", refusal.message);
+        panic!("{shown}: {}", refusal.reason);
     }
 }
 
@@ -141,7 +141,7 @@ fn until_apply_or_cancel_the_document_cannot_be_edited() {
     for intent in refused {
         let refusal = session.dispatch(intent).unwrap_err();
         assert_eq!(
-            refusal.message,
+            refusal.reason.to_string(),
             "apply or cancel the changes to the text first"
         );
     }

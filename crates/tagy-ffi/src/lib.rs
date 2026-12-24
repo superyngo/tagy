@@ -11,8 +11,8 @@ use serde::Serialize;
 use serde_wasm_bindgen::{from_value, Serializer};
 use std::ops::Range;
 use tagy_core::{
-    Intent, LoadError, NodeId, RawPane, Refusal, RepairPane, RepairRow, SearchState, Selection,
-    Snapshot, ViewRow,
+    Intent, Language, LoadError, NodeId, RawPane, Reason, Refusal, RepairPane, RepairRow,
+    SearchState, Selection, Snapshot, ViewRow,
 };
 use wasm_bindgen::prelude::*;
 
@@ -80,7 +80,7 @@ impl Session {
     pub fn copy(&self, id: JsValue) -> Answer {
         match self.0.copy(from_value(id)?) {
             Ok(text) => Ok(text.into()),
-            Err(refusal) => send(&refusal),
+            Err(refusal) => send(&WireRefusal::from(refusal)),
         }
     }
 
@@ -107,6 +107,23 @@ impl Session {
     }
 }
 
+/// The language the reasons are told in.
+const LANGUAGE: Language = Language::English;
+
+/// `Refusal`, with its reason as a sentence.
+#[derive(Serialize)]
+struct WireRefusal {
+    message: String,
+}
+
+impl From<Refusal> for WireRefusal {
+    fn from(refusal: Refusal) -> Self {
+        Self {
+            message: refusal.reason.text(LANGUAGE),
+        }
+    }
+}
+
 /// `Snapshot`, with the places in it for JavaScript.
 #[derive(Serialize)]
 struct WireSnapshot {
@@ -119,7 +136,34 @@ struct WireSnapshot {
     search: Option<SearchState>,
     comments_hidden: bool,
     raw: Option<WireRawPane>,
-    repair: Option<RepairPane>,
+    repair: Option<WireRepairPane>,
+}
+
+#[derive(Serialize)]
+struct WireRepairPane {
+    rows: Vec<WireRepairRow>,
+    total_rows: usize,
+    errors: usize,
+    loading: bool,
+}
+
+#[derive(Serialize)]
+enum WireRepairRow {
+    Error {
+        line: usize,
+        column: usize,
+        message: String,
+    },
+    Old {
+        line: usize,
+        text: String,
+        changed: Vec<Range<usize>>,
+    },
+    New {
+        line: usize,
+        text: String,
+        changed: Vec<Range<usize>>,
+    },
 }
 
 #[derive(Serialize)]
@@ -159,18 +203,10 @@ impl Session {
             search,
             comments_hidden,
             raw,
-            mut repair,
+            repair,
         } = snapshot;
         for row in &mut rows {
             to_utf16(&row.text, &mut row.matches);
-        }
-        for row in repair.iter_mut().flat_map(|repair| &mut repair.rows) {
-            match row {
-                RepairRow::Error(_) => {}
-                RepairRow::Old { text, changed, .. } | RepairRow::New { text, changed, .. } => {
-                    to_utf16(text, changed);
-                }
-            }
         }
         WireSnapshot {
             rows,
@@ -182,7 +218,7 @@ impl Session {
             search,
             comments_hidden,
             raw: raw.map(|raw| self.wire_raw(raw)),
-            repair,
+            repair: repair.map(wire_repair),
         }
     }
 
@@ -207,7 +243,7 @@ impl Session {
                 .map(|line| WireRawLine {
                     text: line.text,
                     selected: line.selected,
-                    error: line.error,
+                    error: line.error.map(|reason| reason.text(LANGUAGE)),
                 })
                 .collect(),
             total_lines,
@@ -225,9 +261,55 @@ impl Session {
     fn offset(&self, line: usize, column: usize) -> Result<usize, Refusal> {
         (self.0.raw_line(line))
             .and_then(|line| Some(line.start + byte_at(&line.text, column)?))
-            .ok_or_else(|| Refusal {
-                message: "no such place in the text".into(),
+            .ok_or(Refusal {
+                reason: Reason::NoSuchPlace,
             })
+    }
+}
+
+fn wire_repair(repair: RepairPane) -> WireRepairPane {
+    let RepairPane {
+        rows,
+        total_rows,
+        errors,
+        loading,
+    } = repair;
+    let row = |row| match row {
+        RepairRow::Error(error) => WireRepairRow::Error {
+            line: error.line,
+            column: error.column,
+            message: error.reason.text(LANGUAGE),
+        },
+        RepairRow::Old {
+            line,
+            text,
+            mut changed,
+        } => {
+            to_utf16(&text, &mut changed);
+            WireRepairRow::Old {
+                line,
+                text,
+                changed,
+            }
+        }
+        RepairRow::New {
+            line,
+            text,
+            mut changed,
+        } => {
+            to_utf16(&text, &mut changed);
+            WireRepairRow::New {
+                line,
+                text,
+                changed,
+            }
+        }
+    };
+    WireRepairPane {
+        rows: rows.into_iter().map(row).collect(),
+        total_rows,
+        errors,
+        loading,
     }
 }
 
@@ -254,7 +336,7 @@ fn to_utf16(text: &str, places: &mut [Range<usize>]) {
 }
 
 fn refused(result: Result<(), Refusal>) -> Answer {
-    send(&result.err())
+    send(&result.err().map(WireRefusal::from))
 }
 
 /// As JSON would be: `null` for what is not there.

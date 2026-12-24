@@ -213,7 +213,7 @@ mod tests {
         assert!(
             result.error.is_none(),
             "unexpected parse error: {:?}",
-            result.error.map(|e| e.message)
+            result.error.map(|e| e.reason)
         );
         let (nodes, _next_id) = project(&xml::syntax_node(result.green));
         let view = View {

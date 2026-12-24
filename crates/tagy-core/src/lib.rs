@@ -1,6 +1,7 @@
 mod buffer;
 mod edit;
 mod history;
+mod reason;
 mod repair;
 mod session;
 mod snapshot;
@@ -8,6 +9,7 @@ mod syntax;
 mod tree;
 
 pub use edit::Refusal;
+pub use reason::{Language, Reason};
 pub use session::{check_name, InsertPosition, Intent, LoadError, MoveDirection, Session};
 pub use snapshot::{
     Crumb, DeclarationKind, Detail, DetailBody, Fold, NodeId, RawLine, RawPane, RepairPane,

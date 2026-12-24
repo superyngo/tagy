@@ -279,7 +279,7 @@ mod tests {
         assert!(
             result.error.is_none(),
             "unexpected parse error: {:?}",
-            result.error.map(|e| e.message)
+            result.error.map(|e| e.reason)
         );
         project(&xml::syntax_node(result.green)).0
     }

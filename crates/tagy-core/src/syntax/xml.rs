@@ -6,6 +6,7 @@
 //! SYSTEM/PUBLIC external id) kept as an opaque span.
 
 use super::{SyntaxKind, SyntaxKind::*, SyntaxNode};
+use crate::reason::Reason;
 use rowan::{GreenNode, GreenNodeBuilder};
 use std::ops::Range;
 
@@ -13,7 +14,7 @@ use std::ops::Range;
 #[derive(Debug, Clone)]
 pub struct XmlError {
     pub pos: usize,
-    pub message: String,
+    pub reason: Reason,
 }
 
 pub struct ParseResult {
@@ -58,19 +59,19 @@ pub fn faults(src: &str) -> (Vec<Fault>, Option<XmlError>) {
 }
 
 /// Why `src` cannot stand inside `depth` Elements, or `None` when it can.
-pub fn content_error(src: &str, depth: usize) -> Option<String> {
+pub fn content_error(src: &str, depth: usize) -> Option<Reason> {
     let mut p = Parser::new(src, MAX_DEPTH.saturating_sub(depth));
     p.builder.start_node(DOCUMENT.into());
     while !p.eof() {
         if p.starts_with("</") {
             let end = src[p.pos..].find('>').map_or(src.len(), |i| p.pos + i + 1);
-            return Some(format!("{} closes nothing here", &src[p.pos..end]));
+            return Some(Reason::ClosesNothingHere(src[p.pos..end].to_string()));
         }
         if p.content_item().is_err() {
             break;
         }
     }
-    p.error.map(|e| e.message)
+    p.error.map(|e| e.reason)
 }
 
 /// Whether `s` is a whole Name: a tag or an Attribute name.
@@ -223,18 +224,18 @@ impl<'a> Parser<'a> {
 
     /// Records the first well-formedness error only — once one error has
     /// aborted the parse, later positions are unreachable anyway.
-    fn error(&mut self, message: impl Into<String>) {
+    fn error(&mut self, reason: Reason) {
         if self.error.is_none() {
             self.error = Some(XmlError {
                 pos: self.pos,
-                message: message.into(),
+                reason,
             });
         }
     }
 
-    fn error_at(&mut self, pos: usize, message: impl Into<String>) {
+    fn error_at(&mut self, pos: usize, reason: Reason) {
         self.pos = pos;
-        self.error(message);
+        self.error(reason);
     }
 
     /// An error at `pos` that `new` in place of `range` takes away. `Ok` when
@@ -242,21 +243,20 @@ impl<'a> Parser<'a> {
     fn fault(
         &mut self,
         pos: usize,
-        message: impl Into<String>,
+        reason: Reason,
         range: Range<usize>,
         new: impl Into<String>,
     ) -> R {
-        let message = message.into();
         match &mut self.faults {
             Some(faults) => {
                 faults.push(Fault {
-                    error: XmlError { pos, message },
+                    error: XmlError { pos, reason },
                     fix: (range, new.into()),
                 });
                 Ok(())
             }
             None => {
-                self.error_at(pos, message);
+                self.error_at(pos, reason);
                 Err(())
             }
         }
@@ -300,7 +300,7 @@ impl<'a> Parser<'a> {
                 return Ok(());
             }
         }
-        self.error("expected a name");
+        self.error(Reason::ExpectedName);
         Err(())
     }
 
@@ -310,8 +310,8 @@ impl<'a> Parser<'a> {
             rest.starts_with('?') || rest.chars().next().is_some_and(|c| c.is_whitespace())
         });
         if has_xml_decl {
-            let message = "nothing can stand before the XML declaration, not even a space";
-            if blank > 0 && self.fault(0, message, 0..blank, "").is_err() {
+            let reason = Reason::BeforeXmlDeclaration;
+            if blank > 0 && self.fault(0, reason, 0..blank, "").is_err() {
                 return;
             }
             self.pos = blank;
@@ -328,7 +328,7 @@ impl<'a> Parser<'a> {
             let range = self.pos..self.pos + DOCTYPE.len();
             if written != DOCTYPE
                 && self
-                    .fault(self.pos, "write <!DOCTYPE in capitals", range, DOCTYPE)
+                    .fault(self.pos, Reason::DoctypeCapitals, range, DOCTYPE)
                     .is_err()
             {
                 return;
@@ -344,11 +344,11 @@ impl<'a> Parser<'a> {
             return;
         }
         if self.eof() {
-            self.error("missing root element");
+            self.error(Reason::NoRoot);
             return;
         }
         if !self.starts_with("<") || self.starts_with("</") {
-            self.error("expected the root element");
+            self.error(Reason::ExpectedRoot);
             return;
         }
         if self.element().is_err() {
@@ -358,7 +358,7 @@ impl<'a> Parser<'a> {
             return;
         }
         if !self.eof() {
-            self.error("content after the root element");
+            self.error(Reason::AfterRoot);
         }
     }
 
@@ -366,8 +366,8 @@ impl<'a> Parser<'a> {
     fn stray_end_tags(&mut self) -> R {
         while self.starts_with("</") {
             let end = self.pos + self.rest().find('>').map_or(self.rest().len(), |i| i + 1);
-            let message = format!("{} closes nothing", &self.src[self.pos..end]);
-            self.fault(self.pos, message, self.pos..end, "")?;
+            let reason = Reason::ClosesNothing(self.src[self.pos..end].to_string());
+            self.fault(self.pos, reason, self.pos..end, "")?;
             self.pos = end;
             self.misc_star()?;
         }
@@ -391,7 +391,7 @@ impl<'a> Parser<'a> {
                 break;
             }
             if self.eof() {
-                self.error("unterminated XML declaration");
+                self.error(Reason::UnterminatedXmlDeclaration);
                 self.builder.finish_node();
                 return Err(());
             }
@@ -411,8 +411,8 @@ impl<'a> Parser<'a> {
     }
 
     fn no_space(&mut self) -> R {
-        let message = "missing whitespace before the next attribute";
-        self.fault(self.pos, message, self.pos..self.pos, " ")
+        let reason = Reason::NoSpace;
+        self.fault(self.pos, reason, self.pos..self.pos, " ")
     }
 
     /// `before` is where the space before it starts.
@@ -427,10 +427,7 @@ impl<'a> Parser<'a> {
         let name = self.src[name_start..self.pos].to_string();
         let again = seen.contains(&name);
         if again && self.faults.is_none() {
-            self.error_at(
-                name_start,
-                format!("attribute '{name}' appears more than once"),
-            );
+            self.error_at(name_start, Reason::AttributeTwice(name.clone()));
             self.builder.finish_node();
             return Err(());
         }
@@ -444,7 +441,7 @@ impl<'a> Parser<'a> {
             let pos = self.pos;
             self.pos = name_end;
             let value = format!("=\"{name}\"");
-            self.fault(pos, "expected '=' in attribute", name_end..name_end, value)
+            self.fault(pos, Reason::ExpectedEquals, name_end..name_end, value)
         };
         self.builder.finish_node();
         value?;
@@ -453,8 +450,8 @@ impl<'a> Parser<'a> {
             if let Some(faults) = &mut self.faults {
                 faults.truncate(found);
             }
-            let message = format!("attribute '{name}' appears more than once");
-            return self.fault(name_start, message, before..self.pos, "");
+            let reason = Reason::AttributeTwice(name.clone());
+            return self.fault(name_start, reason, before..self.pos, "");
         }
         seen.push(name);
         Ok(())
@@ -472,7 +469,7 @@ impl<'a> Parser<'a> {
                         }
                         None => break,
                         Some(c) if c == q => break,
-                        Some('<') => self.escape("write < as &lt;", 1, "&lt;")?,
+                        Some('<') => self.escape(Reason::WriteLt, 1, "&lt;")?,
                         Some('&') => self.reference()?,
                         Some(c) => self.character(c)?,
                     }
@@ -483,7 +480,7 @@ impl<'a> Parser<'a> {
                     self.builder.token(STRING.into(), text);
                     Ok(())
                 } else {
-                    self.error("unterminated attribute value");
+                    self.error(Reason::UnterminatedValue);
                     Err(())
                 }
             }
@@ -497,8 +494,8 @@ impl<'a> Parser<'a> {
                     len -= 1;
                 }
                 let end = start + len;
-                let message = "attribute value must be quoted";
-                self.fault(start, message, start..end, quoted(&rest[..len]))?;
+                let reason = Reason::UnquotedValue;
+                self.fault(start, reason, start..end, quoted(&rest[..len]))?;
                 self.pos = end;
                 Ok(())
             }
@@ -527,20 +524,20 @@ impl<'a> Parser<'a> {
             faults.retain(|fault| fault.fix.0.start < end);
         }
         self.pos = end;
-        self.fault(start, "unterminated attribute value", end..end, q)
+        self.fault(start, Reason::UnterminatedValue, end..end, q)
             .is_ok()
     }
 
     /// Takes `len` bytes that have to be written as `new`.
-    fn escape(&mut self, message: &str, len: usize, new: &str) -> R {
-        self.fault(self.pos, message, self.pos..self.pos + len, new)?;
+    fn escape(&mut self, reason: Reason, len: usize, new: &str) -> R {
+        self.fault(self.pos, reason, self.pos..self.pos + len, new)?;
         self.pos += len;
         Ok(())
     }
 
     fn character(&mut self, c: char) -> R {
         if !is_xml_char(c) {
-            return self.escape("character not allowed in XML", c.len_utf8(), "");
+            return self.escape(Reason::BadCharacter, c.len_utf8(), "");
         }
         self.pos += c.len_utf8();
         Ok(())
@@ -548,15 +545,15 @@ impl<'a> Parser<'a> {
 
     /// `&` and what follows.
     fn reference(&mut self) -> R {
-        let message = match reference(&self.rest()[1..]) {
+        let reason = match reference(&self.rest()[1..]) {
             Reference::Good(len) => {
                 self.pos += 1 + len;
                 return Ok(());
             }
-            Reference::Bad => "character reference does not resolve to a legal XML character",
-            Reference::No => "write & as &amp;",
+            Reference::Bad => Reason::BadReference,
+            Reference::No => Reason::WriteAmp,
         };
-        self.escape(message, 1, "&amp;")
+        self.escape(reason, 1, "&amp;")
     }
 
     fn misc_star(&mut self) -> R {
@@ -590,7 +587,7 @@ impl<'a> Parser<'a> {
                 break;
             }
             if self.eof() {
-                self.error_at(open, "unterminated comment");
+                self.error_at(open, Reason::UnterminatedComment);
                 self.builder.finish_node();
                 return Err(());
             }
@@ -602,8 +599,8 @@ impl<'a> Parser<'a> {
                     true => (dashes - 2, "- ".repeat(dashes - 2)),
                     false => (dashes, format!("-{}", " -".repeat(dashes - 1))),
                 };
-                let message = "a comment cannot contain -- or end in -";
-                if self.escape(message, len, &new).is_err() {
+                let reason = Reason::BadComment;
+                if self.escape(reason, len, &new).is_err() {
                     self.builder.finish_node();
                     return Err(());
                 }
@@ -631,7 +628,7 @@ impl<'a> Parser<'a> {
         }
         let target = &self.src[name_start..self.pos];
         if target.eq_ignore_ascii_case("xml") {
-            self.error("a PI target of 'xml' (any case) is reserved");
+            self.error(Reason::ReservedTarget);
             self.builder.finish_node();
             return Err(());
         }
@@ -649,7 +646,7 @@ impl<'a> Parser<'a> {
         if self.starts_with("?>") {
             self.bump_literal(QUESTION_R_ANGLE, "?>");
         } else {
-            self.error_at(open, "unterminated processing instruction");
+            self.error_at(open, Reason::UnterminatedPi);
             self.builder.finish_node();
             return Err(());
         }
@@ -679,14 +676,14 @@ impl<'a> Parser<'a> {
                 if self.starts_with("]") {
                     self.bump_literal(R_BRACKET, "]");
                 } else {
-                    self.error_at(open, "unterminated internal DTD subset");
+                    self.error_at(open, Reason::UnterminatedSubset);
                     self.builder.finish_node();
                     return Err(());
                 }
             } else if self.starts_with(">") {
                 break;
             } else if self.eof() {
-                self.error_at(open, "unterminated DOCTYPE declaration");
+                self.error_at(open, Reason::UnterminatedDoctype);
                 self.builder.finish_node();
                 return Err(());
             } else {
@@ -761,7 +758,7 @@ impl<'a> Parser<'a> {
 
     fn element(&mut self) -> R {
         if self.open.len() >= self.max_depth {
-            self.error(format!("more than {MAX_DEPTH} Elements inside each other"));
+            self.error(Reason::TooDeep(MAX_DEPTH));
             return Err(());
         }
         let checkpoint = self.builder.checkpoint();
@@ -809,7 +806,7 @@ impl<'a> Parser<'a> {
         }
         if self.starts_with(">") {
             self.bump_literal(R_ANGLE, ">");
-        } else if self.unclosed_tag("unterminated start tag").is_err() {
+        } else if self.unclosed_tag(Reason::UnterminatedStartTag).is_err() {
             self.builder.start_node_at(checkpoint, START_TAG.into());
             self.builder.finish_node();
             self.builder.start_node_at(checkpoint, ELEMENT.into());
@@ -830,20 +827,20 @@ impl<'a> Parser<'a> {
     }
 
     /// The `>` is missing at the end of what was read of a tag.
-    fn unclosed_tag(&mut self, message: &str) -> R {
+    fn unclosed_tag(&mut self, reason: Reason) -> R {
         let end = self.end_before();
-        self.fault(self.pos, message, end..end, ">")
+        self.fault(self.pos, reason, end..end, ">")
     }
 
     /// The end tag of `name`, whose start tag is at `open`, is missing here.
-    fn no_end_tag(&mut self, name: &str, open: usize, message: String) -> R {
+    fn no_end_tag(&mut self, name: &str, open: usize, reason: Reason) -> R {
         if self.faults.is_none() {
-            self.error(message);
+            self.error(reason);
             return Err(());
         }
         let end = self.end_before();
-        let message = format!("<{name}> has no end tag");
-        self.fault(open, message, end..end, format!("</{name}>"))?;
+        let reason = Reason::NoEndTag(name.to_string());
+        self.fault(open, reason, end..end, format!("</{name}>"))?;
         self.open.pop();
         Ok(())
     }
@@ -853,8 +850,8 @@ impl<'a> Parser<'a> {
     fn content(&mut self, name: &str, open: usize) -> R {
         loop {
             if self.eof() {
-                let message = format!("expected </{name}>, found the end of the text");
-                return self.no_end_tag(name, open, message);
+                let reason = Reason::ExpectedEndAtEof(name.to_string());
+                return self.no_end_tag(name, open, reason);
             }
             if self.starts_with("</") {
                 let save = self.pos;
@@ -866,15 +863,15 @@ impl<'a> Parser<'a> {
                 self.pos = save;
                 if end_name != name {
                     if self.open.iter().rev().any(|n| n == &end_name) {
-                        let message = format!("expected </{name}>, found </{end_name}>");
-                        return self.no_end_tag(name, open, message);
+                        let reason = Reason::ExpectedEnd(name.to_string(), end_name);
+                        return self.no_end_tag(name, open, reason);
                     }
-                    let message = format!("end tag </{end_name}> does not match any open element");
+                    let reason = Reason::EndMatchesNothing(end_name.clone());
                     if !end_name.eq_ignore_ascii_case(name) && !is_almost(&end_name, name) {
-                        self.stray_end_tag(name_range.end, message)?;
+                        self.stray_end_tag(name_range.end, reason)?;
                         continue;
                     }
-                    self.fault(save, message, name_range, name)?;
+                    self.fault(save, reason, name_range, name)?;
                 }
                 self.end_tag()?;
                 self.open.pop();
@@ -885,17 +882,17 @@ impl<'a> Parser<'a> {
     }
 
     /// Takes an end tag out, up to its `>` if that is all that follows.
-    fn stray_end_tag(&mut self, name_end: usize, message: String) -> R {
+    fn stray_end_tag(&mut self, name_end: usize, reason: Reason) -> R {
         let rest = &self.src[name_end..];
         let end = match rest.trim_start().strip_prefix('>') {
             Some(after) => self.src.len() - after.len(),
             None if name_end > self.pos + 2 => name_end,
             None => {
-                self.error("expected a name");
+                self.error(Reason::ExpectedName);
                 return Err(());
             }
         };
-        self.fault(self.pos, message, self.pos..end, "")?;
+        self.fault(self.pos, reason, self.pos..end, "")?;
         self.pos = end;
         Ok(())
     }
@@ -911,7 +908,7 @@ impl<'a> Parser<'a> {
         } else if self.starts_with("<")
             && !self.rest()[1..].starts_with(|c: char| is_name_start(c) || c == '!')
         {
-            self.escape("write < as &lt;", 1, "&lt;")
+            self.escape(Reason::WriteLt, 1, "&lt;")
         } else if self.starts_with("<") {
             self.element()
         } else {
@@ -930,9 +927,9 @@ impl<'a> Parser<'a> {
         if self.starts_with(">") {
             self.bump_literal(R_ANGLE, ">");
         } else if !(self.eof() || self.starts_with("<"))
-            || self.unclosed_tag("unterminated end tag").is_err()
+            || self.unclosed_tag(Reason::UnterminatedEndTag).is_err()
         {
-            self.error("unterminated end tag");
+            self.error(Reason::UnterminatedEndTag);
             self.builder.finish_node();
             return Err(());
         }
@@ -955,7 +952,7 @@ impl<'a> Parser<'a> {
         if self.starts_with("]]>") {
             self.bump_literal(BRACKET_BRACKET_R_ANGLE, "]]>");
         } else {
-            self.error_at(open, "unterminated CDATA section");
+            self.error_at(open, Reason::UnterminatedCdata);
             self.builder.finish_node();
             return Err(());
         }
@@ -972,7 +969,7 @@ impl<'a> Parser<'a> {
                 None | Some('<') => break,
                 Some('&') => self.reference()?,
                 Some(']') if self.starts_with("]]>") => {
-                    self.escape("write ]]> as ]]&gt;", 3, "]]&gt;")?
+                    self.escape(Reason::WriteCdataEnd, 3, "]]&gt;")?
                 }
                 Some(c) => self.character(c)?,
             }
@@ -993,7 +990,7 @@ mod tests {
         assert!(
             result.error.is_none(),
             "unexpected parse error: {:?}",
-            result.error.map(|e| e.message)
+            result.error.map(|e| e.reason)
         );
         let node = super::syntax_node(result.green);
         assert_eq!(node.text().to_string(), src);

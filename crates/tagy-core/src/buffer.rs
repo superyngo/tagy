@@ -2,6 +2,7 @@
 //! typed into it since the last Apply. It holds a text of its own only once
 //! something is typed; until then it is the document.
 
+use crate::reason::Reason;
 use std::ops::Range;
 
 /// One undo step: at `at`, `old` was replaced by `new`.
@@ -26,7 +27,7 @@ pub(crate) struct Buffer {
     open: bool,
     /// Where the text did not parse, and why. They move with the text around
     /// them until the next Apply.
-    errors: Vec<(usize, String)>,
+    errors: Vec<(usize, Reason)>,
 }
 
 impl Buffer {
@@ -43,7 +44,7 @@ impl Buffer {
     }
 
     /// Marks the errors, in source order, and puts the caret at the first.
-    pub fn mark(&mut self, errors: Vec<(usize, String)>) {
+    pub fn mark(&mut self, errors: Vec<(usize, Reason)>) {
         if let Some((first, _)) = errors.first() {
             self.caret = *first;
         }
@@ -51,10 +52,10 @@ impl Buffer {
     }
 
     /// The first error in `line`, which is a line's place.
-    pub fn error_in(&self, line: &Range<usize>) -> Option<&str> {
+    pub fn error_in(&self, line: &Range<usize>) -> Option<&Reason> {
         let first = self.errors.partition_point(|(at, _)| *at < line.start);
-        let (at, message) = self.errors.get(first)?;
-        (*at <= line.end).then_some(message)
+        let (at, reason) = self.errors.get(first)?;
+        (*at <= line.end).then_some(reason)
     }
 
     /// Shows `document` again and forgets what was typed. The caret stays as

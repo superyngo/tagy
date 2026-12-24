@@ -3,7 +3,7 @@
 use serde::de::DeserializeOwned;
 use serde::Serialize;
 use serde_json::Value;
-use tagy_core::{InsertPosition, Intent, MoveDirection, Refusal, Session, Snapshot};
+use tagy_core::{InsertPosition, Intent, MoveDirection, Reason, Refusal, Session, Snapshot};
 
 /// Returns the JSON, after checking that reading it gives the same again.
 #[track_caller]
@@ -61,7 +61,7 @@ fn every_intent() {
         survives(intent);
     }
     survives(&Refusal {
-        message: "no".into(),
+        reason: Reason::AtLine(1, Box::new(Reason::BadName(s()))),
     });
 }
 
@@ -110,7 +110,7 @@ fn every_kind_of_snapshot() {
         "\"Error\":{",
         "\"Old\":{",
         "\"New\":{",
-        "\"error\":\"",
+        "\"error\":{",
         "\"Expanded\"",
         "\"Collapsed\"",
     ] {

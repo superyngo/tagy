@@ -94,7 +94,7 @@ fn edit_text_refuses_cdata_containing_close_bracket_sequence() {
     let err = session
         .dispatch(Intent::EditText(cdata_row, "broken]]>".to_string()))
         .unwrap_err();
-    assert!(!err.message.is_empty());
+    assert!(!err.reason.to_string().is_empty());
     assert_eq!(
         session.serialize(),
         text,
@@ -118,7 +118,7 @@ fn edit_text_refuses_a_non_text_target() {
     let err = session
         .dispatch(Intent::EditText(catalog_row, "x".to_string()))
         .unwrap_err();
-    assert!(!err.message.is_empty());
+    assert!(!err.reason.to_string().is_empty());
     assert_eq!(session.serialize(), text);
 }
 
@@ -181,7 +181,7 @@ fn rename_tag_refuses_an_invalid_name() {
     let err = session
         .dispatch(Intent::RenameTag(book_row, "not valid".to_string()))
         .unwrap_err();
-    assert!(!err.message.is_empty());
+    assert!(!err.reason.to_string().is_empty());
     assert_eq!(session.serialize(), text);
 }
 
@@ -265,7 +265,7 @@ fn set_attribute_refuses_an_invalid_attribute_name() {
             "x".to_string(),
         ))
         .unwrap_err();
-    assert!(!err.message.is_empty());
+    assert!(!err.reason.to_string().is_empty());
     assert_eq!(session.serialize(), text);
 }
 
@@ -310,7 +310,7 @@ fn edit_comment_refuses_text_containing_a_double_hyphen() {
     let err = session
         .dispatch(Intent::EditComment(comment_row, "bad--text".to_string()))
         .unwrap_err();
-    assert!(!err.message.is_empty());
+    assert!(!err.reason.to_string().is_empty());
     assert_eq!(session.serialize(), text);
 }
 
@@ -329,7 +329,7 @@ fn edit_comment_refuses_a_non_comment_target() {
     let err = session
         .dispatch(Intent::EditComment(catalog_row, "x".to_string()))
         .unwrap_err();
-    assert!(!err.message.is_empty());
+    assert!(!err.reason.to_string().is_empty());
     assert_eq!(session.serialize(), text);
 }
 
@@ -416,7 +416,7 @@ fn edit_declaration_refuses_a_body_that_fails_to_reparse() {
             "xml bad=unquoted".to_string(),
         ))
         .unwrap_err();
-    assert!(!err.message.is_empty());
+    assert!(!err.reason.to_string().is_empty());
     assert_eq!(session.serialize(), text);
 }
 
@@ -435,7 +435,7 @@ fn edit_declaration_refuses_a_non_declaration_target() {
     let err = session
         .dispatch(Intent::EditDeclaration(leaf_row, "x".to_string()))
         .unwrap_err();
-    assert!(!err.message.is_empty());
+    assert!(!err.reason.to_string().is_empty());
     assert_eq!(session.serialize(), text);
 }
 
@@ -470,7 +470,7 @@ fn rename_attribute_refuses_a_missing_old_name() {
             "solo".to_string(),
         ))
         .unwrap_err();
-    assert!(!err.message.is_empty());
+    assert!(!err.reason.to_string().is_empty());
     assert_eq!(session.serialize(), text);
 }
 
@@ -484,7 +484,7 @@ fn rename_attribute_refuses_a_name_already_present() {
             "double".to_string(),
         ))
         .unwrap_err();
-    assert!(!err.message.is_empty());
+    assert!(!err.reason.to_string().is_empty());
     assert_eq!(session.serialize(), text);
 }
 
@@ -588,7 +588,7 @@ fn insert_node_refuses_inside_a_self_closing_element() {
             "<c/>".to_string(),
         ))
         .unwrap_err();
-    assert!(!err.message.is_empty());
+    assert!(!err.reason.to_string().is_empty());
     assert_eq!(session.serialize(), text);
 }
 
@@ -605,7 +605,7 @@ fn insert_node_refuses_markup_that_fails_to_reparse() {
             "<unclosed".to_string(),
         ))
         .unwrap_err();
-    assert!(!err.message.is_empty());
+    assert!(!err.reason.to_string().is_empty());
     assert_eq!(session.serialize(), text);
 }
 
@@ -625,7 +625,7 @@ fn insert_node_refuses_text_that_merges_with_an_adjacent_text_node() {
             "!!".to_string(),
         ))
         .unwrap_err();
-    assert!(!err.message.is_empty());
+    assert!(!err.reason.to_string().is_empty());
     assert_eq!(session.serialize(), text);
 }
 
@@ -694,7 +694,7 @@ fn delete_node_refuses_the_documents_only_root_element() {
     let err = session
         .dispatch(Intent::DeleteNode(catalog_id))
         .unwrap_err();
-    assert!(!err.message.is_empty());
+    assert!(!err.reason.to_string().is_empty());
     assert_eq!(session.serialize(), text);
 }
 
@@ -706,7 +706,7 @@ fn delete_node_refuses_an_id_that_no_longer_exists() {
 
     session.dispatch(Intent::DeleteNode(book_id)).unwrap();
     let err = session.dispatch(Intent::DeleteNode(book_id)).unwrap_err();
-    assert!(!err.message.is_empty());
+    assert!(!err.reason.to_string().is_empty());
 }
 
 // --- Wrap / Unwrap (M5) ---------------------------------------------------
@@ -763,7 +763,7 @@ fn wrap_refuses_an_id_that_no_longer_exists() {
     let err = session
         .dispatch(Intent::Wrap(price_id, "meta".to_string()))
         .unwrap_err();
-    assert!(!err.message.is_empty());
+    assert!(!err.reason.to_string().is_empty());
 }
 
 #[test]
@@ -775,7 +775,7 @@ fn wrap_refuses_a_tag_that_fails_to_reparse() {
     let err = session
         .dispatch(Intent::Wrap(price_id, "not valid".to_string()))
         .unwrap_err();
-    assert!(!err.message.is_empty());
+    assert!(!err.reason.to_string().is_empty());
     assert_eq!(session.serialize(), text);
 }
 
@@ -828,7 +828,7 @@ fn unwrap_refuses_a_leaf_node() {
     let text_id = row_id(&session, "Example");
 
     let err = session.dispatch(Intent::Unwrap(text_id)).unwrap_err();
-    assert!(!err.message.is_empty());
+    assert!(!err.reason.to_string().is_empty());
     assert_eq!(session.serialize(), text);
 }
 
@@ -839,7 +839,7 @@ fn unwrap_refuses_the_top_level_root_element() {
     let catalog_id = row_id(&session, "catalog");
 
     let err = session.dispatch(Intent::Unwrap(catalog_id)).unwrap_err();
-    assert!(!err.message.is_empty());
+    assert!(!err.reason.to_string().is_empty());
     assert_eq!(session.serialize(), text);
 }
 
@@ -851,7 +851,7 @@ fn unwrap_refuses_an_id_that_no_longer_exists() {
     session.dispatch(Intent::DeleteNode(price_id)).unwrap();
 
     let err = session.dispatch(Intent::Unwrap(price_id)).unwrap_err();
-    assert!(!err.message.is_empty());
+    assert!(!err.reason.to_string().is_empty());
 }
 
 // --- Remark / Unremark (M6) ------------------------------------------------
@@ -943,7 +943,7 @@ fn remark_refuses_an_empty_target_list() {
     let mut session = Session::load(&text, "basic.xml").unwrap();
 
     let err = session.dispatch(Intent::Remark(vec![])).unwrap_err();
-    assert!(!err.message.is_empty());
+    assert!(!err.reason.to_string().is_empty());
     assert_eq!(session.serialize(), text);
 }
 
@@ -959,7 +959,7 @@ fn remark_refuses_targets_with_a_gap_between_them() {
     let err = session
         .dispatch(Intent::Remark(vec![a_id, c_id]))
         .unwrap_err();
-    assert!(!err.message.is_empty());
+    assert!(!err.reason.to_string().is_empty());
     assert_eq!(session.serialize(), text);
 }
 
@@ -973,7 +973,7 @@ fn remark_refuses_targets_from_different_parents() {
     let err = session
         .dispatch(Intent::Remark(vec![book_id, title_id]))
         .unwrap_err();
-    assert!(!err.message.is_empty());
+    assert!(!err.reason.to_string().is_empty());
     assert_eq!(session.serialize(), text);
 }
 
@@ -986,7 +986,7 @@ fn remark_refuses_the_documents_only_root_element() {
     let err = session
         .dispatch(Intent::Remark(vec![catalog_id]))
         .unwrap_err();
-    assert!(!err.message.is_empty());
+    assert!(!err.reason.to_string().is_empty());
     assert_eq!(session.serialize(), text);
 }
 
@@ -1000,7 +1000,7 @@ fn remark_refuses_an_id_that_no_longer_exists() {
     let err = session
         .dispatch(Intent::Remark(vec![price_id]))
         .unwrap_err();
-    assert!(!err.message.is_empty());
+    assert!(!err.reason.to_string().is_empty());
 }
 
 #[test]
@@ -1068,7 +1068,7 @@ fn unremark_refuses_a_non_comment_target() {
     let catalog_id = row_id(&session, "catalog");
 
     let err = session.dispatch(Intent::Unremark(catalog_id)).unwrap_err();
-    assert!(!err.message.is_empty());
+    assert!(!err.reason.to_string().is_empty());
     assert_eq!(session.serialize(), text);
 }
 
@@ -1085,7 +1085,7 @@ fn unremark_refuses_a_comment_whose_body_does_not_parse() {
         .id;
 
     let err = session.dispatch(Intent::Unremark(comment_id)).unwrap_err();
-    assert!(!err.message.is_empty());
+    assert!(!err.reason.to_string().is_empty());
     assert_eq!(session.serialize(), text);
 }
 
@@ -1097,7 +1097,7 @@ fn unremark_refuses_an_id_that_no_longer_exists() {
     session.dispatch(Intent::DeleteNode(price_id)).unwrap();
 
     let err = session.dispatch(Intent::Unremark(price_id)).unwrap_err();
-    assert!(!err.message.is_empty());
+    assert!(!err.reason.to_string().is_empty());
 }
 
 // --- Move (M7) --------------------------------------------------------------
@@ -1168,7 +1168,7 @@ fn move_refuses_up_when_already_the_first_visible_sibling() {
     let err = session
         .dispatch(Intent::Move(title_id, MoveDirection::Up))
         .unwrap_err();
-    assert!(!err.message.is_empty());
+    assert!(!err.reason.to_string().is_empty());
     assert_eq!(session.serialize(), text);
 }
 
@@ -1181,7 +1181,7 @@ fn move_refuses_down_when_already_the_last_visible_sibling() {
     let err = session
         .dispatch(Intent::Move(price_id, MoveDirection::Down))
         .unwrap_err();
-    assert!(!err.message.is_empty());
+    assert!(!err.reason.to_string().is_empty());
     assert_eq!(session.serialize(), text);
 }
 
@@ -1195,7 +1195,7 @@ fn move_refuses_an_id_that_no_longer_exists() {
     let err = session
         .dispatch(Intent::Move(price_id, MoveDirection::Up))
         .unwrap_err();
-    assert!(!err.message.is_empty());
+    assert!(!err.reason.to_string().is_empty());
 }
 
 // --- Copy / Cut (M8) -------------------------------------------------------
@@ -1222,7 +1222,7 @@ fn copy_refuses_an_id_that_no_longer_exists() {
     session.dispatch(Intent::DeleteNode(book_id)).unwrap();
 
     let err = session.copy(book_id).unwrap_err();
-    assert!(!err.message.is_empty());
+    assert!(!err.reason.to_string().is_empty());
 }
 
 #[test]
@@ -1252,7 +1252,7 @@ fn cut_refuses_the_documents_only_root_element_leaving_it_unchanged() {
     let catalog_id = row_id(&session, "catalog");
 
     let err = session.cut(catalog_id).unwrap_err();
-    assert!(!err.message.is_empty());
+    assert!(!err.reason.to_string().is_empty());
     assert_eq!(session.serialize(), text);
 }
 
@@ -1264,7 +1264,7 @@ fn cut_refuses_an_id_that_no_longer_exists() {
     session.dispatch(Intent::DeleteNode(book_id)).unwrap();
 
     let err = session.cut(book_id).unwrap_err();
-    assert!(!err.message.is_empty());
+    assert!(!err.reason.to_string().is_empty());
 }
 
 // --- Extent: Trailing blank lines (M9) -----------------------------------
@@ -1519,7 +1519,7 @@ fn move_to_refuses_moving_a_node_to_itself() {
     let err = session
         .dispatch(Intent::MoveTo(a_id, a_id, InsertPosition::Before))
         .unwrap_err();
-    assert!(!err.message.is_empty());
+    assert!(!err.reason.to_string().is_empty());
     assert_eq!(session.serialize(), text);
 }
 
@@ -1533,7 +1533,7 @@ fn move_to_refuses_moving_a_node_into_its_own_descendant() {
     let err = session
         .dispatch(Intent::MoveTo(a_id, b_id, InsertPosition::Before))
         .unwrap_err();
-    assert!(!err.message.is_empty());
+    assert!(!err.reason.to_string().is_empty());
     assert_eq!(session.serialize(), text);
 }
 
@@ -1547,7 +1547,7 @@ fn move_to_refuses_inside_a_self_closing_element() {
     let err = session
         .dispatch(Intent::MoveTo(b_id, a_id, InsertPosition::Inside))
         .unwrap_err();
-    assert!(!err.message.is_empty());
+    assert!(!err.reason.to_string().is_empty());
     assert_eq!(session.serialize(), text);
 }
 
@@ -1561,7 +1561,7 @@ fn move_to_refuses_the_documents_only_root_element() {
     let err = session
         .dispatch(Intent::MoveTo(root_id, comment_id, InsertPosition::Before))
         .unwrap_err();
-    assert!(!err.message.is_empty());
+    assert!(!err.reason.to_string().is_empty());
     assert_eq!(session.serialize(), text);
 }
 
@@ -1576,7 +1576,7 @@ fn move_to_refuses_a_nonexistent_moved_id() {
     let err = session
         .dispatch(Intent::MoveTo(a_id, b_id, InsertPosition::Before))
         .unwrap_err();
-    assert!(!err.message.is_empty());
+    assert!(!err.reason.to_string().is_empty());
 }
 
 #[test]
@@ -1590,7 +1590,7 @@ fn move_to_refuses_a_nonexistent_target_id() {
     let err = session
         .dispatch(Intent::MoveTo(a_id, b_id, InsertPosition::Before))
         .unwrap_err();
-    assert!(!err.message.is_empty());
+    assert!(!err.reason.to_string().is_empty());
     assert_eq!(session.serialize(), "<root><a/></root>");
 }
 
@@ -2606,7 +2606,7 @@ fn every_content_edit_works_after_every_structural_edit() {
             let before = all_ids(&session);
             session
                 .dispatch(second(&session))
-                .unwrap_or_else(|e| panic!("{second_name} after {first_name}: {}", e.message));
+                .unwrap_or_else(|e| panic!("{second_name} after {first_name}: {}", e.reason));
             assert!(
                 session.serialize().contains(expected),
                 "{second_name} after {first_name}: {}",

@@ -54,12 +54,12 @@ pub(crate) fn find(text: &str) -> Errors {
     let mut places: Vec<usize> = faults.iter().map(|fault| fault.error.pos).collect();
     places.extend(last.as_ref().map(|error| error.pos));
     let places = lines_and_columns(text, &places);
-    let messages = (faults.iter().map(|fault| &fault.error)).chain(&last);
-    let errors: Vec<TextError> = (messages.zip(places))
+    let found = (faults.iter().map(|fault| &fault.error)).chain(&last);
+    let errors: Vec<TextError> = (found.zip(places))
         .map(|(error, (line, column))| TextError {
             line,
             column,
-            message: error.message.clone(),
+            reason: error.reason.clone(),
         })
         .collect();
     let offsets = (faults.iter().map(|fault| fault.error.pos)).chain(last.iter().map(|e| e.pos));

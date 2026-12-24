@@ -4,6 +4,7 @@
 
 ### 2026-12-24
 
+- feat: the core tells its reasons in English or Traditional Chinese (Chinese plan, task 1)
 - docs: plan for tagy in Traditional Chinese (O39)
 - docs: the spec index says Approved for the document-tree spec, as the spec does (O35)
 - fix: a file with its extension in upper case opens (O36); close O34

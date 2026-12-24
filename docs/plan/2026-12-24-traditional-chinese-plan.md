@@ -7,7 +7,7 @@ reasons the core gives for a **Refusal** and the errors of a broken file (BACKLO
 (O32) gets it with the web page.
 
 **Terminology:** no new entry. The glossary stays English; the Chinese words are in "Words" below and
-move to `docs/reference/` with task 1.
+move to `docs/reference/` with task 2.
 
 **Not in this plan:** Simplified Chinese or other languages, Chinese documentation, translating the
 document itself.
@@ -75,9 +75,11 @@ Sentences are short and say what to do, as in English: "write & as &amp;" is "& 
 
 Each ends with its checks, changelog, docs and one commit.
 
-- [ ] **1. Core.** `Reason` and both languages. → verify: every present test of an English message passes
+- [x] **1. Core.** `Reason` and both languages. → verify: every present test of an English message passes
       with its sentence unchanged; a new test makes each reason a user can cause and checks that its
       Chinese has the same names in it; the wasm target builds.
+      Built 2026-12-24. The words of the table are now in `reason.rs`; the table moves to
+      `docs/reference/` with task 2, where the first labels need it.
 - [ ] **2. Terminal.** `--lang`, the environment, all texts of `tagy-tui` in one new file. → verify:
       the present tests run in fixed English whatever the computer's language; screens in Chinese at 80 and at 40
       columns, with nothing cut in the middle of a character; the built `tagy` opened, edited, refused,

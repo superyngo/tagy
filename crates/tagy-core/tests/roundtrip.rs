@@ -126,7 +126,11 @@ fn a_new_attribute_needs_a_valid_name_that_is_not_there() {
     let a = session.snapshot(0..1).rows[0].id;
     session.dispatch(Intent::ToggleCollapse(a)).expect("opens");
     let text = session.snapshot(0..2).rows[1].id;
-    let reason = |id, name| session.check_new_attribute(id, name).map_err(|r| r.message);
+    let reason = |id, name| {
+        session
+            .check_new_attribute(id, name)
+            .map_err(|r| r.reason.to_string())
+    };
     assert_eq!(reason(a, "n"), Ok(()));
     assert_eq!(
         reason(a, "k"),
