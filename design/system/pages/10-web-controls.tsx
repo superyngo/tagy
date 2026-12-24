@@ -24,6 +24,26 @@ const NODE_MENU: MenuItem[][] = [
     { label: "Move down", key: "J" },
   ],
   [
+    { label: "Cut", key: "X" },
+    { label: "Copy", key: "c" },
+    { label: "Paste", key: "v", state: "disabled" },
+  ],
+  [{ label: "Delete", key: "d" }],
+];
+
+const SEVERAL_MENU: MenuItem[][] = [
+  [
+    { label: "Insert…", key: "a", state: "disabled" },
+    { label: "Wrap in a tag…", key: "t", state: "hover" },
+    { label: "Unwrap", key: "T", state: "disabled" },
+    { label: "Turn into a comment", key: "r" },
+  ],
+  [
+    { label: "Move up", key: "K", state: "disabled" },
+    { label: "Move down", key: "J", state: "disabled" },
+  ],
+  [
+    { label: "Cut", key: "X" },
     { label: "Copy", key: "c" },
     { label: "Paste", key: "v", state: "disabled" },
   ],
@@ -57,7 +77,7 @@ const KEYS_ZH: [string, string][] = [
 function NodeMenu(): Markup {
   return (
     <div class="relative">
-      <AppWindow width={320} height={330}>
+      <AppWindow width={320} height={350}>
         <Region title="Document tree" grow>
           <TreeRow depth={0} label="<catalog>" state="default" disclosure="expanded" />
           <TreeRow depth={1} label='<book id="b1">' state="selected" disclosure="collapsed" menu />
@@ -71,10 +91,79 @@ function NodeMenu(): Markup {
   );
 }
 
+/// Three Nodes side by side are selected; the last one chosen has the ⋮.
+function SeveralRows(): Markup {
+  return (
+    <>
+      <TreeRow depth={0} label="<catalog>" state="default" disclosure="expanded" />
+      <TreeRow depth={1} label='<book id="b1">' state="selected" disclosure="collapsed" />
+      <TreeRow depth={1} label='<book id="b2">' state="selected" disclosure="expanded" />
+      <TreeRow depth={2} label="<title>" state="selected" disclosure="collapsed" />
+      <TreeRow depth={2} label="<price>" state="selected" disclosure="collapsed" />
+      <TreeRow depth={1} label='<book id="b3">' state="selected" disclosure="collapsed" menu />
+      <TreeRow depth={1} label='<book id="b4">' state="default" disclosure="collapsed" />
+    </>
+  );
+}
+
+function SeveralNodes(): Markup {
+  return (
+    <AppWindow width={490} height={350}>
+      <div class="flex min-h-0 flex-1">
+        <Region title="Document tree" grow>
+          <SeveralRows />
+        </Region>
+        <div class="w-40 shrink-0 border-l border-border">
+          <Region title="Detail panel">
+            <div class="px-1 py-0.5 text-label text-muted">3 selected</div>
+          </Region>
+        </div>
+      </div>
+    </AppWindow>
+  );
+}
+
+function SeveralMenu(): Markup {
+  return (
+    <div class="relative">
+      <AppWindow width={490} height={350}>
+        <Region title="Document tree" grow>
+          <SeveralRows />
+        </Region>
+      </AppWindow>
+      <div class="absolute top-16 right-2">
+        <Menu groups={SEVERAL_MENU} />
+      </div>
+    </div>
+  );
+}
+
+/// How a text of only spaces and line breaks is shown.
+type Spaces = "empty" | "signs" | "words";
+const LINE_BREAK = { empty: "", signs: "↵··", words: "(line break, 2 spaces)" } as const;
+const SPACE = { empty: "", signs: "·", words: "(1 space)" } as const;
+
+function SpacesTree(props: { spaces: Spaces }): Markup {
+  const line = <TreeRow depth={1} label={LINE_BREAK[props.spaces]} state="subtle" />;
+  return (
+    <AppWindow width={320} height={210}>
+      <Region title="Document tree" grow>
+        <TreeRow depth={0} label='<svg xml:space="preserve">' state="default" disclosure="expanded" />
+        {line}
+        <TreeRow depth={1} label='<circle r="4">' state="default" />
+        <TreeRow depth={1} label={SPACE[props.spaces]} state="subtle" />
+        <TreeRow depth={1} label='<rect width="8">' state="selected" menu />
+        {line}
+        <TreeRow depth={1} label="<text>" state="default" disclosure="collapsed" />
+      </Region>
+    </AppWindow>
+  );
+}
+
 function AttributeMenu(): Markup {
   return (
     <div class="relative">
-      <AppWindow width={320} height={330}>
+      <AppWindow width={320} height={350}>
         <Region title="Detail panel" grow>
           <DetailField name="tag" value="book" />
           <DetailField name="id" value="b1" menu />
@@ -91,7 +180,7 @@ function AttributeMenu(): Markup {
 
 function RefusedField(): Markup {
   return (
-    <AppWindow width={320} height={330}>
+    <AppWindow width={320} height={350}>
       <Region title="Detail panel" grow>
         <DetailField name="tag" value="bo ok" editing />
         <Refusal reason="not a valid tag name" />
@@ -165,6 +254,41 @@ export default function WebControls(): Markup {
           </Figure>
           <Figure title="A field, refused" caption="The field stays open with what was typed; the reason is below it.">
             <RefusedField />
+          </Figure>
+        </Row>
+      </Section>
+      <Section
+        title="Several Nodes"
+        description="Side by side in one parent, by Shift and ↑ or ↓, or Shift and a click. Any other move ends it."
+      >
+        <Row columns={2}>
+          <Figure
+            title="Three selected"
+            caption="What is inside an open one is marked too: it goes along. ⋮ stays on the one chosen last."
+          >
+            <SeveralNodes />
+          </Figure>
+          <Figure title="Their menu" caption="Dim: what works on one Node only, and Paste, as nothing was copied yet.">
+            <SeveralMenu />
+          </Figure>
+        </Row>
+      </Section>
+      <Section
+        title="Rows of only spaces"
+        description='Where spaces are content, as in many SVG files with xml:space="preserve". One of the three.'
+      >
+        <Row columns={3}>
+          <Figure title="A · Empty" caption="As a single space is shown today.">
+            <SpacesTree spaces="empty" />
+          </Figure>
+          <Figure
+            title="B · Signs"
+            caption="Recommended. The signs that Whitespace uses in the text, and ↵ for a line break. Short in every language."
+          >
+            <SpacesTree spaces="signs" />
+          </Figure>
+          <Figure title="C · Words" caption="Clear at first sight, but long, and louder than the Nodes around.">
+            <SpacesTree spaces="words" />
           </Figure>
         </Row>
       </Section>

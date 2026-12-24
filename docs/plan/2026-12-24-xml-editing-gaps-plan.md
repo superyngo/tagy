@@ -75,6 +75,7 @@ Each ends with its tests, documents and one commit.
       is under 50 ms.*
 - [ ] **4. Design.** Several selected rows, Cut in the menu, and the row of a text of only spaces, on the design pages. Verify: screenshots.
       **The owner approves before any web code of tasks 5 and 6.**
+      *Drawn on page `10`, waits for the owner: the look, and one of three ways to show rows of only spaces.*
 - [ ] **5. Cut.** Rule 1, `X`, the menu item, the system's keys. Verify: cut and paste to another parent keeps the
       comments and looks hand-written, in both hosts and both browsers.
 - [ ] **6. Several Nodes.** The selection in the **Session** and the **Snapshot**; copy, cut, delete, wrap and
