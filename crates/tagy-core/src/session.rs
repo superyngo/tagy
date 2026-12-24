@@ -1383,6 +1383,13 @@ impl Session {
         Ok(())
     }
 
+    /// The indentation at `pos`, when only that is before it on its line and
+    /// lines may move there: not where white space is content, among the
+    /// children at `parent_path`.
+    fn own_line(&self, parent_path: &[usize], pos: usize) -> Option<&str> {
+        line_indent(&self.text, pos).filter(|_| !edit::preserves_space(&self.nodes, parent_path))
+    }
+
     /// The path of `target` when it is an Element without an end tag.
     fn self_closing(&self, target: NodeId) -> Result<Option<Vec<usize>>, Refusal> {
         let path = self.locate(target)?;
@@ -1406,7 +1413,7 @@ impl Session {
             unreachable!("only an Element is self-closing");
         };
         let markup = text.starts_with('<').then(|| text.trim_end());
-        let content = match (markup, line_indent(&self.text, node.span.start)) {
+        let content = match (markup, self.own_line(&path, node.span.start)) {
             (Some(markup), Some(indent)) => self.on_own_lines(markup, indent, node.span.start),
             _ => text,
         };
@@ -1465,7 +1472,7 @@ impl Session {
         let (beside, last) = match position {
             InsertPosition::Before => {
                 let start = edit::widen_for_leading_comments(siblings, &self.text, index);
-                let text = match (markup, line_indent(&self.text, offset)) {
+                let text = match (markup, self.own_line(&parent_path, offset)) {
                     (Some(markup), Some(indent)) => {
                         format!("{}{eol}{indent}", fitted(markup, indent))
                     }
@@ -1486,7 +1493,7 @@ impl Session {
                     .rposition(|n| !edit::is_hidden_whitespace(n))
                 else {
                     let (Some(markup), Some(indent)) =
-                        (markup, line_indent(&self.text, node.span.start))
+                        (markup, self.own_line(&parent_path, node.span.start))
                     else {
                         return Ok((offset, parent_path, index, text));
                     };
@@ -1506,7 +1513,10 @@ impl Session {
             }
         };
         let end = siblings[last].span.end;
-        let text = match (markup, line_indent(&self.text, siblings[beside].span.start)) {
+        let text = match (
+            markup,
+            self.own_line(&parent_path, siblings[beside].span.start),
+        ) {
             (Some(markup), Some(indent)) if ends_line(&self.text, end) => {
                 format!("{eol}{indent}{}", fitted(markup, indent))
             }
@@ -1578,9 +1588,10 @@ impl Session {
         };
         let gone = leading_start..after_comment_index;
 
+        let extent = siblings[leading_start].span.start..extent_end;
         let edit = edit::apply_structural(
             &self.text,
-            whole_lines(&self.text, siblings[leading_start].span.start..extent_end),
+            self.removable(&parent_path, extent),
             String::new(),
             &self.nodes,
             &parent_path,
@@ -1590,6 +1601,15 @@ impl Session {
         let selected = self.selection_after_removal(&edit, gone);
         self.commit(edit, selected);
         Ok(())
+    }
+
+    /// What to take out along with `span`, among the children at
+    /// `parent_path`: its whole lines, unless white space is content there.
+    fn removable(&self, parent_path: &[usize], span: Range<usize>) -> Range<usize> {
+        match edit::preserves_space(&self.nodes, parent_path) {
+            true => span,
+            false => whole_lines(&self.text, span),
+        }
     }
 
     /// `Wrap`: puts a new Element around the target. Markup on lines of its
@@ -1604,7 +1624,8 @@ impl Session {
         let span = targets[0].span.start..targets[targets.len() - 1].span.end;
 
         let is_text = |node: &Node| matches!(node.kind, NodeKind::Leaf(LeafKind::Text { .. }));
-        let indent = line_indent(&self.text, span.start)
+        let indent = self
+            .own_line(&parent_path, span.start)
             .filter(|_| ends_line(&self.text, span.end))
             .filter(|_| !targets.iter().all(is_text) && self.text.trim_end().contains('\n'));
         let content = match indent {
@@ -1651,6 +1672,10 @@ impl Session {
         if parent_path.is_empty() {
             return Err(refusal(Reason::UnwrapRoot));
         }
+        let path = [parent_path.as_slice(), &[index]].concat();
+        let indent = self
+            .own_line(&parent_path, node.span.start)
+            .filter(|_| !edit::preserves_space(&self.nodes, &path));
 
         let (open, close) = edit::tag_spans(node);
         let inner = open.end..close.start.max(open.end);
@@ -1659,7 +1684,7 @@ impl Session {
         let content = &self.text[inner.clone()];
         let start = inner.end - content.trim_start_matches(is_space).len();
         let end = inner.start + content.trim_end_matches(is_space).len();
-        let edit = match line_indent(&self.text, node.span.start) {
+        let edit = match indent {
             _ if inner.is_empty() => None,
             Some(_) if start == inner.end && ends_line(&self.text, node.span.end) => None,
             Some(indent) if start < end && self.text[inner.start..start].contains('\n') => {
@@ -1694,7 +1719,7 @@ impl Session {
             )?,
             None => edit::apply_structural(
                 &self.text,
-                whole_lines(&self.text, node.span.clone()),
+                self.removable(&parent_path, node.span.clone()),
                 String::new(),
                 &self.nodes,
                 &parent_path,
@@ -1902,7 +1927,7 @@ impl Session {
                     edit::widen_for_leading_comments(siblings, &self.text, index);
                 (0..target_leading_start)
                     .rev()
-                    .find(|&i| !edit::is_hidden_whitespace(&siblings[i]))
+                    .find(|&i| !edit::is_line_space(&siblings[i]))
                     .map(|i| edit::widen_for_preceding_comment(siblings, &self.text, i))
             }
             MoveDirection::Down => {
@@ -1913,7 +1938,7 @@ impl Session {
                     siblings[index].span.end,
                 );
                 (target_trail_start..siblings.len())
-                    .find(|&i| !edit::is_hidden_whitespace(&siblings[i]))
+                    .find(|&i| !edit::is_line_space(&siblings[i]))
                     .map(|i| edit::widen_for_following_comments(siblings, &self.text, i))
             }
         }

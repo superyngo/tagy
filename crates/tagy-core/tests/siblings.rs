@@ -79,8 +79,12 @@ fn structural_intents(id: NodeId, others: &[NodeId]) -> Vec<Intent> {
     intents
 }
 
-fn check(body: &str) {
-    let mut session = Session::load(&format!("<r>{body}</r>"), "x.xml").unwrap();
+const PLAIN: &str = "<r>";
+/// White space is content.
+const PRESERVED: &str = "<r xml:space=\"preserve\">";
+
+fn check(open: &str, body: &str) {
+    let mut session = Session::load(&format!("{open}{body}</r>"), "x.xml").unwrap();
     open_all(&mut session);
     let rows: Vec<NodeId> = state(&session).2.iter().map(|r| r.0).collect();
     for &id in &rows {
@@ -108,11 +112,13 @@ fn check(body: &str) {
 }
 
 /// Checks every list of exactly `len` pieces, one thread per first piece.
-fn check_lists(len: usize) {
+fn check_lists(open: &str, len: usize) {
     std::thread::scope(|scope| {
         for (i, first) in PIECES.iter().enumerate() {
             scope.spawn(move || {
-                each_list(len - 1, i >= TEXTS, &mut first.to_string(), &mut check);
+                each_list(len - 1, i >= TEXTS, &mut first.to_string(), &mut |body| {
+                    check(open, body)
+                });
             });
         }
     });
@@ -120,14 +126,18 @@ fn check_lists(len: usize) {
 
 #[test]
 fn every_list_of_up_to_four_siblings() {
-    check("");
+    check(PLAIN, "");
     for len in 1..=4 {
-        check_lists(len);
+        check_lists(PLAIN, len);
+    }
+    for len in 1..=3 {
+        check_lists(PRESERVED, len);
     }
 }
 
 #[test]
 #[ignore = "slow: run with --release -- --ignored"]
 fn every_list_of_five_siblings() {
-    check_lists(5);
+    check_lists(PLAIN, 5);
+    check_lists(PRESERVED, 5);
 }

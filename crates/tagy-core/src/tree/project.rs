@@ -13,11 +13,40 @@ use std::ops::Range;
 /// its own id allocator (§Node identity) without walking the tree again.
 pub fn project(root: &SyntaxNode) -> (Vec<Node>, u32) {
     let mut next_id = 0u32;
-    let nodes = root
+    let mut nodes: Vec<Node> = root
         .children()
         .filter_map(|child| top_level(&mut next_id, &child))
         .collect();
+    mark_space(&mut nodes, false);
     (nodes, next_id)
+}
+
+/// Tells every text in `nodes` whether white space is content there.
+/// `preserved`: whether it is where `nodes` are.
+pub(crate) fn mark_space(nodes: &mut [Node], preserved: bool) {
+    for node in nodes {
+        let inside = preserves_space(node, preserved);
+        match &mut node.kind {
+            NodeKind::Leaf(LeafKind::Text {
+                preserved: mark, ..
+            }) => *mark = preserved,
+            _ => mark_space(&mut node.children, inside),
+        }
+    }
+}
+
+/// Whether white space is content inside `node`: what its `xml:space` says,
+/// else as `around` it.
+pub(crate) fn preserves_space(node: &Node, around: bool) -> bool {
+    let NodeKind::Element { attributes, .. } = &node.kind else {
+        return around;
+    };
+    let space = attributes.iter().find(|(name, _)| name == "xml:space");
+    match space.map(|(_, value)| value.as_str()) {
+        Some("preserve") => true,
+        Some("default") => false,
+        _ => around,
+    }
 }
 
 fn next(next_id: &mut u32) -> NodeId {
@@ -161,6 +190,7 @@ fn cdata(next_id: &mut u32, node: &SyntaxNode) -> Node {
         kind: NodeKind::Leaf(LeafKind::Text {
             content,
             cdata: true,
+            preserved: false,
             span: content_span,
         }),
         children: Vec::new(),
@@ -176,6 +206,7 @@ fn text(next_id: &mut u32, content: String, content_span: Range<usize>) -> Node 
         kind: NodeKind::Leaf(LeafKind::Text {
             content,
             cdata: false,
+            preserved: false,
             span: content_span.clone(),
         }),
         children: Vec::new(),

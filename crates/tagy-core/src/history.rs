@@ -68,8 +68,8 @@ impl Part {
             range: before.range.start..before.range.start + new.len(),
             ..before.clone()
         };
-        edit::put(text, nodes, &before, &redo, new);
-        search.count_run(nodes, text, &after);
+        let respaced = edit::put(text, nodes, &before, &redo, new);
+        search.count_run(nodes, text, &after, respaced);
         Self {
             undo,
             redo,
@@ -113,8 +113,8 @@ impl Part {
             let assigned = edit::assign_ids(&mut new, &ids);
             debug_assert!(assigned, "the same text gives the same number of Nodes");
         }
-        edit::put(text, nodes, run, splices, new);
-        search.count_run(nodes, text, after);
+        let respaced = edit::put(text, nodes, run, splices, new);
+        search.count_run(nodes, text, after, respaced);
     }
 
     /// Whether the text or any id is another one now.

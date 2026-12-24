@@ -62,8 +62,8 @@ impl Search {
 
     /// Searches again what an edit changed: the Nodes now in `run`, and the
     /// two on either side, whose **Trailing comment** or row can depend on
-    /// it.
-    pub fn count_run(&self, nodes: &mut [Node], source: &str, run: &Run) {
+    /// it. `respaced`: also inside a run of only tags.
+    pub fn count_run(&self, nodes: &mut [Node], source: &str, run: &Run, respaced: bool) {
         if !self.is_on() {
             return;
         }
@@ -72,7 +72,7 @@ impl Search {
         let from = run.range.start.saturating_sub(2);
         let to = (run.range.end + 2).min(siblings.len());
         for index in from..to {
-            if run.range.contains(&index) && !run.tags_only {
+            if run.range.contains(&index) && (respaced || !run.tags_only) {
                 self.count(&mut siblings[index].children, source, lowered);
             }
             self.find(siblings, index, source, lowered);
@@ -93,7 +93,7 @@ impl Search {
             range: index..index + 1,
             tags_only: true,
         };
-        self.count_run(nodes, source, &run);
+        self.count_run(nodes, source, &run, false);
     }
 
     fn count(&self, siblings: &mut [Node], source: &str, lowered: &mut String) {

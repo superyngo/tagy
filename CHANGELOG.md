@@ -4,6 +4,7 @@
 
 ### 2026-12-24
 
+- feat: all spaces inside `xml:space="preserve"` have a row, and no edit changes them (O65, XML editing plan, task 3)
 - feat: Wrap, Unwrap and insert leave tidy lines; an insert goes inside `<a/>` (O44, XML editing plan, task 2)
 - feat: `.svg`, `.xsd`, `.rss`, `.plist` and other XML files open, in both hosts (O65, XML editing plan, task 1)
 - docs: draft plan to complete the XML editing (O44, O65)

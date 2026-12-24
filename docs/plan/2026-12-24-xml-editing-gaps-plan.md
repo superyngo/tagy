@@ -68,9 +68,12 @@ Each ends with its tests, documents and one commit.
       opens in both hosts.
 - [x] **2. Tidy lines.** Rules 2 to 5 for one **Node**. Verify: each row of the first table as a test, also with CRLF,
       tabs, a file on one line, and text around it; the random edit sequences pass; undo gives the same bytes and IDs.
-- [ ] **3. `xml:space="preserve"`.** Rule 7. Verify: tests for rows, for the inner `default`, for adding and removing
+- [x] **3. `xml:space="preserve"`.** Rule 7. Verify: tests for rows, for the inner `default`, for adding and removing
       the **Attribute**, and for each edit inside.
-- [ ] **4. Design.** Several selected rows, and Cut in the menu, on the design pages. Verify: screenshots.
+      *Done; not public before task 4: many SVG files have the **Attribute** on their root, and the
+      new rows look empty. With 10 MB, setting it on the root during a search takes 52 ms; everything else
+      is under 50 ms.*
+- [ ] **4. Design.** Several selected rows, Cut in the menu, and the row of a text of only spaces, on the design pages. Verify: screenshots.
       **The owner approves before any web code of tasks 5 and 6.**
 - [ ] **5. Cut.** Rule 1, `X`, the menu item, the system's keys. Verify: cut and paste to another parent keeps the
       comments and looks hand-written, in both hosts and both browsers.
@@ -82,7 +85,7 @@ Each ends with its tests, documents and one commit.
       `ARCHITECTURE.md`, `ui-guide.md`, the glossary, the lists of keys; close O44 and O65; push, and check the public
       page.
 
-Tasks 1 to 3 change no screen, so they can go public before the design is approved.
+Tasks 1 and 2 change no screen, so they can go public before the design is approved.
 
 ## Risks
 

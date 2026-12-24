@@ -56,6 +56,9 @@ pub enum LeafKind {
     Text {
         content: String,
         cdata: bool,
+        /// Inside `xml:space="preserve"`, where white space is content:
+        /// `project::mark_space`.
+        preserved: bool,
         span: Range<usize>,
     },
     /// The text inside `<!-- -->`. `span` is the content only, inside the

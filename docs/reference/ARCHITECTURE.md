@@ -65,6 +65,9 @@ No `tagy-tauri` yet — it lands with the plan that first needs it.
   says where the old Nodes are afterwards, and `carry_over` gives them their ids while the white
   space between them changes. `moved_lines` moves the lines of a Node sideways, except where white
   space is content (**CDATA**, declarations, values of **Attributes**, `xml:space="preserve"`).
+  Every text knows whether white space is content where it stands, `xml:space="preserve"`
+  (`project::mark_space`, M29): `parse_run` tells the new Nodes, and `put` tells the children again
+  when only the Element's tags changed. There, no edit adds, moves or removes spaces of its own.
   `apply_structural` is the M4 counterpart for Intents that change Node count: its run is the
   replaced siblings and the plain Text on either side, `splice` carries the untouched Nodes' old
   ids and assigns fresh ids, recursively, to the range the edit actually touched. `splice` also tolerates special shapes, ahead of that default: a removal, whose

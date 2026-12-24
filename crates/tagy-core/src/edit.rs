@@ -156,6 +156,9 @@ fn parse_part(text: &str, nodes: &[Node], run: &Run, splices: &[Splice]) -> Opti
     for node in &mut new {
         node.shift(first.start as isize - OPEN.len() as isize);
     }
+    if preserves_space(nodes, &run.parent_path) {
+        project::mark_space(&mut new, true);
+    }
     if run.tags_only {
         new[0].id = old[0].id;
         new[0].shift_end(second.start as isize - first.end as isize);
@@ -469,14 +472,17 @@ fn spliced(text: &str, range: Range<usize>, splices: &[Splice]) -> String {
 }
 
 /// Makes an edit: replaces the text and the run, and moves everything after
-/// them.
+/// them. Whether it changed what white space is inside an Element whose
+/// children it did not replace.
 pub(crate) fn put(
     text: &mut String,
     nodes: &mut Vec<Node>,
     run: &Run,
     splices: &[Splice],
     mut new: Vec<Node>,
-) {
+) -> bool {
+    let around = preserves_space(nodes, &run.parent_path);
+    let mut respaced = false;
     let mut growth = 0;
     for splice in splices.iter().rev() {
         growth += splice.text.len() as isize - splice.range.len() as isize;
@@ -499,8 +505,14 @@ pub(crate) fn put(
         let by = tag_spans(&new[0]).0.end as isize - tag_spans(old).0.end as isize;
         new[0].children = std::mem::take(&mut old.children);
         shift_all(&mut new[0].children, by);
+        let inside = project::preserves_space(&new[0], around);
+        respaced = inside != project::preserves_space(old, around);
+        if respaced {
+            project::mark_space(&mut new[0].children, inside);
+        }
     }
     siblings.splice(run.range.clone(), new);
+    respaced
 }
 
 /// Parses and projects `text`; the ids are only placeholders. The refusal
@@ -702,6 +714,15 @@ pub(crate) fn locate_near(nodes: &[Node], run: &Run, id: NodeId) -> Option<Vec<u
         }
         None => locate(nodes, id),
     }
+}
+
+/// Whether white space is content among the children at `path`.
+pub(crate) fn preserves_space(mut nodes: &[Node], path: &[usize]) -> bool {
+    path.iter().fold(false, |around, &index| {
+        let node = &nodes[index];
+        nodes = &node.children;
+        project::preserves_space(node, around)
+    })
 }
 
 /// Descends `path` from `nodes`, returning the children slice it names —
@@ -1922,11 +1943,16 @@ fn plain_text_content(kind: &NodeKind) -> Option<&str> {
     }
 }
 
-/// A Text Node that produces no View row (W7): plain (non-CDATA), content
-/// whitespace-only, and containing a line break. `Move` skips over these
-/// when finding a target's "neighbouring sibling" (§Move, M7) — ahead of
-/// `view.rs`'s own row-hiding, which isn't wired up yet (M1-M7).
+/// A Text Node that produces no View row (W7): a [`is_line_space`] where
+/// white space is not content.
 pub(crate) fn is_hidden_whitespace(node: &Node) -> bool {
+    is_line_space(node) && !is_preserved(node)
+}
+
+/// Plain Text (non-CDATA) of only white space, with a line break. `Move`
+/// skips over these when finding a target's "neighbouring sibling" (§Move,
+/// M7), hidden or not.
+pub(crate) fn is_line_space(node: &Node) -> bool {
     match plain_text_content(&node.kind) {
         Some(content) => {
             // Most texts end this at their first character.
@@ -1935,6 +1961,16 @@ pub(crate) fn is_hidden_whitespace(node: &Node) -> bool {
         }
         None => false,
     }
+}
+
+fn is_preserved(node: &Node) -> bool {
+    matches!(
+        node.kind,
+        NodeKind::Leaf(LeafKind::Text {
+            preserved: true,
+            ..
+        })
+    )
 }
 
 /// Is `node` a Comment (§Extent's **leading comments**, M10) — used when
@@ -1965,9 +2001,10 @@ pub(crate) fn trailing_comment_of(siblings: &[Node], index: usize, text: &str) -
     found.then_some(comment)
 }
 
-/// Plain Text of only spaces and tabs.
+/// Plain Text of only spaces and tabs, where they are not content.
 pub(crate) fn is_blank(node: &Node) -> bool {
     plain_text_content(&node.kind).is_some_and(|c| c.chars().all(|c| c == ' ' || c == '\t'))
+        && !is_preserved(node)
 }
 
 /// The sibling before `siblings[index]` on the same line, past a blank.

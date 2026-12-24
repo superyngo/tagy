@@ -1307,6 +1307,104 @@ fn unwrap_undoes_wrap() {
     }
 }
 
+// --- xml:space="preserve" (story 68) -------------------------------------------
+
+const PRESERVED: &str = "<r>\n  <p xml:space=\"preserve\">\n    <a/> <!--c-->\n    <d xml:space=\"default\">\n      <b/>\n    </d>\n  </p>\n</r>";
+
+#[test]
+fn spaces_have_a_row_where_they_are_content() {
+    let texts = |session: &Session| -> Vec<String> {
+        rows(session).into_iter().map(|row| row.text).collect()
+    };
+    let p = "p xml:space=\"preserve\"";
+    let d = "d xml:space=\"default\"";
+    let mut session = load(PRESERVED);
+    let with = ["r", p, "\n    ", "a", " ", "\n    ", d, "b", "\n  "];
+    assert_eq!(texts(&session), with);
+    // The comment belongs to the space right before it.
+    let space = id(&session, " ");
+    assert_eq!(session.trailing_comment(space).as_deref(), Some("c"));
+
+    // They come and go with the Attribute, for a search too.
+    session.dispatch(Intent::Search(" ".into())).unwrap();
+    let found = |session: &Session| session.snapshot(0..0).search.unwrap().total;
+    assert_eq!(found(&session), 6);
+    let target = id(&session, p);
+    let remove = Intent::RemoveAttribute(target, "xml:space".into());
+    session.dispatch(remove).unwrap();
+    assert_eq!(texts(&session), ["r", "p", "a", d, "b"]);
+    assert_eq!(found(&session), 1);
+    session.dispatch(Intent::Undo).unwrap();
+    assert_eq!(texts(&session), with);
+    assert_eq!(found(&session), 6);
+}
+
+#[test]
+fn an_edit_changes_no_spaces_where_they_are_content() {
+    let edits: [(&str, OnNode, &str, &str); 8] = [
+        (
+            "a",
+            |id| Intent::InsertNode(id, After, "<n>\n</n>".into()),
+            "<a/>",
+            "<a/><n>\n</n>",
+        ),
+        (
+            "a",
+            |id| Intent::InsertNode(id, Before, "<n/>".into()),
+            "<a/>",
+            "<n/><a/>",
+        ),
+        (
+            "a",
+            |id| Intent::InsertNode(id, Inside, "<n/>".into()),
+            "<a/>",
+            "<a><n/></a>",
+        ),
+        ("a", Intent::DeleteNode, "<a/>", ""),
+        (
+            "a",
+            |id| Intent::Wrap(id, "w".into()),
+            "<a/>",
+            "<w><a/></w>",
+        ),
+        ("a", Intent::Unwrap, "<a/>", ""),
+        (
+            "d xml:space=\"default\"",
+            |id| Intent::Wrap(id, "w".into()),
+            "<d xml:space=\"default\">\n      <b/>\n    </d>",
+            "<w><d xml:space=\"default\">\n      <b/>\n    </d></w>",
+        ),
+        (
+            "d xml:space=\"default\"",
+            Intent::Unwrap,
+            "<d xml:space=\"default\">\n      <b/>\n    </d>",
+            "\n      <b/>\n    ",
+        ),
+    ];
+    for (row, edit, old, new) in edits {
+        let mut session = load(PRESERVED);
+        let target = select(&mut session, row);
+        session.dispatch(edit(target)).unwrap();
+        assert_eq!(session.serialize(), PRESERVED.replace(old, new), "{row}");
+        assert_consistent(&session);
+    }
+    // Inside the inner default, lines are tidied as anywhere else.
+    let mut session = load(PRESERVED);
+    let b = select(&mut session, "b");
+    session.dispatch(Intent::DeleteNode(b)).unwrap();
+    assert_eq!(session.serialize(), PRESERVED.replace("      <b/>\n", ""));
+    // A Node changes places with the next one, not with the spaces between.
+    let mut session = load("<r xml:space=\"preserve\">\n  <a/>\n\n <b/> </r>");
+    let a = select(&mut session, "a");
+    session
+        .dispatch(Intent::Move(a, MoveDirection::Down))
+        .unwrap();
+    assert_eq!(
+        session.serialize(),
+        "<r xml:space=\"preserve\">\n  <b/>\n\n <a/> </r>"
+    );
+}
+
 // --- A long random sequence -----------------------------------------------
 
 fn open_all(session: &mut Session) {
@@ -1366,7 +1464,12 @@ fn random_intent(session: &Session, random: &mut Random) -> Intent {
     match random.below(16) {
         0 => Intent::EditText(id, format!("text é{next}")),
         1 => Intent::RenameTag(id, format!("t{next}")),
+        2 if next.is_multiple_of(2) => {
+            let space = ["preserve", "default", "preserve"][next % 3];
+            Intent::SetAttribute(id, "xml:space".into(), space.into())
+        }
         2 => Intent::SetAttribute(id, name, ["1", "it's", "\"q\""][next % 3].into()),
+        3 if next.is_multiple_of(2) => Intent::RemoveAttribute(id, "xml:space".into()),
         3 => Intent::RemoveAttribute(id, name),
         4 => Intent::RenameAttribute(id, name, "z".into()),
         5 => Intent::EditComment(id, format!(" c{next} ")),
