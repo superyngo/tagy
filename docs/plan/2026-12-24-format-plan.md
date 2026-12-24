@@ -58,19 +58,25 @@ Each ends with its tests, documents and one commit.
       0.6 s, its undo and redo 0.3 to 0.5 s; one that is formatted already 0.06 s or less; one small **Element**
       under 0.04 s. The file's own indentation is the one most children have, as a file that needs **Format** can
       begin with a wrong one.*
-- [ ] **2. The style.** Rule 5: a way to give the values to the **Session**, and reading `.editorconfig` in the
+- [x] **2. The style.** Rule 5: a way to give the values to the **Session**, and reading `.editorconfig` in the
       terminal, up through the folders to `root = true`. Verify: tests with sections that match and do not match.
+      *`ec4rs` 1.2.0 reads the files: the only maintained one with a stable release and no dependency of its own. It
+      reads `[!a]`, one character after `!`, as `a`; fixed in its 2.0, which is not released yet (O68). With tabs and
+      CRLF in place of the file's own, 10 MB take 0.5 s or less.*
+      *What the file does not say is as the file itself has it: `indent_size` alone does not turn tabs into spaces.
+      `end_of_line = cr`, a size of 0 and one above 255 count as not said. `.editorconfig` is read when the file is
+      opened; a line in it that cannot be read ends that `.editorconfig`, without a message.*
 - [ ] **3. The terminal.** `F`, `=`, the list of keys, both languages. Verify: tests, and by hand in `tmux`.
 - [ ] **4. Design.** Where both stand on the web page, on the design pages. Verify: screenshots.
       **The owner approves before task 5.**
-- [ ] **5. The web page.** Verify: tests in both browsers.
+- [ ] **5. The web page.** The **Intents** are in `web/src/types.ts` since task 2, as a test asks for them. Verify: tests in both browsers.
 - [ ] **6. Finish.** Measure with 10 MB; documents; close O60; push, and check the public page.
 
-## Open
+## Decided on the way
 
-- A text of several lines keeps its lines where they are when its **Element** moves, so its end tag can stand at
-  another depth than its start tag. Rule 1 is only for **Elements** without text. Moving these lines along would
-  change more of the text, though only its spaces. The owner decides.
+- **Speed** (2026-12-24): the owner accepts the times of task 1.
+- **A text of several lines** keeps its lines where they are when its **Element** moves, so its end tag can stand at
+  another depth than its start tag. White space in a text is content; the owner chose to leave it (2026-12-24).
 
 ## Risks
 

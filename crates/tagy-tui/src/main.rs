@@ -4,6 +4,7 @@ mod app;
 mod field;
 mod file;
 mod raw;
+mod style;
 mod text;
 mod ui;
 

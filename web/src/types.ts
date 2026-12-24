@@ -32,6 +32,8 @@ export type Intent =
   | { Unremark: NodeId }
   | { Move: [NodeId, MoveDirection] }
   | { MoveTo: [moved: NodeId, target: NodeId, InsertPosition] }
+  | "FormatDocument"
+  | { Format: NodeId }
   | "Undo"
   | "Redo"
   | { Search: string }

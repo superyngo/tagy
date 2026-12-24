@@ -7,6 +7,7 @@ use std::time::SystemTime;
 
 use tagy_core::{LoadError, Session};
 
+use crate::style::style_of;
 use crate::text::Texts;
 
 pub struct File {
@@ -42,10 +43,12 @@ impl File {
     pub fn load(&mut self, texts: &Texts) -> Result<Session, String> {
         self.stamp = stamp(&self.path);
         let bytes = std::fs::read(&self.path).map_err(|error| format!(": {error}"))?;
-        Session::open(&bytes, &self.name).map_err(|error| match error {
+        let mut session = Session::open(&bytes, &self.name).map_err(|error| match error {
             LoadError::UnrecognizedExtension => format!(": {}", texts.only_xml),
             LoadError::NotUtf8 => format!(": {}", texts.not_utf8),
-        })
+        })?;
+        session.set_format_style(style_of(&self.path));
+        Ok(session)
     }
 
     /// Writes beside the target, then renames over it: a crash leaves the old
@@ -163,6 +166,16 @@ mod tests {
         }
         let left = std::fs::read_dir(folder.path()).unwrap().count();
         assert_eq!(left, 1, "no temporary file stays behind");
+    }
+
+    #[test]
+    fn a_file_is_formatted_as_its_project_says() {
+        let folder = tempfile::tempdir().unwrap();
+        let config = "root = true\n[*.xml]\nindent_style = tab\nend_of_line = crlf\n";
+        std::fs::write(folder.path().join(".editorconfig"), config).unwrap();
+        let (_, mut session) = open(&folder, b"<a>\n  <b/>\n</a>\n");
+        session.dispatch(tagy_core::Intent::FormatDocument).unwrap();
+        assert_eq!(session.serialize(), "<a>\r\n\t<b/>\r\n</a>\r\n");
     }
 
     #[test]

@@ -33,7 +33,7 @@
 
 use crate::buffer::Buffer;
 use crate::edit::{self, children_at, node_at, Edit, Kept, Refusal, Run, Splice};
-use crate::format::{self, Style};
+use crate::format::{self, FormatStyle, Style};
 use crate::history::{History, Part};
 use crate::reason::Reason;
 use crate::repair::{self, Repair};
@@ -278,8 +278,6 @@ pub struct Session {
     text: String,
     /// The file began with a byte order mark: `bytes` puts it back.
     bom: bool,
-    /// The first line of what was opened ends in CRLF.
-    crlf: bool,
     nodes: Vec<Node>,
     collapse: CollapseState,
     search: Search,
@@ -303,6 +301,7 @@ pub struct Session {
     whitespace_shown: bool,
     /// While it waits for an answer.
     repair: Option<Repair>,
+    format_style: FormatStyle,
 }
 
 impl Session {
@@ -327,9 +326,6 @@ impl Session {
         let mut session = Self {
             text: text.to_string(),
             bom: false,
-            crlf: text
-                .find('\n')
-                .is_some_and(|newline| text[..newline].ends_with('\r')),
             nodes: Vec::new(),
             collapse: CollapseState::default(),
             search: Search::default(),
@@ -342,6 +338,7 @@ impl Session {
             raw: None,
             whitespace_shown: false,
             repair: None,
+            format_style: FormatStyle::default(),
         };
         if let Err(errors) = session.first_tree(text) {
             // The Raw pane marks them; the reason is no refusal here.
@@ -1895,12 +1892,17 @@ impl Session {
             true => 0..self.text.len(),
             false => targets[0].span.start..targets[targets.len() - 1].span.end,
         };
+        let own = format::common_unit(&self.text, &self.nodes);
         let style = Style {
-            unit: format::common_unit(&self.text, &self.nodes).unwrap_or("  "),
+            unit: &self.format_style.unit(own),
             eol: line_ending(&self.text, span.start),
         };
         let text = if document {
-            format::document(&self.text, targets, style)
+            let text = format::document(&self.text, targets, style);
+            match self.format_style.eol() {
+                Some(eol) => format::with_line_ends(&text, eol),
+                None => text,
+            }
         } else {
             let content = format::content_at(&self.nodes, &parent_path);
             format::part(&self.text, targets, content, style)
@@ -2543,10 +2545,15 @@ impl Session {
         bytes
     }
 
-    /// Whether the opened file ends its lines in CRLF, so that a host's new
-    /// lines can too.
+    /// Whether the document ends its lines in CRLF, as its first one does, so
+    /// that a host's new lines can too.
     pub fn uses_crlf(&self) -> bool {
-        self.crlf
+        line_ending(&self.text, 0) == "\r\n"
+    }
+
+    /// The style **Format** writes in from now on.
+    pub fn set_format_style(&mut self, style: FormatStyle) {
+        self.format_style = style;
     }
 
     /// Whether `name` can be a new **Attribute** of `element`: a valid name

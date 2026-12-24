@@ -10,6 +10,7 @@ mod syntax;
 mod tree;
 
 pub use edit::Refusal;
+pub use format::FormatStyle;
 pub use reason::{Language, Reason};
 pub use session::{
     check_name, InsertPosition, Intent, LoadError, MoveDirection, Session, XML_FILES,

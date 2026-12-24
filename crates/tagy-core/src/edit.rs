@@ -13,6 +13,7 @@
 //! builds its own replacement(s) and shape check and calls [`apply`] or
 //! [`apply_structural`].
 
+use crate::format::with_line_ends;
 use crate::history::{text_change, Change};
 use crate::reason::Reason;
 use crate::syntax::xml;
@@ -624,6 +625,28 @@ fn same_kind(old: &NodeKind, new: &NodeKind) -> Result<(), String> {
     }
 }
 
+/// `same_kind`, also when lines end in another way.
+fn same_but_line_ends(old: &NodeKind, new: &NodeKind) -> bool {
+    let unix = |text: &str| with_line_ends(text, "\n");
+    let as_unix = |kind: &NodeKind| {
+        let mut kind = kind.clone();
+        match &mut kind {
+            NodeKind::Element { attributes, .. } => {
+                for (_, value) in attributes {
+                    *value = unix(value);
+                }
+            }
+            NodeKind::Leaf(
+                LeafKind::Text { content, .. }
+                | LeafKind::Comment { content, .. }
+                | LeafKind::Declaration { content, .. },
+            ) => *content = unix(content),
+        }
+        kind
+    };
+    same_kind(&as_unix(old), &as_unix(new)).is_ok()
+}
+
 fn leaf_content_eq(old: &LeafKind, new: &LeafKind) -> bool {
     match (old, new) {
         (
@@ -937,7 +960,7 @@ fn carry_over<'a>(
                 NodeKind::Leaf(LeafKind::Comment { content: old, .. }),
                 NodeKind::Leaf(LeafKind::Comment { content: new, .. }),
             ) => letters(old).eq(letters(new)),
-            (old, new) => same_kind(old, new).is_ok(),
+            (old, new) => same_kind(old, new).is_ok() || same_but_line_ends(old, new),
         };
         new.id = old.id;
         if !same || !carry_over(&old.children, &mut new.children, next_id) {

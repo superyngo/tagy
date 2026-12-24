@@ -58,6 +58,50 @@ pub(crate) fn content_at(nodes: &[Node], parent_path: &[usize]) -> Content {
     }
 }
 
+/// What a project says about the style of its files, as in `.editorconfig`.
+/// What it does not say is as the file itself has it.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct FormatStyle {
+    /// Indent with tabs, or with spaces.
+    pub tabs: Option<bool>,
+    /// Spaces of one level.
+    pub size: Option<u8>,
+    /// End every line in CRLF, or in LF. Only for the whole document.
+    pub crlf: Option<bool>,
+}
+
+impl FormatStyle {
+    /// One level of indentation; `own` is the file's.
+    pub(crate) fn unit(self, own: Option<&str>) -> String {
+        let own = own.unwrap_or("  ");
+        if self.tabs.unwrap_or(own.contains('\t')) {
+            return "\t".into();
+        }
+        match self.size.filter(|&size| size > 0) {
+            Some(size) => " ".repeat(size.into()),
+            None if own.contains('\t') => "  ".into(),
+            None => own.into(),
+        }
+    }
+
+    pub(crate) fn eol(self) -> Option<&'static str> {
+        self.crlf.map(|crlf| if crlf { "\r\n" } else { "\n" })
+    }
+}
+
+/// `text` with `eol` at every line end. XML reads all of them the same.
+pub(crate) fn with_line_ends(text: &str, eol: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    let mut rest = text;
+    while let Some(at) = rest.find(['\r', '\n']) {
+        out.push_str(&rest[..at]);
+        out.push_str(eol);
+        let end = if rest[at..].starts_with("\r\n") { 2 } else { 1 };
+        rest = &rest[at + end..];
+    }
+    out + rest
+}
+
 /// How the new white space is written.
 #[derive(Debug)]
 pub(crate) struct Style<'a> {

@@ -1,6 +1,6 @@
 //! M30: **Format**. Drives the Session only.
 
-use tagy_core::{Fold, Intent, MoveDirection, NodeId, Reason, Session, ViewRow};
+use tagy_core::{Fold, FormatStyle, Intent, MoveDirection, NodeId, Reason, Session, ViewRow};
 
 fn load(text: &str) -> Session {
     Session::load(text, "x.xml").expect("well-formed")
@@ -226,6 +226,79 @@ fn a_changed_text_or_none_is_refused() {
     let mut broken = Session::load("<r></r", "x.xml").unwrap();
     broken.dispatch(Intent::DeclineRepair).unwrap();
     assert_eq!(refused(&mut broken, Intent::FormatDocument), Reason::NoTree);
+}
+
+fn styled(text: &str, tabs: Option<bool>, size: Option<u8>, crlf: Option<bool>) -> Session {
+    let mut session = load(text);
+    session.set_format_style(FormatStyle { tabs, size, crlf });
+    session
+}
+
+#[test]
+fn a_given_style_comes_before_the_files_own() {
+    let (none, four, tab) = (
+        "<r><a/></r>",
+        "<r>\n    <a/><b/>\n</r>",
+        "<r>\n\t<a/><b/>\n</r>",
+    );
+    for (text, tabs, size, unit) in [
+        (none, None, None, "  "),
+        (none, None, Some(3), "   "),
+        (none, Some(true), Some(3), "\t"),
+        (four, None, None, "    "),
+        (four, Some(false), None, "    "),
+        (four, None, Some(2), "  "),
+        (four, None, Some(0), "    "),
+        (four, Some(true), None, "\t"),
+        (tab, None, None, "\t"),
+        (tab, None, Some(4), "\t"),
+        (tab, Some(false), None, "  "),
+        (tab, Some(false), Some(4), "    "),
+    ] {
+        let mut session = styled(text, tabs, size, None);
+        session.dispatch(Intent::FormatDocument).unwrap();
+        let after = session.serialize();
+        let expected = format!("<r>\n{unit}<a/>");
+        assert!(after.starts_with(&expected), "{text:?} -> {after:?}");
+    }
+}
+
+#[test]
+fn a_given_line_ending_is_for_the_whole_document_only() {
+    // In Mixed content, CDATA, an Attribute, a tag and a Declaration too.
+    let unix = "<?p \n q?>\n<r a=\"1\n2\"\n b=\"\">\n  <!-- \n -->\n  <m>t\n<b/> \n</m>\n  \
+                <c><![CDATA[\n\n]]></c>\n  <p xml:space=\"preserve\"> \n </p>\n</r>\n";
+    let windows = unix.replace('\n', "\r\n");
+    let mixed = unix.replacen('\n', "\r\n", 5);
+    let old_mac = unix.replace('\n', "\r");
+    for (crlf, expected) in [(false, unix), (true, &windows)] {
+        for text in [unix, &windows, &mixed, &old_mac] {
+            let mut session = styled(text, None, None, Some(crlf));
+            session.dispatch(Intent::ExpandAll).unwrap();
+            let before = rows(&session);
+            let result = session.dispatch(Intent::FormatDocument);
+            assert_eq!(result.is_ok(), text != expected, "{text:?}: {result:?}");
+            // A lone CR is no line of its own to **Format**, so the last goes.
+            let end = if *text == old_mac {
+                expected.trim_end()
+            } else {
+                expected
+            };
+            assert_eq!(session.serialize(), end);
+            assert_eq!(session.uses_crlf(), crlf);
+            let ids = |rows: &[ViewRow]| rows.iter().map(|r| r.id).collect::<Vec<_>>();
+            assert_eq!(ids(&rows(&session)), ids(&before), "{text:?}");
+            if result.is_ok() {
+                session.dispatch(Intent::Undo).unwrap();
+                assert_eq!(session.serialize(), text);
+            }
+        }
+    }
+    let mut session = styled("<r>\n  <a><b/></a>\n</r>", None, None, Some(true));
+    let a = id(&session, "a");
+    session.dispatch(Intent::Format(a)).unwrap();
+    let expected = "<r>\n  <a>\n    <b/>\n  </a>\n</r>";
+    assert_eq!(session.serialize(), expected);
 }
 
 /// xorshift: the same sequence on every run and platform.

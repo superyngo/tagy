@@ -150,7 +150,9 @@ No `tagy-tauri` yet — it lands with the plan that first needs it.
 - `src/format.rs`: **Format** (M30). Writes the text of the document, or of some siblings, again as one
   replacement; `edit::apply_spaced` then checks that only white space differs, and keeps every ID. `Content`
   tells what the white space among siblings is: layout, part of a text, or something to leave as it is.
-  `common_unit` is the file's own indentation, the one most children have; two spaces without one.
+  `common_unit` is the file's own indentation, the one most children have; two spaces without one. A host
+  can give a `FormatStyle` (`Session::set_format_style`), which comes first. Its line ending is for the whole
+  document, also in what **Format** leaves as it is, as XML reads every line ending the same.
 - `src/history.rs`: undo and redo (M22). A `Step` is one `Part`, or two for
   `MoveTo`, plus both selections. A `Part` is one edit's `Run`, with the changed stretch of its text
   and of its document-order id list, before and after, so no Intent needs undo code of its own. Undo
@@ -281,6 +283,8 @@ Uses only the public **Session** interface and keeps no copy of document state.
   starts prints to stderr and exits 1; without a terminal that includes the first error of a file
   that is not well-formed. Asks before opening more than 50 MB. Turns bracketed paste
   on, so that a pasted line break does not act as `Enter`, and off again also after a panic.
+- `src/style.rs`: `style_of` — what `.editorconfig` says about a file, as a `FormatStyle`. `File::load` gives
+  it to the **Session**.
 - `src/file.rs`: `File` — reads and writes bytes; what they mean is the core's. `save` writes a temporary
   file beside the target and renames it over; permissions and a symbolic link stay, a read-only file
   is refused, and a file another program changed is `SaveError::Changed`.

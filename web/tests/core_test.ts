@@ -77,6 +77,11 @@ Deno.test("every Intent, with wide characters", () => {
   step({ Move: [b2, "Down"] }, text);
   step({ MoveTo: [b2, a, "Inside"] }, `<r><!--${WIDE}--><a k="1">${ASTRAL}<b/></a></r>`);
   step("Undo", text);
+  const lines = `<r>\n  <!--${WIDE}-->\n  <a k="1">${ASTRAL}</a>\n  <b/>\n</r>`;
+  step({ Format: rowId(session, "r") }, lines);
+  step("Undo", text);
+  step("FormatDocument", lines);
+  step("Undo", text);
   step({ InsertNode: [a, "After", `<${WIDE}/>`] }, text.replace("<b/>", `<${WIDE}/><b/>`));
   const made = rowId(session, WIDE);
   assert.equal(session.cut(made), `<${WIDE}/>`);

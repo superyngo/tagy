@@ -4,6 +4,7 @@
 
 ### 2026-12-24
 
+- feat: Format in the style of `.editorconfig`, read by the terminal (Format plan, task 2)
 - feat: Format in the core: one child per line, indented as the file is (Format plan, task 1)
 - docs: plan Format (O60)
 - docs: the XML editing is complete (O44, O65), with the time of edits of a whole 10 MB file (XML editing plan, task 8)
