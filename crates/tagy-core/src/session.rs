@@ -49,11 +49,16 @@ use std::ops::Range;
 
 const BOM: char = '\u{feff}';
 
+/// The ends of the file names that open, in upper or lower case. All are XML.
+pub const XML_FILES: [&str; 14] = [
+    ".xml", ".svg", ".xhtml", ".xsd", ".xsl", ".xslt", ".wsdl", ".rss", ".atom", ".plist", ".xaml",
+    ".mml", ".gpx", ".kml",
+];
+
 /// Why `Session::load` refused a file.
 #[derive(Debug, Clone)]
 pub enum LoadError {
-    /// `file_name`'s extension isn't recognized (M1: only `.xml`, in
-    /// upper or lower case).
+    /// `file_name` ends with none of `XML_FILES`.
     UnrecognizedExtension,
     /// The bytes given to `Session::open` are not UTF-8 text.
     NotUtf8,
@@ -292,7 +297,8 @@ impl Session {
     /// **Repair** waits for an answer, or, without one to propose, the **Raw
     /// pane** shows the text with its errors marked.
     pub fn load(text: &str, file_name: &str) -> Result<Self, LoadError> {
-        if !file_name.to_ascii_lowercase().ends_with(".xml") {
+        let name = file_name.to_ascii_lowercase();
+        if !XML_FILES.iter().any(|end| name.ends_with(end)) {
             return Err(LoadError::UnrecognizedExtension);
         }
         let mut session = Self {

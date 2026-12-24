@@ -59,13 +59,26 @@ fn a_missing_file_gives_the_system_error() {
 #[test]
 fn another_extension_is_refused() {
     let path = file("note.txt", b"<a/>");
-    fails(&path, &format!("{path}: only .xml files open for now"));
+    fails(
+        &path,
+        &format!("{path}: only XML files open for now, such as .xml and .svg"),
+    );
+}
+
+#[test]
+fn another_xml_file_opens() {
+    let path = file("drawing.svg", b"<svg><g></svg>");
+    fails(&path, &format!("{path}:1:6: <g> has no end tag"));
 }
 
 #[test]
 fn the_reasons_in_chinese() {
     let path = file("zh.txt", b"<a/>");
-    fails_in("zh-TW", &path, &format!("{path}: 目前只能開啟 .xml 檔"));
+    fails_in(
+        "zh-TW",
+        &path,
+        &format!("{path}: 目前只能開啟 XML 檔，例如 .xml 和 .svg"),
+    );
     let path = file("zh.xml", b"<a>\n  <b></a>");
     fails_in("zh-TW", &path, &format!("{path}:2:3: <b> 沒有結束標籤"));
 }

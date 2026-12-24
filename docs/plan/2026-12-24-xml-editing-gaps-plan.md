@@ -1,6 +1,6 @@
 # tagy-core M29: complete the XML editing
 
-Status: Draft 2026-12-24, waits for the owner's approval
+Status: Approved 2026-12-24, with the recommended answer to all three questions
 
 **Goal:** close the gaps between XML editing in tagy and its spec (BACKLOG O44 and O65): cut and paste, several
 **Nodes** at once, tidy lines after each edit, and other XML files such as SVG.
@@ -63,7 +63,7 @@ confy cuts with `x`, but in tagy `x` shows the text. `c`, `X`, `d`, `t` and `r` 
 
 Each ends with its tests, documents and one commit.
 
-- [ ] **1. Other XML files.** The list in the core and on the web page (file window, installed app), the messages in
+- [x] **1. Other XML files.** The list in the core and on the web page (file window, installed app), the messages in
       both languages. Verify: a test opens each ending in the core; one test keeps both lists the same; an `.svg`
       opens in both hosts.
 - [ ] **2. Tidy lines.** Rules 2 to 5 for one **Node**. Verify: each row of the first table as a test, also with CRLF,

@@ -18,6 +18,12 @@ use wasm_bindgen::prelude::*;
 
 type Answer = Result<JsValue, JsValue>;
 
+/// The ends of the file names that open.
+#[wasm_bindgen(js_name = xmlFiles)]
+pub fn xml_files() -> Vec<String> {
+    tagy_core::XML_FILES.map(String::from).into()
+}
+
 #[wasm_bindgen]
 pub struct Session {
     core: tagy_core::Session,

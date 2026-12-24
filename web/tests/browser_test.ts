@@ -846,7 +846,7 @@ for (const name of Object.keys(BROWSERS) as Name[]) {
         await open(page, await onDisk("latin.xml", new Uint8Array([60, 114, 62, 233, 60, 47, 114, 62])));
         await waitStatus(page, "not a UTF-8 file");
         await open(page, await onDisk("a.txt", "<r/>"));
-        await waitStatus(page, "only .xml files");
+        await waitStatus(page, "only XML files");
         // The start page is still there.
         await click(page, "Try an example");
         await waitStatus(page, "opened example.xml");
@@ -1328,7 +1328,7 @@ async function chromeOnly(t: Deno.TestContext, browser: Browser): Promise<void> 
 
     const { errors: complaints, data } = await client.send("Page.getAppManifest");
     assert.deepEqual(complaints, []);
-    assert.match(data!, /"file_handlers"/);
+    assert.match(data!, /"file_handlers".*"\.xml","\.svg"/);
     const { installabilityErrors } = await client.send("Page.getInstallabilityErrors");
     assert.deepEqual(installabilityErrors, []);
     await page.close();
@@ -1374,7 +1374,7 @@ async function chromeOnly(t: Deno.TestContext, browser: Browser): Promise<void> 
 
   await t.step("a dropped file", async () => {
     const page = await visit(browser);
-    const path = await onDisk("dropped.xml", "<dropped/>");
+    const path = await onDisk("dropped.svg", "<dropped/>");
     const client = await page.createCDPSession();
     const data = { items: [], files: [path], dragOperationsMask: 1 };
     for (const type of ["dragEnter", "dragOver"] as const) {
@@ -1382,7 +1382,7 @@ async function chromeOnly(t: Deno.TestContext, browser: Browser): Promise<void> 
     }
     assert(await page.$eval("xpath/.//*[.='Drop to open']", (element) => (element as HTMLElement).offsetWidth > 0));
     await client.send("Input.dispatchDragEvent", { type: "drop", x: 300, y: 300, data });
-    await waitStatus(page, "opened dropped.xml");
+    await waitStatus(page, "opened dropped.svg");
     assert.deepEqual(await rows(page), ["*<dropped>"]);
     await page.close();
   });

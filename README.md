@@ -73,7 +73,7 @@ on the page or choose **Open**. Files stay on your computer. Chrome saves into t
 browsers save a copy as a download.
 
 After the first visit it works without a network. It can be installed as an app from the browser's address bar
-or menu; installed with Chrome or Edge on a computer, it can open `.xml` files from the file manager
+or menu; installed with Chrome or Edge on a computer, it can open XML files from the file manager
 (**Open With**), each in its own window.
 
 The page is in English or Traditional Chinese, as the browser is set; `?` shows the keys and the choice of

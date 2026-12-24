@@ -70,7 +70,7 @@ const ENGLISH = {
   opening: (name: string) => `opening ${name}…`,
   opened: (name: string) => `opened ${name}`,
   notOpened: (name: string, reason: string) => `${name} was not opened: ${reason}`,
-  UnrecognizedExtension: "only .xml files open for now",
+  UnrecognizedExtension: "only XML files open for now, such as .xml and .svg",
   NotUtf8: "it is not a UTF-8 file",
 
   view: "View",
@@ -204,7 +204,7 @@ const CHINESE: Texts = {
   opening: (name) => `正在開啟 ${name}…`,
   opened: (name) => `已開啟 ${name}`,
   notOpened: (name, reason) => `沒有開啟 ${name}：${reason}`,
-  UnrecognizedExtension: "目前只能開啟 .xml 檔",
+  UnrecognizedExtension: "目前只能開啟 XML 檔，例如 .xml 和 .svg",
   NotUtf8: "不是 UTF-8 檔案",
 
   view: "檢視",

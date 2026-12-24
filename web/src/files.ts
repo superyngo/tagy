@@ -32,7 +32,9 @@ interface DroppedItem extends DataTransferItem {
   getAsFileSystemHandle?(): Promise<FileSystemHandle | null>;
 }
 const chromium = globalThis as unknown as Chromium;
-const TYPES = { types: [{ description: "XML", accept: { "application/xml": [".xml"] } }] };
+/** The ends of the names of XML files; build.ts puts them here, from the core. */
+declare const XML_FILES: string[];
+const TYPES = { types: [{ description: "XML", accept: { "application/xml": XML_FILES } }] };
 
 const wasCancelled = (error: unknown) => error instanceof DOMException && error.name === "AbortError";
 
@@ -59,7 +61,7 @@ export async function pick(): Promise<PickedFile | null> {
   }
   const input = document.createElement("input");
   input.type = "file";
-  input.accept = ".xml";
+  input.accept = XML_FILES.join();
   return await new Promise((resolve) => {
     input.addEventListener("change", () => resolve(input.files?.[0] ? fromFile(input.files[0]) : null));
     input.addEventListener("cancel", () => resolve(null));

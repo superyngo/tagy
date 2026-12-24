@@ -4,6 +4,7 @@
 
 ### 2026-12-24
 
+- feat: `.svg`, `.xsd`, `.rss`, `.plist` and other XML files open, in both hosts (O65, XML editing plan, task 1)
 - docs: draft plan to complete the XML editing (O44, O65)
 - docs: put off the desktop app; list the specified features that are not built yet (O32, O60-O65)
 - feat: open and close the whole tree, or one level, on the web page; two buttons in the title row (O59)

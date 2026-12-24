@@ -86,6 +86,16 @@ fn unrecognized_extension_is_a_load_error() {
 }
 
 #[test]
+fn every_xml_file_opens() {
+    for end in tagy_core::XML_FILES {
+        for name in [format!("a{end}"), format!("A{}", end.to_uppercase())] {
+            let session = Session::load("<a/>", &name).expect(&name);
+            assert_eq!(session.bytes(), b"<a/>");
+        }
+    }
+}
+
+#[test]
 fn the_extension_can_be_in_upper_case() {
     for name in ["UPPER.XML", "Mixed.Xml"] {
         assert!(Session::load("<a/>", name).is_ok(), "{name}");
