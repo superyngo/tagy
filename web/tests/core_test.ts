@@ -211,6 +211,19 @@ Deno.test("what is refused is returned, what fails is thrown", () => {
   assert.throws(() => open(encode("{}"), "a.json"), (error) => error === "UnrecognizedExtension");
 });
 
+Deno.test("a reason is told in the language chosen last", () => {
+  const session = open(encode("<r><a></r>"), "a.xml", "zh-TW");
+  const error = () => session.snapshot(0, 1).repair!.rows[0];
+  assert.deepEqual(error(), { Error: { line: 1, column: 4, message: "<a> 沒有結束標籤" } });
+  session.setLanguage("en");
+  assert.deepEqual(error(), { Error: { line: 1, column: 4, message: "<a> has no end tag" } });
+  session.setLanguage("zh-TW");
+  assert.match(session.dispatch("Undo")!.message, /建議的修改/);
+  send(session, "DeclineRepair");
+  assert.equal(session.snapshot(0, 1).raw!.lines[0].error, "<a> 沒有結束標籤");
+  assert.match(session.moveCaret(9, 9)!.message, /文字/);
+});
+
 Deno.test("types.ts has every Intent, and each was sent", () => {
   let message = "";
   try {

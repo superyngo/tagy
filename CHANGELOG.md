@@ -4,6 +4,7 @@
 
 ### 2026-12-24
 
+- feat: the web page in Traditional Chinese, chosen in the Keys window or by the browser (Chinese plan, task 3)
 - feat: `tagy-tui` in Traditional Chinese, chosen by `--lang` or the system (Chinese plan, task 2)
 - feat: the core tells its reasons in English or Traditional Chinese (Chinese plan, task 1)
 - docs: plan for tagy in Traditional Chinese (O39)

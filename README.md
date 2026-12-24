@@ -73,6 +73,9 @@ value in the Detail panel to edit it, right-click or `⋮` for what can be done 
 on the page or choose **Open**. Files stay on your computer. Chrome saves into the file itself; other
 browsers save a copy as a download.
 
+The page is in English or Traditional Chinese, as the browser is set; `?` shows the keys and the choice of
+the language, which is remembered on this device.
+
 `Ctrl`/`Cmd` with `O`, `S`, `F`, `Z`, `C` and `V` work as in other programs. In the text of the file,
 the search is not available: go back to the tree for it.
 

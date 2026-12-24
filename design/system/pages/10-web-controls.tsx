@@ -10,7 +10,7 @@ import {
   Region,
   TreeRow,
 } from "../components/shell.tsx";
-import { Dialog, FocusRing, Menu, type MenuItem, ToolButton, ViewSwitch } from "../components/web.tsx";
+import { Dialog, FocusRing, LanguageSwitch, Menu, type MenuItem, ToolButton, ViewSwitch } from "../components/web.tsx";
 
 const NODE_MENU: MenuItem[][] = [
   [
@@ -43,6 +43,15 @@ const KEYS: [string, string][] = [
   ["/  ctrl+f", "search"],
   ["ctrl+s", "save"],
   ["x", "tree or text"],
+];
+
+const KEYS_ZH: [string, string][] = [
+  ["↑ ↓", "移動"],
+  ["→ ←", "展開、收合"],
+  ["enter", "編輯"],
+  ["/  ctrl+f", "搜尋"],
+  ["ctrl+s", "存檔"],
+  ["x", "文件樹或原始文字"],
 ];
 
 function NodeMenu(): Markup {
@@ -94,17 +103,24 @@ function RefusedField(): Markup {
   );
 }
 
-function KeysPanel(): Markup {
+function KeysPanel(props: { language: "en" | "zh-TW" }): Markup {
+  const chinese = props.language === "zh-TW";
   return (
     <div class="w-72 rounded-panel border border-border bg-surface p-3 font-sans shadow-menu">
-      <div class="text-label font-semibold text-text">Keys</div>
-      <div class="mt-1">
-        {KEYS.map(([key, does]) => (
+      <div class="flex items-center justify-between">
+        <span class="text-label font-semibold text-text">{chinese ? "按鍵" : "Keys"}</span>
+        <LanguageSwitch language={props.language} />
+      </div>
+      <div class="mt-2">
+        {(chinese ? KEYS_ZH : KEYS).map(([key, does]) => (
           <div class="flex gap-2 text-label">
             <span class="w-20 shrink-0 font-mono text-muted">{key}</span>
             <span class="text-text">{does}</span>
           </div>
         ))}
+      </div>
+      <div class="mt-3 flex justify-end">
+        <Button variant="primary">{chinese ? "關閉" : "Close"}</Button>
       </div>
     </div>
   );
@@ -187,7 +203,28 @@ export default function WebControls(): Markup {
             </Dialog>
           </Figure>
           <Figure title="Keys, from “?”" caption="The full list is that of the terminal; six are drawn here.">
-            <KeysPanel />
+            <KeysPanel language="en" />
+          </Figure>
+        </Row>
+      </Section>
+      <Section
+        title="Language"
+        description="Chosen in the Keys window. Until then the page follows the browser's language."
+      >
+        <Row columns={3}>
+          <Figure title="In English" caption="Each language is written in itself, so it is found from the other one.">
+            <KeysPanel language="en" />
+          </Figure>
+          <Figure
+            title="In Chinese"
+            caption="A click changes the whole page at once, this window too, and is remembered on this device."
+          >
+            <KeysPanel language="zh-TW" />
+          </Figure>
+          <Figure title="With the keyboard" caption="Tab goes there; the arrow keys choose.">
+            <Focused>
+              <LanguageSwitch language="zh-TW" />
+            </Focused>
           </Figure>
         </Row>
       </Section>

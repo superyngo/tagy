@@ -70,9 +70,12 @@ Each ends with its checks, changelog, docs and one commit.
       repaired and saved in Chinese.
       Built 2026-12-24. The texts are in `text.rs`. The core names a **Leaf node** in the **Breadcrumb** in
       English ("text", "comment", "declaration"); the terminal shows its own word there, and the page has to as well.
-- [ ] **3. Web.** Design page for the choice first, **reviewed by the owner before the code**. Then
+- [x] **3. Web.** Design page for the choice first, **reviewed by the owner before the code**. Then
       `tagy-ffi`, the Chinese table and the choice. → verify: tests in Chrome and Firefox in both languages;
       changing the language while typing loses nothing; screenshots of each window at full and narrow width.
+      Built 2026-12-24, after the owner approved the "Language" section of design page `10`. The page takes the
+      first of the browser's languages that it has. The button for the text is 文字, not 原始文字: in a window
+      360 pixels wide the longer one leaves one letter of the file name.
 - [ ] **4. Finish.** Owner reads the Chinese in both programs; corrections; `README.md`,
       `ARCHITECTURE.md`; close O39.
 

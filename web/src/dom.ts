@@ -1,16 +1,34 @@
-type Attributes = Record<string, string | number | boolean>;
+/** A function gives a text of the page in the language of the moment, and is asked again in the next one. */
+type Words = string | (() => string);
+type Attributes = Record<string, Words | number | boolean>;
+
+const written: (() => void)[] = [];
+/** Does it now and in each new language: only for what stays on the page for good. */
+export function inEachLanguage(write: () => void): void {
+  written.push(write);
+  write();
+}
+export function rewrite(): void {
+  for (const write of written) write();
+}
 
 /** An element. `true` gives an attribute without a value, `false` none. */
 export function el<K extends keyof HTMLElementTagNameMap>(
   tag: K,
   attributes: Attributes,
-  ...children: (Node | string)[]
+  ...children: (Node | Words)[]
 ): HTMLElementTagNameMap[K] {
   const element = document.createElement(tag);
   for (const [name, value] of Object.entries(attributes)) {
-    if (value !== false) element.setAttribute(name, value === true ? "" : String(value));
+    if (typeof value === "function") inEachLanguage(() => element.setAttribute(name, value()));
+    else if (value !== false) element.setAttribute(name, value === true ? "" : String(value));
   }
-  element.append(...children);
+  element.append(...children.map((child) => {
+    if (typeof child !== "function") return child;
+    const text = document.createTextNode("");
+    inEachLanguage(() => text.data = child());
+    return text;
+  }));
   return element;
 }
 
@@ -23,7 +41,7 @@ export function setOff(button: HTMLElement, reason: string | null): void {
 
 const FOCUS = "outline-offset-1 outline-accent focus-visible:outline-2";
 
-export function toolButton(label: string): HTMLButtonElement {
+export function toolButton(label: Words): HTMLButtonElement {
   return el("button", {
     type: "button",
     class:
@@ -31,7 +49,7 @@ export function toolButton(label: string): HTMLButtonElement {
   }, label);
 }
 
-export function button(label: string, variant: "primary" | "secondary"): HTMLButtonElement {
+export function button(label: Words, variant: "primary" | "secondary"): HTMLButtonElement {
   const style = variant === "primary" ? "bg-accent text-accent-ink" : "border border-border text-muted hover:bg-hover";
   return el("button", {
     type: "button",
@@ -44,7 +62,7 @@ export const MENU =
   "invisible ml-auto shrink-0 cursor-default rounded-control px-1 text-muted before:content-[attr(data-menu)] hover:bg-hover hover:text-text";
 
 /** One of two views, beside the other. */
-export function viewButton(label: string): HTMLButtonElement {
+export function viewButton(label: Words): HTMLButtonElement {
   return el("button", {
     type: "button",
     "aria-pressed": "false",
@@ -54,7 +72,7 @@ export function viewButton(label: string): HTMLButtonElement {
 }
 
 /** A switch of the view. */
-export function chip(label: string): HTMLButtonElement {
+export function chip(label: Words): HTMLButtonElement {
   return el("button", {
     type: "button",
     "aria-pressed": "false",

@@ -7,8 +7,8 @@ import { HIGHEST, ROW } from "./tree.ts";
 import type { Range, RepairRow, Snapshot } from "./types.ts";
 
 export class RepairView {
-  readonly accept = button(STRINGS.accept, "primary");
-  readonly decline = button(STRINGS.decline, "secondary");
+  readonly accept = button(() => STRINGS.accept, "primary");
+  readonly decline = button(() => STRINGS.decline, "secondary");
   private readonly reason = el("div", { class: "truncate px-2 py-1 text-label text-muted" });
   private readonly count = el("h2", {
     class:
@@ -18,7 +18,7 @@ export class RepairView {
   private readonly space = el("div", { class: "relative" }, this.layer);
   private readonly list = el("div", {
     tabindex: 0,
-    "aria-label": STRINGS.changes,
+    "aria-label": () => STRINGS.changes,
     role: "region",
     class: "min-h-0 flex-1 overflow-auto bg-panel -outline-offset-2 outline-accent focus-visible:outline-2",
   }, this.space);
@@ -44,14 +44,20 @@ export class RepairView {
   }
 
   show(fileName: string): void {
-    const { loading, errors, total_rows } = this.snapshot(0, 0).repair!;
-    this.reason.textContent = STRINGS.notWellFormed(loading ? fileName : STRINGS.theText);
-    this.count.textContent = STRINGS.changesFor(errors);
+    const { total_rows } = this.snapshot(0, 0).repair!;
     this.total = total_rows;
     this.space.style.height = `${Math.min(total_rows * ROW, HIGHEST)}px`;
     this.list.scrollTo(0, 0);
-    this.draw();
+    this.write(fileName);
     this.focus();
+  }
+
+  /** The texts, in the language of the moment; the place in the list stays. */
+  write(fileName: string): void {
+    const { loading, errors } = this.snapshot(0, 0).repair!;
+    this.reason.textContent = STRINGS.notWellFormed(loading ? fileName : STRINGS.theText);
+    this.count.textContent = STRINGS.changesFor(errors);
+    this.draw();
   }
 
   focus(): void {

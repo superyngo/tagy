@@ -1,6 +1,7 @@
 // The core, with types. A Refusal is returned; what is thrown is a failure, except by `open`.
 
 import init, { Session as WasmSession } from "../../crates/tagy-ffi/pkg/tagy_ffi.js";
+import type { Language } from "./strings.ts";
 import type { Intent, NodeId, Refusal, Snapshot } from "./types.ts";
 
 export interface Session {
@@ -15,6 +16,8 @@ export interface Session {
   usesCrlf(): boolean;
   bytes(): Uint8Array;
   markSaved(): void;
+  /** The language of what is refused, and of the errors, from now on. */
+  setLanguage(language: Language): void;
   /** Gives the memory back; the Session cannot be used after. */
   free(): void;
 }
@@ -25,6 +28,6 @@ export async function start(wasm?: BufferSource): Promise<void> {
 }
 
 /** Throws a `LoadError`. */
-export function open(bytes: Uint8Array, fileName: string): Session {
-  return WasmSession.open(bytes, fileName);
+export function open(bytes: Uint8Array, fileName: string, language: Language = "en"): Session {
+  return WasmSession.open(bytes, fileName, language);
 }

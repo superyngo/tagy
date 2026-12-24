@@ -336,7 +336,10 @@ Uses only the public **Session** interface and keeps no copy of document state.
   after it.
 - `src/menu.ts`: the menus. An entry and its key do the same, by one table in `app.ts` (`NODE`).
 - `src/keys.ts` (which key does what), `src/dialog.ts` (questions), `src/detail.ts` (**Detail panel**),
-  `src/strings.ts` (every text), `src/dom.ts` (elements and buttons).
+  `src/strings.ts` (every text in each language, and which one: chosen in the **Keys** window and kept in
+  `localStorage`, then the browser's, then English), `src/dom.ts` (elements and buttons).
+- A text that stays on the page is given to `dom.ts` as a function, and `rewrite` asks it again in a new
+  language. `Session.setLanguage` does the same for the reasons of the core. Nothing is loaded again.
 - `serve.ts`: serves `dist/` on all interfaces, port 3380, never cached. All addresses in the page are
   relative and any host name is answered, so it works behind a proxy.
 
@@ -441,6 +444,7 @@ Uses only the public **Session** interface and keeps no copy of document state.
 - `web/tests/browser_test.ts`: the built page in the installed Chrome and Firefox, headless, with real
   keys and clicks. The browser's own windows (choosing a file, allowing to write to it) cannot be
   driven, so writing is tested with a file in Chrome's own storage.
+- `web/tests/strings_test.ts`: every text of the page differs between the languages and names the same things.
 - `web/tests/speed.ts`: `deno task speed`, not part of the tests. It times 31 steps with a 10 MB file
   in both browsers, from the key or click to the drawn window, and fails when a median is above the
   goals of the spec.

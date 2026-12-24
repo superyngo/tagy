@@ -1,7 +1,7 @@
 // Questions and messages in front of the page.
 
-import { button, el } from "./dom.ts";
-import { KEYS, STRINGS } from "./strings.ts";
+import { button, el, viewButton } from "./dom.ts";
+import { KEYS, type Language, language, STRINGS } from "./strings.ts";
 
 const BOX =
   "m-auto rounded-panel border border-border bg-surface p-3 font-sans text-text shadow-menu backdrop:bg-panel/70";
@@ -49,28 +49,53 @@ export function ask(
   });
 }
 
-/** The list of all keys; `?` or `Esc` closes it. */
-export function showKeys(): void {
+/** The list of all keys, and the choice of the language; `?` or `Esc` closes it. */
+export function showKeys(change: (language: Language) => void): void {
   const before = document.activeElement;
-  const close = button(STRINGS.close, "primary");
+  const title = el("span", { class: "text-label font-semibold" });
+  // Each by its own name, so that it is found on a page in the other one.
+  const languages: [Language, HTMLButtonElement][] = [["en", viewButton("English")], ["zh-TW", viewButton("中文")]];
+  const choice = el("span", {
+    role: "group",
+    class: "inline-flex shrink-0 overflow-hidden rounded-control border border-border text-label leading-5",
+  }, ...languages.map(([, each]) => each));
+  const list = el("div", { class: `mt-2 max-h-[70vh] overflow-auto ${OUTLINE}`, tabindex: 0 });
+  const close = button("", "primary");
   const dialog = el(
     "dialog",
-    { class: `w-104 max-w-[92vw] ${BOX}`, "aria-label": STRINGS.keys },
-    el("div", { class: "text-label font-semibold" }, STRINGS.keys),
-    el(
-      "div",
-      { class: `mt-1 max-h-[70vh] overflow-auto ${OUTLINE}`, tabindex: 0 },
-      ...KEYS.map(([key, does]) =>
-        el(
-          "div",
-          { class: "flex gap-2 text-label" },
-          el("span", { class: "w-44 shrink-0 font-mono text-muted" }, key),
-          el("span", {}, does),
-        )
-      ),
-    ),
+    { class: `w-104 max-w-[92vw] ${BOX}` },
+    el("div", { class: "flex items-center justify-between gap-2" }, title, choice),
+    list,
     el("div", { class: "mt-3 flex justify-end" }, close),
   );
+  const write = () => {
+    title.textContent = STRINGS.keys;
+    dialog.setAttribute("aria-label", STRINGS.keys);
+    choice.setAttribute("aria-label", STRINGS.language);
+    close.textContent = STRINGS.close;
+    for (const [name, each] of languages) {
+      each.lang = name;
+      each.setAttribute("aria-pressed", String(name === language));
+      each.tabIndex = name === language ? 0 : -1;
+    }
+    const { scrollTop } = list;
+    list.replaceChildren(...KEYS.map((each) =>
+      el(
+        "div",
+        { class: "flex gap-2 text-label" },
+        el("span", { class: "w-44 shrink-0 font-mono text-muted" }, each.key),
+        el("span", {}, each[language]),
+      )
+    ));
+    list.scrollTop = scrollTop;
+  };
+  const choose = (name: Language) => {
+    if (name === language) return;
+    change(name);
+    write();
+  };
+  for (const [name, each] of languages) each.addEventListener("click", () => choose(name));
+  write();
   document.body.append(dialog);
   // Not in the `close` event: it comes later, maybe after the next key.
   const end = () => {
@@ -82,9 +107,14 @@ export function showKeys(): void {
   dialog.addEventListener("cancel", (event) => event.preventDefault());
   dialog.addEventListener("keydown", (event) => {
     event.stopPropagation();
-    if (event.key !== "?" && event.key !== "Escape") return;
+    const at = ["ArrowLeft", "ArrowRight"].indexOf(event.key);
+    if (at !== -1 && choice.contains(event.target as Node)) {
+      languages[at][1].focus();
+      choose(languages[at][0]);
+    } else if (event.key === "?" || event.key === "Escape") end();
+    else return;
     event.preventDefault();
-    end();
   });
   dialog.showModal();
+  list.focus();
 }

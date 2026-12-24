@@ -897,10 +897,135 @@ for (const name of Object.keys(BROWSERS) as Name[]) {
       });
 
       if (name === "chrome") await chromeOnly(t, browser);
+      const other = await launch(name, downloads, "ja,zh-TW,en");
+      try {
+        await inChinese(t, other);
+      } finally {
+        await other.close();
+      }
       assert.deepEqual(errors, []);
     } finally {
       await browser.close();
     }
+  });
+}
+
+/** All that is seen or read aloud, but for what is in the document. */
+const words = (page: Page) =>
+  page.evaluate(() => {
+    const seen = document.body.innerText;
+    const said = [...document.querySelectorAll("[aria-label], [title], [placeholder]")].filter((element) =>
+      element.checkVisibility()
+    ).flatMap((element) => ["aria-label", "title", "placeholder"].map((name) => element.getAttribute(name) ?? ""));
+    return [seen, ...said].join("\n");
+  });
+
+async function inChinese(t: Deno.TestContext, browser: Browser): Promise<void> {
+  const start = async () => {
+    const page = await browser.newPage();
+    page.on("pageerror", (error) => errors.push(error));
+    await page.goto(url);
+    return page;
+  };
+  const isHere = (page: Page, text: string) => page.waitForSelector(`text/${text}`);
+  const pick = async (page: Page, label: string) => {
+    await click(page, "?");
+    await click(page, label);
+  };
+
+  /** The editor puts it back a moment after it has the focus again. */
+  const caret = (page: Page) => page.waitForFunction(() => getSelection()?.focusNode?.nodeName === "#text");
+
+  await t.step("in Chinese, as the browser is", async () => {
+    const page = await start();
+    await isHere(page, "試用範例");
+    assert.equal(await page.evaluate(() => document.documentElement.lang), "zh-TW");
+    assert.doesNotMatch(await words(page), /\b(?!XML)[a-z]{2,}/i);
+    await click(page, "試用範例");
+    await waitStatus(page, "已開啟 example.xml");
+    // Every word left is markup, a name or a key.
+    const left = async () => [...new Set((await words(page)).match(/[a-z]{2,}/gi))].sort();
+    const inFile = "CDATA USD TWD UTF book catalog currency empty encoding en example first id is lang markup notes " +
+      "inside price print raw small title version xml zh";
+    const known = new Set([...inFile.split(" "), "Example", "esc"]);
+    assert.deepEqual((await left()).filter((word) => !known.has(word)), []);
+
+    await clickRow(page, "small");
+    assert.equal(await text(page, "nav"), "註解");
+    await clickRow(page, "<catalog>");
+    await press(page, "d");
+    await waitStatus(page, "根元素");
+    await clickRow(page, "b1");
+    await press(page, "a");
+    await type(page, "<n");
+    await click(page, "插入");
+    assert.match((await text(page, "[role=alert]"))!, /[一-龥]/);
+    // Refused, it stays, and so the Keys window does not open.
+    await click(page, "?");
+    assert.equal(await page.$("dialog"), null);
+    assert.equal(await page.$eval("textarea", (area) => area.value), "<n");
+    await click(page, "取消");
+    await page.close();
+  });
+
+  await t.step("another language while typing loses nothing", async () => {
+    const page = await start();
+    await isHere(page, "試用範例");
+    await open(page, await onDisk("both.xml", "<r>\n  <a>1</r>\n"));
+    await isHere(page, "both.xml 語法有誤");
+    await isHere(page, "<a> 沒有結束標籤");
+    await pick(page, "English");
+    await click(page, "Close");
+    await isHere(page, "both.xml is not well-formed");
+    await isHere(page, "<a> has no end tag");
+    await pick(page, "中文");
+    await press(page, "Escape");
+    await click(page, "拒絕");
+    await waitStatus(page, "<a> 沒有結束標籤");
+    await pick(page, "English");
+    await press(page, "Escape");
+    await waitStatus(page, "<a> has no end tag");
+    assert.equal(await page.$eval("[data-mark]", (line) => line.getAttribute("title")), "<a> has no end tag");
+    assert.equal(await page.$eval(".cm-content", (content) => content.getAttribute("aria-label")), "Raw pane");
+    await pick(page, "中文");
+    await press(page, "Escape");
+    await caret(page);
+    await press(page, "ArrowRight", "ArrowRight");
+    await page.keyboard.type("bc");
+    const typed = "<r>\n  <abc|>1</r>\n";
+    assert.equal(await rawText(page), typed);
+    await pick(page, "English");
+    // The keys: the arrows choose, and only one of the two is in the way of Tab.
+    assert.equal(await page.evaluate(() => document.activeElement!.textContent), "English");
+    await press(page, "ArrowRight");
+    await isHere(page, "移動；在詳細資料裡是選擇一行");
+    await press(page, "ArrowLeft");
+    await isHere(page, "move; in the Detail panel, choose a line");
+    await press(page, "?");
+    assert.equal(await page.$("dialog"), null);
+    await caret(page);
+    assert.equal(await rawText(page), typed);
+    await page.keyboard.type("d");
+    assert.equal(await rawText(page), typed.replace("|", "d|"));
+    await click(page, "Undo");
+    assert.equal(await rawText(page), "<r>\n  <a|>1</r>\n", "one step, as without the change of language");
+    await page.close();
+  });
+
+  await t.step("the language chosen is remembered", async () => {
+    const page = await start();
+    await isHere(page, "Try an example");
+    await click(page, "Try an example");
+    await waitStatus(page, "opened");
+    await press(page, "/");
+    await page.keyboard.type("book");
+    await pick(page, "中文");
+    await press(page, "Escape");
+    assert.equal(await page.$eval("[role=search] input", (input) => (input as HTMLInputElement).value), "book");
+    assert.equal(await page.$eval("[role=search] input", (input) => input.getAttribute("placeholder")), "搜尋");
+    await page.reload();
+    await isHere(page, "試用範例");
+    await page.close();
   });
 }
 

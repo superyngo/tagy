@@ -17,14 +17,36 @@ export function ToolButton(props: { label: string; state?: ToolState }): Markup 
 
 /// Which view is shown: the Document tree or the text (Raw pane).
 export function ViewSwitch(props: { view: "tree" | "text"; noTree?: boolean }): Markup {
-  const part = (on: boolean, off?: boolean) =>
-    `px-2 ${on ? "bg-selected font-semibold text-accent" : off ? "text-dim" : "text-muted"}`;
+  return (
+    <Segments>
+      <Segment label="Tree" on={props.view === "tree"} off={props.noTree} />
+      <Segment label="Text" on={props.view === "text"} />
+    </Segments>
+  );
+}
+
+/// Each language by its own name, so that it is found on a screen in the other one.
+export function LanguageSwitch(props: { language: "en" | "zh-TW" }): Markup {
+  return (
+    <Segments>
+      <Segment label="English" on={props.language === "en"} />
+      <Segment label="中文" on={props.language === "zh-TW"} />
+    </Segments>
+  );
+}
+
+/// One of a few, all in sight. The children are `Segment`s.
+function Segments(props: { children: Child }): Markup {
   return (
     <span class="inline-flex shrink-0 overflow-hidden rounded-control border border-border text-label leading-5">
-      <span class={part(props.view === "tree", props.noTree)}>Tree</span>
-      <span class={part(props.view === "text")}>Text</span>
+      {props.children}
     </span>
   );
+}
+
+function Segment(props: { label: string; on: boolean; off?: boolean }): Markup {
+  const style = props.on ? "bg-selected font-semibold text-accent" : props.off ? "text-dim" : "text-muted";
+  return <span class={`px-2 ${style}`}>{props.label}</span>;
 }
 
 /// The top row: file name, its unsaved mark, what can be done with the whole file.

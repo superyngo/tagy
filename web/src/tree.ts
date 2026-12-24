@@ -17,7 +17,7 @@ export class Tree {
   readonly element = el("div", {
     role: "tree",
     tabindex: 0,
-    "aria-label": STRINGS.documentTree,
+    "aria-label": () => STRINGS.documentTree,
     class: "group/tree relative min-h-0 flex-1 overflow-auto bg-panel outline-none",
   });
   private readonly space = el("div", { role: "presentation", class: "relative" });

@@ -3,16 +3,16 @@
 import { open, type Session, start } from "./core.ts";
 import { drawDetail, type Part, partsOf } from "./detail.ts";
 import { ask, showKeys } from "./dialog.ts";
-import { button, chip, el, setOff, toolButton, viewButton } from "./dom.ts";
+import { button, chip, el, inEachLanguage, rewrite, setOff, toolButton, viewButton } from "./dom.ts";
 import { download, dropped, OpenFile, pick, type PickedFile } from "./files.ts";
 import { Field, type Target } from "./field.ts";
 import { onKey } from "./keys.ts";
 import { type Item, showMenu } from "./menu.ts";
 import { Raw } from "./raw.ts";
 import { RepairView } from "./repair.ts";
-import { EXAMPLE, STRINGS } from "./strings.ts";
+import { EXAMPLE, type Language, language, setLanguage, STRINGS } from "./strings.ts";
 import { Tree } from "./tree.ts";
-import type { Crumb, Intent, LoadError, NodeId, Snapshot } from "./types.ts";
+import type { Crumb, Intent, LoadError, NodeId, Selection, Snapshot } from "./types.ts";
 
 /** A file above this many bytes is asked about first. */
 const LARGE = 50_000_000;
@@ -50,17 +50,16 @@ const name = el("span", { class: "truncate pr-1 text-body font-semibold text-tex
 const unsavedMark = el("span", {
   class: "shrink-0 text-caption text-accent",
   role: "img",
-  "aria-label": STRINGS.unsaved,
-  title: STRINGS.unsaved,
+  "aria-label": () => STRINGS.unsaved,
+  title: () => STRINGS.unsaved,
 }, "●");
-const openButton = toolButton(STRINGS.open);
-const saveButton = toolButton(STRINGS.save);
-const undoButton = toolButton(STRINGS.undo);
-const redoButton = toolButton(STRINGS.redo);
+const openButton = toolButton(() => STRINGS.open);
+const saveButton = toolButton(() => STRINGS.save);
+const undoButton = toolButton(() => STRINGS.undo);
+const redoButton = toolButton(() => STRINGS.redo);
 const keysButton = toolButton("?");
-keysButton.setAttribute("aria-label", STRINGS.keys);
-const treeButton = viewButton(STRINGS.tree);
-const textButton = viewButton(STRINGS.textView);
+const treeButton = viewButton(() => STRINGS.tree);
+const textButton = viewButton(() => STRINGS.textView);
 const header = el(
   "header",
   { class: "flex h-9 shrink-0 items-center gap-1 border-b border-border bg-surface px-2" },
@@ -77,7 +76,7 @@ const header = el(
     "span",
     {
       role: "group",
-      "aria-label": STRINGS.view,
+      "aria-label": () => STRINGS.view,
       class: "inline-flex shrink-0 overflow-hidden rounded-control border border-border text-label leading-5",
     },
     treeButton,
@@ -87,14 +86,14 @@ const header = el(
 );
 
 const breadcrumb = el("nav", {
-  "aria-label": STRINGS.breadcrumb,
+  "aria-label": () => STRINGS.breadcrumb,
   class: "flex h-6 shrink-0 items-center gap-1 overflow-hidden border-b border-border bg-surface px-2 text-label",
 });
 
 const searchInput = el("input", {
   type: "text",
-  placeholder: STRINGS.search,
-  "aria-label": STRINGS.search,
+  placeholder: () => STRINGS.search,
+  "aria-label": () => STRINGS.search,
   autocomplete: "off",
   autocapitalize: "off",
   spellcheck: "false",
@@ -104,11 +103,8 @@ const searchInput = el("input", {
 const matchCount = el("span", { class: "shrink-0 text-micro text-muted" });
 const previousButton = toolButton("▴");
 const nextButton = toolButton("▾");
-previousButton.setAttribute("aria-label", STRINGS.previousMatch);
-nextButton.setAttribute("aria-label", STRINGS.nextMatch);
-const filterChip = chip(STRINGS.filter);
-filterChip.title = STRINGS.filterTitle;
-const commentsChip = chip(STRINGS.hideComments);
+const filterChip = chip(() => STRINGS.filter);
+const commentsChip = chip(() => STRINGS.hideComments);
 const searchBar = el(
   "div",
   {
@@ -126,17 +122,17 @@ const searchBar = el(
 const tree = new Tree((from, to) => session!.snapshot(from, to));
 const detail = el("div", {
   tabindex: 0,
-  "aria-label": STRINGS.detailPanel,
+  "aria-label": () => STRINGS.detailPanel,
   role: "listbox",
   class: "group/detail min-h-0 flex-1 overflow-auto bg-panel p-1 outline-none",
 });
-const detailPanel = el("div", { class: "flex min-h-0 flex-1 flex-col" }, title(STRINGS.detailPanel), detail);
+const detailPanel = el("div", { class: "flex min-h-0 flex-1 flex-col" }, title(() => STRINGS.detailPanel), detail);
 const border = el("div", {
   role: "separator",
   tabindex: 0,
   "aria-orientation": "vertical",
-  "aria-label": STRINGS.detailBorder,
-  title: STRINGS.detailBorder,
+  "aria-label": () => STRINGS.detailBorder,
+  title: () => STRINGS.detailBorder,
   class:
     "absolute inset-y-0 left-0 w-1.5 cursor-col-resize touch-none outline-accent hover:bg-hover focus-visible:outline-2 max-sm:hidden",
 });
@@ -152,19 +148,18 @@ const panes = el(
   el(
     "section",
     { class: "flex min-h-0 min-w-0 flex-1 flex-col" },
-    title(STRINGS.documentTree),
+    title(() => STRINGS.documentTree),
     searchBar,
     tree.element,
   ),
   side,
 );
 
-const whitespaceChip = chip(STRINGS.whitespace);
-whitespaceChip.title = STRINGS.whitespaceTitle;
-const changedMark = el("span", {}, STRINGS.changed);
+const whitespaceChip = chip(() => STRINGS.whitespace);
+const changedMark = el("span", {}, () => STRINGS.changed);
 const caretPlace = el("span", { class: "font-mono font-normal" });
-const cancelButton = button(STRINGS.cancel, "secondary");
-const applyButton = button(STRINGS.apply, "primary");
+const cancelButton = button(() => STRINGS.cancel, "secondary");
+const applyButton = button(() => STRINGS.apply, "primary");
 const applyBar = el(
   "div",
   { class: "flex shrink-0 justify-end gap-2 border-t border-border bg-surface p-2" },
@@ -181,7 +176,7 @@ const rawPane = el(
       class:
         "flex shrink-0 items-center gap-3 border-b border-border bg-surface px-2 py-0.5 text-micro font-semibold text-muted",
     },
-    el("h2", { class: "flex-1 tracking-wide uppercase" }, STRINGS.rawPane),
+    el("h2", { class: "flex-1 tracking-wide uppercase" }, () => STRINGS.rawPane),
     whitespaceChip,
     changedMark,
     caretPlace,
@@ -192,8 +187,8 @@ const rawPane = el(
 const repair = new RepairView((from, to) => session!.snapshot(from, to));
 repair.element.hidden = true;
 
-const startButton = button(STRINGS.openFile, "primary");
-const exampleButton = button(STRINGS.example, "secondary");
+const startButton = button(() => STRINGS.openFile, "primary");
+const exampleButton = button(() => STRINGS.example, "secondary");
 const PANEL = "flex flex-1 flex-col items-center justify-center gap-3 rounded-panel border border-dashed p-4";
 const startPage = el(
   "main",
@@ -201,9 +196,9 @@ const startPage = el(
   el(
     "div",
     { class: `${PANEL} border-border` },
-    el("span", { class: "text-center text-title font-semibold" }, STRINGS.dropHere),
+    el("span", { class: "text-center text-title font-semibold" }, () => STRINGS.dropHere),
     el("div", { class: "flex flex-wrap justify-center gap-2" }, exampleButton, startButton),
-    el("span", { class: "text-center text-label text-muted" }, STRINGS.staysHere),
+    el("span", { class: "text-center text-label text-muted" }, () => STRINGS.staysHere),
   ),
 );
 const dropPage = el(
@@ -212,7 +207,7 @@ const dropPage = el(
   el(
     "div",
     { class: `${PANEL} border-accent bg-selected text-title font-semibold text-accent` },
-    STRINGS.dropToOpen,
+    () => STRINGS.dropToOpen,
   ),
 );
 
@@ -221,7 +216,16 @@ const status = el("div", {
   class: "flex h-7 shrink-0 items-center gap-2 border-t border-border bg-surface px-2 text-label text-muted",
 });
 
-function title(text: string): HTMLElement {
+inEachLanguage(() => {
+  document.documentElement.lang = language;
+  keysButton.setAttribute("aria-label", STRINGS.keys);
+  previousButton.setAttribute("aria-label", STRINGS.previousMatch);
+  nextButton.setAttribute("aria-label", STRINGS.nextMatch);
+  filterChip.title = STRINGS.filterTitle;
+  whitespaceChip.title = STRINGS.whitespaceTitle;
+});
+
+function title(text: () => string): HTMLElement {
   return el("h2", {
     class:
       "shrink-0 truncate border-b border-border bg-surface px-2 py-1 text-micro font-semibold tracking-wide text-muted uppercase",
@@ -252,7 +256,7 @@ function refresh(follow = false): void {
   textButton.setAttribute("aria-pressed", String(view !== "tree"));
   breadcrumb.hidden = view === "repair" || snapshot.raw?.has_tree === false;
 
-  breadcrumb.replaceChildren(...drawBreadcrumb(selection?.breadcrumb ?? []));
+  breadcrumb.replaceChildren(...drawBreadcrumb(selection ? pathOf(selection) : []));
 
   if (raw && snapshot.raw) {
     whitespaceChip.setAttribute("aria-pressed", String(snapshot.raw.whitespace_shown));
@@ -294,6 +298,13 @@ function showDetail(): void {
   detail.scrollTop = scrollTop;
   if (count && !field) detail.setAttribute("aria-activedescendant", `part-${chosen}`);
   else detail.removeAttribute("aria-activedescendant");
+}
+
+/** The core names what is no Element in English. */
+function pathOf({ breadcrumb, detail: { body } }: Selection): Crumb[] {
+  if ("Element" in body) return breadcrumb;
+  const label = "Text" in body ? STRINGS.text : "Comment" in body ? STRINGS.comment : STRINGS.declaration;
+  return [...breadcrumb.slice(0, -1), { ...breadcrumb.at(-1)!, label }];
 }
 
 function drawBreadcrumb(crumbs: Crumb[]): HTMLElement[] {
@@ -418,9 +429,8 @@ function openField(
   content: string,
   { id = snapshot!.selection!.id, isNew = false } = {},
 ): void {
-  const { breadcrumb, detail: { body } } = snapshot!.selection!;
-  const isElement = "Element" in body;
-  const label = breadcrumb.at(-1)!.label;
+  const isElement = "Element" in snapshot!.selection!.detail.body;
+  const { label } = pathOf(snapshot!.selection!).at(-1)!;
   const box = new Field({
     target,
     id,
@@ -674,7 +684,7 @@ function onRepairKey(event: KeyboardEvent): boolean {
   } else if (event.altKey) return false;
   else if (event.key === "a") answer(true);
   else if (event.key === "d" || event.key === "Escape") answer(false);
-  else if (event.key === "?") showKeys();
+  else if (event.key === "?") openKeys();
   else return repair.scroll(event.key);
   return true;
 }
@@ -725,7 +735,7 @@ async function load(picked: PickedFile | null): Promise<void> {
   try {
     const [read, bytes] = await OpenFile.read(picked);
     nextFile = read;
-    next = open(bytes, picked.name);
+    next = open(bytes, picked.name, language);
   } catch (error) {
     if (error instanceof WebAssembly.RuntimeError) throw error;
     const reason = typeof error === "string" ? STRINGS[error as LoadError] : (error as Error).message;
@@ -803,12 +813,27 @@ async function stopped(error: unknown): Promise<void> {
     // The core is what failed.
   }
   const lost = snapshot?.unsaved && !kept;
-  const text = kept ? STRINGS.changesKept(reason) : lost ? STRINGS.changesLost(reason) : `${reason}.`;
+  const text = kept ? STRINGS.changesKept(reason) : lost ? STRINGS.changesLost(reason) : STRINGS.stoppedBy(reason);
   const buttons = kept ? [STRINGS.saveCopy, STRINGS.reload] : [STRINGS.reload];
   while (await ask(STRINGS.stopped, text, buttons, { unasked: true }) < buttons.length - 1) {
     download(file!.name, kept!);
   }
   location.reload();
+}
+
+// --- The language
+
+const openKeys = () => settle() && showKeys(changeLanguage);
+
+/** At once, and without a change to the document, the text or the place in them. */
+function changeLanguage(next: Language): void {
+  setLanguage(next);
+  rewrite();
+  session?.setLanguage(next);
+  raw?.rewrite();
+  refresh();
+  if (session && view === "repair") repair.write(file!.name);
+  clearStatus();
 }
 
 // --- The border of the Detail panel
@@ -888,7 +913,7 @@ onPress(exampleButton, openExample);
 onPress(saveButton, save);
 onPress(undoButton, () => send("Undo"));
 onPress(redoButton, () => send("Redo"));
-onPress(keysButton, showKeys);
+onPress(keysButton, openKeys);
 onPress(previousButton, () => step("PreviousMatch"));
 onPress(nextButton, () => step("NextMatch"));
 onPress(treeButton, () => view === "text" && leaveText());
@@ -1055,7 +1080,7 @@ addEventListener("keydown", (event) => {
     node: onNode,
     part: onPart,
     choosePart,
-    showKeys,
+    showKeys: openKeys,
   };
   if (busy) {
     // The browser's own Save and Open are not wanted either.

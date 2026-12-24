@@ -47,12 +47,12 @@ export class Raw {
         extensions: [
           EditorState.tabSize.of(4),
           keymap.of(KEYS),
-          EditorView.contentAttributes.of({
+          EditorView.contentAttributes.of(() => ({
             "aria-label": STRINGS.rawPane,
             autocorrect: "off",
             autocapitalize: "off",
             spellcheck: "false",
-          }),
+          })),
           EditorView.domEventHandlers({
             // A file is opened, not put into the text.
             drop: (event) => event.dataTransfer?.types.includes("Files") ?? false,
@@ -100,6 +100,11 @@ export class Raw {
   /** After an Apply: the text is the same, what the core says about it is not. */
   applied(): void {
     this.take(this.view.state.changes());
+  }
+
+  /** In a new language: the errors are read again, and the caret and the place in the window stay. */
+  rewrite(): void {
+    this.view.dispatch({ annotations: fromCore.of(true) });
   }
 
   private take(changes: ChangeSet): void {

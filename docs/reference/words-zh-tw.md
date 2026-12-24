@@ -1,7 +1,7 @@
 # Words in Traditional Chinese
 
-What tagy calls things on a Chinese screen. The texts are in `crates/tagy-core/src/reason.rs` and
-`crates/tagy-tui/src/text.rs`; use these words in new ones. Documents stay English, with the words of the
+What tagy calls things on a Chinese screen. The texts are in `crates/tagy-core/src/reason.rs`,
+`crates/tagy-tui/src/text.rs` and `web/src/strings.ts`; use these words in new ones. Documents stay English, with the words of the
 [glossary](glossary.md).
 
 | English | Chinese | English | Chinese |

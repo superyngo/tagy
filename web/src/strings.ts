@@ -1,6 +1,9 @@
-// Every text of the page. Reasons for a refusal come from the core.
+// Every text of the page, in each language. Reasons for a refusal come from the core.
+// The Chinese words are those of docs/reference/words-zh-tw.md.
 
-export const STRINGS = {
+export type Language = "en" | "zh-TW";
+
+const ENGLISH = {
   app: "tagy",
   open: "Open",
   save: "Save",
@@ -18,6 +21,8 @@ export const STRINGS = {
   tag: "tag",
   name: "name",
   text: "text",
+  comment: "comment",
+  declaration: "declaration",
   addAttribute: "+ Attribute",
   cdata: "CDATA",
 
@@ -116,49 +121,217 @@ export const STRINGS = {
   ok: "OK",
 
   stopped: "tagy has stopped",
+  stoppedBy: (reason: string) => `${reason}.`,
   changesLost: (reason: string) => `${reason}. Changes since the last save are lost.`,
   changesKept: (reason: string) => `${reason}. Changes since the last save can still be saved as a copy.`,
   reload: "Reload",
 
   keys: "Keys",
+  language: "Language",
   close: "Close",
-} as const;
+};
 
-export const KEYS: [key: string, does: string][] = [
-  ["↑ ↓  k j", "move; in the Detail panel, choose a line"],
-  ["PgUp PgDn  Home End  g G", "a page up, down; first, last"],
-  ["→ l", "open; if open, go to the first child"],
-  ["← h", "close; if closed, go to the parent"],
-  ["space", "open or close"],
-  ["backspace", "go to the parent"],
-  ["tab  esc", "go to the Detail panel; back"],
-  ["i", "hide or show the Detail panel"],
-  ["enter  e", "edit"],
-  ["a", "insert a Node; in the Detail panel, add an Attribute"],
-  ["d  del", "delete"],
-  ["n", "in the Detail panel, rename the Attribute"],
-  ["K  J", "move the Node up, down"],
-  ["t  T", "wrap in a tag; unwrap"],
-  ["r", "turn into a comment, or back"],
-  ["c  v", "copy; insert what was copied"],
-  ["ctrl+c  ctrl+v", "copy; insert what was copied anywhere"],
-  ["/  ctrl+f", "search the tree"],
-  ["n  N", "next, previous match"],
-  ["f", "show only matches and their ancestors, or all"],
-  ["C", "hide or show all comments"],
-  ["esc", "end the search"],
-  ["z  ctrl+z", "undo"],
-  ["y  ctrl+shift+z", "redo"],
-  ["w  ctrl+s", "save; in the text, apply and save"],
-  ["x", "show the text"],
-  ["esc", "in the text, back to the tree"],
-  ["a  d", "accept, decline the proposed changes"],
-  ["ctrl+o", "open a file"],
-  ["enter  esc", "while typing: keep, cancel"],
-  ["shift+enter", "while typing: new line"],
-  ["tab", "while inserting: after, inside, before"],
-  ["?", "this list"],
+/** What English has and Chinese has not does not compile. */
+export type Texts = typeof ENGLISH;
+
+const CHINESE: Texts = {
+  app: "tagy",
+  open: "開啟",
+  save: "存檔",
+  undo: "復原",
+  redo: "重做",
+  unsaved: "尚未存檔",
+  nothingToSave: "沒有需要存檔的修改",
+  nothingToUndo: "沒有可以復原的動作",
+  nothingToRedo: "沒有可以重做的動作",
+
+  documentTree: "文件樹",
+  detailPanel: "詳細資料",
+  detailBorder: "拖曳可調整詳細資料的寬度，按兩下恢復原本寬度",
+  breadcrumb: "路徑",
+  tag: "標籤",
+  name: "名稱",
+  text: "文字",
+  comment: "註解",
+  declaration: "宣告",
+  addAttribute: "+ 屬性",
+  cdata: "CDATA",
+
+  insert: "插入",
+  After: "到後面",
+  Inside: "到裡面",
+  Before: "到前面",
+  wrap: "包進標籤",
+  wrapIn: "",
+  menu: {
+    insert: "插入…",
+    wrap: "包進標籤…",
+    unwrap: "拆掉外層標籤",
+    remark: "轉成註解",
+    unremark: "從註解還原",
+    up: "上移",
+    down: "下移",
+    copy: "複製",
+    paste: "貼上",
+    delete: "刪除",
+    editValue: "編輯值",
+    edit: "編輯",
+    rename: "改名",
+  },
+  copied: "已複製",
+  copiedHere: "已複製，但只能在這個頁面裡貼上：瀏覽器不允許複製到外面",
+  nothingCopied: "還沒有複製任何東西：按 c 複製節點",
+
+  search: "搜尋",
+  previousMatch: "上一個符合項目",
+  nextMatch: "下一個符合項目",
+  filter: "篩選",
+  filterTitle: "只顯示符合項目和它們的上層",
+  hideComments: "隱藏註解",
+  notSearched: "還沒有搜尋：按 / 搜尋",
+
+  dropHere: "把 XML 檔案拖到這裡",
+  dropToOpen: "放開即可開啟",
+  openFile: "開啟檔案",
+  example: "試用範例",
+  staysHere: "檔案只會留在這台裝置上。",
+
+  opening: (name) => `正在開啟 ${name}…`,
+  opened: (name) => `已開啟 ${name}`,
+  notOpened: (name, reason) => `沒有開啟 ${name}：${reason}`,
+  UnrecognizedExtension: "目前只能開啟 .xml 檔",
+  NotUtf8: "不是 UTF-8 檔案",
+
+  view: "檢視",
+  tree: "文件樹",
+  textView: "文字",
+  rawPane: "原始文字",
+  whitespace: "空白字元",
+  whitespaceTitle: "顯示行尾的空格和 tab",
+  changed: "已修改",
+  apply: "套用",
+  applied: "已套用",
+  applyChanges: "要套用修改嗎？",
+  shownAfter: "套用後，文件樹才會顯示這些修改。",
+  keepTyping: "繼續輸入",
+  drop: "捨棄",
+  noTree: "修正錯誤後才有文件樹",
+  noSearchInText: "搜尋要在文件樹裡使用：按 esc 回到文件樹",
+  differed: "畫面上的文字和 tagy 內部的不一致，已重新顯示；請檢查後再套用一次",
+
+  theText: "文字",
+  notWellFormed: (name) => `${name} 語法有誤`,
+  changesFor: (errors) => `${errors} 個錯誤和建議的修改`,
+  changes: "建議的修改",
+  accept: "接受",
+  decline: "拒絕",
+  accepted: "已接受修改",
+  answerFirst: "請先接受或拒絕建議的修改",
+
+  saved: "已存檔",
+  downloaded: "已下載存檔的副本",
+  notSaved: "沒有存檔",
+  saveNotAllowed: "瀏覽器沒有取得寫入檔案的權限。再存檔一次會重新詢問，也可以另存副本。",
+  saveCopy: "另存副本",
+
+  saveChanges: "要存檔嗎？",
+  hasChanges: (name) => `${name} 有尚未存檔的修改。`,
+  stay: "留下",
+  discard: "捨棄",
+  overwriteFile: "要覆寫檔案嗎？",
+  changedOutside: (name) => `${name} 開啟後已被其他程式修改。`,
+  overwrite: "覆寫",
+  cancel: "取消",
+  largeFile: "檔案很大",
+  isLarge: (name, size) => `${name} 有 ${Math.round(size / 1e6)} MB，開啟可能會很慢。`,
+  openAnyway: "仍要開啟",
+  savedAsDownload: "已下載存檔的副本",
+  cannotWrite: "這個瀏覽器無法寫入你開啟的檔案。原本的檔案沒有改變。",
+  cannotWriteHere: "用 http 連線時，瀏覽器無法寫入你開啟的檔案；用 https 也許可以。原本的檔案沒有改變。",
+  ok: "確定",
+
+  stopped: "tagy 已停止",
+  stoppedBy: (reason) => `${reason}。`,
+  changesLost: (reason) => `${reason}。上次存檔後的修改已經遺失。`,
+  changesKept: (reason) => `${reason}。上次存檔後的修改還可以另存副本。`,
+  reload: "重新載入",
+
+  keys: "按鍵",
+  language: "語言",
+  close: "關閉",
+};
+
+export const TEXTS: Record<Language, Texts> = { en: ENGLISH, "zh-TW": CHINESE };
+
+/** Each key, and what it does in each language. */
+export const KEYS: ({ key: string } & Record<Language, string>)[] = [
+  { key: "↑ ↓  k j", en: "move; in the Detail panel, choose a line", "zh-TW": "移動；在詳細資料裡是選擇一行" },
+  { key: "PgUp PgDn  Home End  g G", en: "a page up, down; first, last", "zh-TW": "上一頁、下一頁；第一個、最後一個" },
+  { key: "→ l", en: "open; if open, go to the first child", "zh-TW": "展開；已展開時到第一個子節點" },
+  { key: "← h", en: "close; if closed, go to the parent", "zh-TW": "收合；已收合時到上一層" },
+  { key: "space", en: "open or close", "zh-TW": "展開或收合" },
+  { key: "backspace", en: "go to the parent", "zh-TW": "到上一層" },
+  { key: "tab  esc", en: "go to the Detail panel; back", "zh-TW": "到詳細資料；回來" },
+  { key: "i", en: "hide or show the Detail panel", "zh-TW": "隱藏或顯示詳細資料" },
+  { key: "enter  e", en: "edit", "zh-TW": "編輯" },
+  { key: "a", en: "insert a Node; in the Detail panel, add an Attribute", "zh-TW": "插入節點；在詳細資料裡是新增屬性" },
+  { key: "d  del", en: "delete", "zh-TW": "刪除" },
+  { key: "n", en: "in the Detail panel, rename the Attribute", "zh-TW": "在詳細資料裡：把屬性改名" },
+  { key: "K  J", en: "move the Node up, down", "zh-TW": "把節點上移、下移" },
+  { key: "t  T", en: "wrap in a tag; unwrap", "zh-TW": "包進標籤；拆掉外層標籤" },
+  { key: "r", en: "turn into a comment, or back", "zh-TW": "轉成註解，或從註解還原" },
+  { key: "c  v", en: "copy; insert what was copied", "zh-TW": "複製；插入複製的內容" },
+  { key: "ctrl+c  ctrl+v", en: "copy; insert what was copied anywhere", "zh-TW": "複製；插入在任何地方複製的內容" },
+  { key: "/  ctrl+f", en: "search the tree", "zh-TW": "搜尋文件樹" },
+  { key: "n  N", en: "next, previous match", "zh-TW": "下一個、上一個符合項目" },
+  { key: "f", en: "show only matches and their ancestors, or all", "zh-TW": "只顯示符合項目和它們的上層，或全部顯示" },
+  { key: "C", en: "hide or show all comments", "zh-TW": "隱藏或顯示所有註解" },
+  { key: "esc", en: "end the search", "zh-TW": "結束搜尋" },
+  { key: "z  ctrl+z", en: "undo", "zh-TW": "復原" },
+  { key: "y  ctrl+shift+z", en: "redo", "zh-TW": "重做" },
+  { key: "w  ctrl+s", en: "save; in the text, apply and save", "zh-TW": "存檔；在原始文字裡是套用並存檔" },
+  { key: "x", en: "show the text", "zh-TW": "顯示原始文字" },
+  { key: "esc", en: "in the text, back to the tree", "zh-TW": "在原始文字裡：回到文件樹" },
+  { key: "a  d", en: "accept, decline the proposed changes", "zh-TW": "接受、拒絕建議的修改" },
+  { key: "ctrl+o", en: "open a file", "zh-TW": "開啟檔案" },
+  { key: "enter  esc", en: "while typing: keep, cancel", "zh-TW": "輸入時：儲存、取消" },
+  { key: "shift+enter", en: "while typing: new line", "zh-TW": "輸入時：換行" },
+  { key: "tab", en: "while inserting: after, inside, before", "zh-TW": "插入時：到後面、到裡面、到前面" },
+  { key: "?", en: "this list", "zh-TW": "這份清單" },
 ];
+
+/** On this device. */
+const CHOSEN = "tagy.language";
+
+/** What was chosen, or else the first language of the browser that is here. Any Chinese is this one. */
+function firstLanguage(): Language {
+  let chosen: string | null = null;
+  try {
+    chosen = localStorage.getItem(CHOSEN);
+  } catch {
+    // Nothing is remembered, then.
+  }
+  for (const name of [chosen, ...navigator.languages]) {
+    if (/^zh\b/i.test(name ?? "")) return "zh-TW";
+    if (/^en\b/i.test(name ?? "")) return "en";
+  }
+  return "en";
+}
+
+/** The language of the page, and its texts. */
+export let language = firstLanguage();
+export let STRINGS = TEXTS[language];
+
+/** What is on the page already is written again by `rewrite` of dom.ts. */
+export function setLanguage(next: Language): void {
+  language = next;
+  STRINGS = TEXTS[next];
+  try {
+    localStorage.setItem(CHOSEN, next);
+  } catch {
+    // Not remembered, then.
+  }
+}
 
 export const EXAMPLE = `<?xml version="1.0" encoding="UTF-8"?>
 <!-- a small example -->

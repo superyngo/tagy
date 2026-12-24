@@ -19,25 +19,39 @@ use wasm_bindgen::prelude::*;
 type Answer = Result<JsValue, JsValue>;
 
 #[wasm_bindgen]
-pub struct Session(tagy_core::Session);
+pub struct Session {
+    core: tagy_core::Session,
+    /// The language the reasons are told in.
+    language: Language,
+}
 
 #[wasm_bindgen]
 impl Session {
-    /// Throws the name of a `LoadError`.
-    pub fn open(bytes: &[u8], file_name: &str) -> Result<Session, String> {
+    /// Throws the name of a `LoadError`. `language`: see `set_language`.
+    pub fn open(bytes: &[u8], file_name: &str, language: &str) -> Result<Session, String> {
         let opened = tagy_core::Session::open(bytes, file_name);
-        opened.map(Session).map_err(|error| {
-            match error {
-                LoadError::UnrecognizedExtension => "UnrecognizedExtension",
-                LoadError::NotUtf8 => "NotUtf8",
-            }
-            .into()
-        })
+        let language = Language::of(language).unwrap_or_default();
+        opened
+            .map(|core| Session { core, language })
+            .map_err(|error| {
+                match error {
+                    LoadError::UnrecognizedExtension => "UnrecognizedExtension",
+                    LoadError::NotUtf8 => "NotUtf8",
+                }
+                .into()
+            })
+    }
+
+    /// The language of the reasons from now on, as `en` or `zh-TW`.
+    #[wasm_bindgen(js_name = setLanguage)]
+    pub fn set_language(&mut self, language: &str) {
+        self.language = Language::of(language).unwrap_or_default();
     }
 
     /// A `Refusal`, or `null` when it is done.
     pub fn dispatch(&mut self, intent: JsValue) -> Answer {
-        refused(self.0.dispatch(from_value(intent)?))
+        let result = self.core.dispatch(from_value(intent)?);
+        self.refused(result)
     }
 
     /// `Intent::EditBuffer`, by line and column.
@@ -52,35 +66,36 @@ impl Session {
     ) -> Answer {
         let from = self.offset(from_line, from_column);
         let to = self.offset(to_line, to_column);
-        refused(
-            from.and_then(|from| Ok(from..to?))
-                .and_then(|range| self.0.dispatch(Intent::EditBuffer(range, text))),
-        )
+        let result = from
+            .and_then(|from| Ok(from..to?))
+            .and_then(|range| self.core.dispatch(Intent::EditBuffer(range, text)));
+        self.refused(result)
     }
 
     /// `Intent::MoveCaret`, by line and column.
     #[wasm_bindgen(js_name = moveCaret)]
     pub fn move_caret(&mut self, line: usize, column: usize) -> Answer {
         let offset = self.offset(line, column);
-        refused(offset.and_then(|offset| self.0.dispatch(Intent::MoveCaret(offset))))
+        let result = offset.and_then(|offset| self.core.dispatch(Intent::MoveCaret(offset)));
+        self.refused(result)
     }
 
     pub fn snapshot(&self, from: usize, to: usize) -> Answer {
-        send(&self.wire(self.0.snapshot(from..to)))
+        send(&self.wire(self.core.snapshot(from..to)))
     }
 
     /// The whole text of the **Raw pane**; `undefined` while it is not shown.
     #[wasm_bindgen(js_name = rawText)]
     pub fn raw_text(&self) -> Option<String> {
-        let len = self.0.snapshot(0..0).raw?.len;
-        self.0.raw_text(0..len).map(str::to_string)
+        let len = self.core.snapshot(0..0).raw?.len;
+        self.core.raw_text(0..len).map(str::to_string)
     }
 
     /// The **Node**'s text, or a `Refusal`.
     pub fn copy(&self, id: JsValue) -> Answer {
-        match self.0.copy(from_value(id)?) {
+        match self.core.copy(from_value(id)?) {
             Ok(text) => Ok(text.into()),
-            Err(refusal) => send(&WireRefusal::from(refusal)),
+            Err(refusal) => send(&self.wire_refusal(refusal)),
         }
     }
 
@@ -88,40 +103,29 @@ impl Session {
     #[wasm_bindgen(js_name = checkNewAttribute)]
     pub fn check_new_attribute(&self, id: JsValue, name: &str) -> Answer {
         let id: NodeId = from_value(id)?;
-        refused(self.0.check_new_attribute(id, name))
+        self.refused(self.core.check_new_attribute(id, name))
     }
 
     #[wasm_bindgen(js_name = usesCrlf)]
     pub fn uses_crlf(&self) -> bool {
-        self.0.uses_crlf()
+        self.core.uses_crlf()
     }
 
     /// What to write to the file.
     pub fn bytes(&self) -> Vec<u8> {
-        self.0.bytes()
+        self.core.bytes()
     }
 
     #[wasm_bindgen(js_name = markSaved)]
     pub fn mark_saved(&mut self) {
-        self.0.mark_saved();
+        self.core.mark_saved();
     }
 }
-
-/// The language the reasons are told in.
-const LANGUAGE: Language = Language::English;
 
 /// `Refusal`, with its reason as a sentence.
 #[derive(Serialize)]
 struct WireRefusal {
     message: String,
-}
-
-impl From<Refusal> for WireRefusal {
-    fn from(refusal: Refusal) -> Self {
-        Self {
-            message: refusal.reason.text(LANGUAGE),
-        }
-    }
 }
 
 /// `Snapshot`, with the places in it for JavaScript.
@@ -190,6 +194,16 @@ struct Place {
 }
 
 impl Session {
+    fn refused(&self, result: Result<(), Refusal>) -> Answer {
+        send(&result.err().map(|refusal| self.wire_refusal(refusal)))
+    }
+
+    fn wire_refusal(&self, refusal: Refusal) -> WireRefusal {
+        WireRefusal {
+            message: refusal.reason.text(self.language),
+        }
+    }
+
     // Each field is named, so that a new one in the core does not compile
     // here until it is thought about.
     fn wire(&self, snapshot: Snapshot) -> WireSnapshot {
@@ -218,7 +232,7 @@ impl Session {
             search,
             comments_hidden,
             raw: raw.map(|raw| self.wire_raw(raw)),
-            repair: repair.map(wire_repair),
+            repair: repair.map(|repair| wire_repair(repair, self.language)),
         }
     }
 
@@ -233,7 +247,7 @@ impl Session {
             whitespace_shown,
             has_tree,
         } = raw;
-        let column = self.0.raw_line(caret_line).map_or(0, |line| {
+        let column = self.core.raw_line(caret_line).map_or(0, |line| {
             let before = line.text.get(..caret - line.start);
             utf16_len(before.unwrap_or(&line.text))
         });
@@ -243,7 +257,7 @@ impl Session {
                 .map(|line| WireRawLine {
                     text: line.text,
                     selected: line.selected,
-                    error: line.error.map(|reason| reason.text(LANGUAGE)),
+                    error: line.error.map(|reason| reason.text(self.language)),
                 })
                 .collect(),
             total_lines,
@@ -259,7 +273,7 @@ impl Session {
 
     /// Where a place in the **Raw pane** is in bytes.
     fn offset(&self, line: usize, column: usize) -> Result<usize, Refusal> {
-        (self.0.raw_line(line))
+        (self.core.raw_line(line))
             .and_then(|line| Some(line.start + byte_at(&line.text, column)?))
             .ok_or(Refusal {
                 reason: Reason::NoSuchPlace,
@@ -267,7 +281,7 @@ impl Session {
     }
 }
 
-fn wire_repair(repair: RepairPane) -> WireRepairPane {
+fn wire_repair(repair: RepairPane, language: Language) -> WireRepairPane {
     let RepairPane {
         rows,
         total_rows,
@@ -278,7 +292,7 @@ fn wire_repair(repair: RepairPane) -> WireRepairPane {
         RepairRow::Error(error) => WireRepairRow::Error {
             line: error.line,
             column: error.column,
-            message: error.reason.text(LANGUAGE),
+            message: error.reason.text(language),
         },
         RepairRow::Old {
             line,
@@ -333,10 +347,6 @@ fn to_utf16(text: &str, places: &mut [Range<usize>]) {
     for place in places {
         *place = utf16_len(&text[..place.start])..utf16_len(&text[..place.end]);
     }
-}
-
-fn refused(result: Result<(), Refusal>) -> Answer {
-    send(&result.err().map(WireRefusal::from))
 }
 
 /// As JSON would be: `null` for what is not there.
