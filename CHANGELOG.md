@@ -4,6 +4,7 @@
 
 ### 2026-12-24
 
+- docs: the spec index says Approved for the document-tree spec, as the spec does (O35)
 - fix: a file with its extension in upper case opens (O36); close O34
 - docs: tagy in the browser is done (O31)
 - perf: the web page is timed on 10 MB, and Apply, undo and search take less time (web plan, task 7)

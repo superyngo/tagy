@@ -7,7 +7,7 @@ written, never rewritten. Current behavior lives in [`../reference/`](../referen
 
 | Date | Document | Status |
 |---|---|---|
-| 2026-11-27 | [Document tree and editing session](2026-11-27-document-tree.md) | Draft |
+| 2026-11-27 | [Document tree and editing session](2026-11-27-document-tree.md) | Approved |
 
 ## Landed
 
