@@ -91,7 +91,7 @@ on the owner's computer before a push, as now.
       a build with one file missing is not kept; with a server that does not answer, the kept page opens; a new build
       leaves an open page with changes alone. In Chrome: no complaint about the manifest; a file given by a
       stand-in `launchQueue` opens and is written.
-- [x] **4. Public.** `wrangler.toml`, `web/cf-build.sh`; run the script once in a clean Linux container, if
+- [ ] **4. Public.** `wrangler.toml`, `web/cf-build.sh`; run the script once in a clean Linux container, if
       there is one on this computer. Then the owner does the steps below. Verify at the public address: the
       headers, the build line, offline, and that the files are those of the commit.
       *2026-12-24: the files are written. The script ran in a clean x86_64 Ubuntu 24.04 container: build and the 11
@@ -101,7 +101,7 @@ on the owner's computer before a push, as now.
       the repository connected with the settings below, on the account's one build token ("confy build token").
       Cloudflare's own build passed. At the public address: the headers, the build line `cf896f3`, the script and page
       the same as a local build, nothing against installing, and the example opened offline in Chrome.
-      Found: O56, O57.*
+      Found: O56, O57. Open: a push does not start a build yet (O58).*
 - [ ] **5. Finish.** The owner installs it, opens a file from Finder and saves it; `README.md`,
       `ARCHITECTURE.md`, `development.md`, `ui-guide.md`; close O53.
 
