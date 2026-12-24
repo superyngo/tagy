@@ -10,6 +10,7 @@ Older Done rows archive to [BACKLOG-done.md](BACKLOG-done.md).
 
 | Date | Document | Status |
 |---|---|---|
+| 2026-12-24 | [tagy-core M28: open and close the whole tree, or one level](2026-12-24-open-close-tree-plan.md) | Draft |
 
 ## Landed
 

@@ -4,6 +4,7 @@
 
 ### 2026-12-24
 
+- docs: draft plan to open and close the whole tree, or one level (O59)
 - docs: the public web plan is done; close O53
 - docs: how to use, install and publish the web page; close O56, O57 and O58 (public web plan, task 5)
 - fix: Cloudflare may not add its own script to the public page (O56)
