@@ -4,6 +4,7 @@
 
 ### 2026-12-24
 
+- docs: plan for tagy in Traditional Chinese (O39)
 - docs: the spec index says Approved for the document-tree spec, as the spec does (O35)
 - fix: a file with its extension in upper case opens (O36); close O34
 - docs: tagy in the browser is done (O31)

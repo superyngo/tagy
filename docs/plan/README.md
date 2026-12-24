@@ -10,6 +10,7 @@ Older Done rows archive to [BACKLOG-done.md](BACKLOG-done.md).
 
 | Date | Document | Status |
 |---|---|---|
+| 2026-12-24 | [tagy in Traditional Chinese](2026-12-24-traditional-chinese-plan.md) | In progress |
 
 ## Landed
 
