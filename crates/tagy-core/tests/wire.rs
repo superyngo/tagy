@@ -46,6 +46,8 @@ fn every_intent() {
         Intent::Move(id, MoveDirection::Up),
         Intent::Move(id, MoveDirection::Down),
         Intent::MoveTo(id, id, InsertPosition::After),
+        Intent::FormatDocument,
+        Intent::Format(id),
         Intent::Undo,
         Intent::Redo,
         Intent::Search(s()),

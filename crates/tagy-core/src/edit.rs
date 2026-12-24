@@ -868,6 +868,31 @@ pub(crate) fn apply_kept(
     })
 }
 
+/// Works out one replacement within the siblings `changed` that changes only
+/// white space: every Node keeps its id.
+pub(crate) fn apply_spaced(
+    text: &str,
+    splice: Splice,
+    nodes: &[Node],
+    parent_path: &[usize],
+    changed: Range<usize>,
+    next_id: &mut u32,
+) -> Result<Edit, Refusal> {
+    let siblings = children_at(nodes, parent_path);
+    let run = run_beside(siblings, parent_path, &changed);
+    let splices = vec![splice];
+    let mut new = parse_run(text, nodes, &run, &splices)?;
+    if !carry_over(&siblings[run.range.clone()], &mut new, next_id) {
+        let reason = Reason::Internal("Format changed more than white space".into());
+        return Err(Refusal { reason });
+    }
+    Ok(Edit {
+        run,
+        splices,
+        nodes: new,
+    })
+}
+
 /// Gives `new` the ids of `old`, whole subtrees included, when they are the
 /// same Nodes but for white space in and between texts. Texts of `old` with
 /// nothing between them are one in `new`. `false` when they are not the same.

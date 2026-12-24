@@ -33,6 +33,7 @@
 
 use crate::buffer::Buffer;
 use crate::edit::{self, children_at, node_at, Edit, Kept, Refusal, Run, Splice};
+use crate::format::{self, Style};
 use crate::history::{History, Part};
 use crate::reason::Reason;
 use crate::repair::{self, Repair};
@@ -89,8 +90,9 @@ pub enum Intent {
     /// Selects one more sibling with a row beside the selected Node, or one
     /// less when it goes back; nothing at the first or last. Several are
     /// always side by side, with what is between them. `DeleteNode`, `Wrap`,
-    /// `Remark`, an insert beside, `copy` and `cut` with the selected Node
-    /// then act on all. Any other Intent that is done ends it.
+    /// `Remark`, `Format`, an insert beside, `copy` and `cut` with the selected Node
+    /// then act on all. Any other Intent that is done ends it, but for
+    /// `FormatDocument`.
     ExtendSelection(MoveDirection),
     /// Selects from where the selection began to this Node, or to its
     /// ancestor on that level. Refused in another parent.
@@ -163,6 +165,13 @@ pub enum Intent {
     /// guard `InsertNode` has). Text of only spaces is refused beside the
     /// root Element, like any other text.
     MoveTo(NodeId, NodeId, InsertPosition),
+    /// **Format** of the whole document: one child per line, indented, in
+    /// every Element without text; no spaces at line ends. Only white space
+    /// changes, and none where it is content. Refused when nothing would
+    /// change.
+    FormatDocument,
+    /// The same for the target Node, from the indentation its line has.
+    Format(NodeId),
     /// Takes the last edit back: text, Node ids and selection. Refused when
     /// there is nothing to undo.
     Undo,
@@ -234,6 +243,8 @@ impl Intent {
                 | Self::Unremark(..)
                 | Self::Move(..)
                 | Self::MoveTo(..)
+                | Self::FormatDocument
+                | Self::Format(..)
         )
     }
 }
@@ -409,9 +420,15 @@ impl Session {
     }
 
     pub fn dispatch(&mut self, intent: Intent) -> Result<(), Refusal> {
-        let extends = matches!(intent, Intent::ExtendSelection(_) | Intent::SelectTo(_));
+        let keeps_several = matches!(
+            intent,
+            Intent::ExtendSelection(_)
+                | Intent::SelectTo(_)
+                | Intent::FormatDocument
+                | Intent::Format(_)
+        );
         self.perform(intent)?;
-        if !extends {
+        if !keeps_several {
             self.anchor = None;
         }
         Ok(())
@@ -497,6 +514,11 @@ impl Session {
             Intent::Move(..) if self.filter().is_some() => Err(refusal(Reason::EndFilterFirst)),
             Intent::Move(id, direction) => self.mv(id, direction),
             Intent::MoveTo(id, target, position) => self.move_to(id, target, position),
+            Intent::FormatDocument => self.format(Vec::new(), 0..self.nodes.len(), true),
+            Intent::Format(id) => {
+                let (parent_path, range) = self.targets(id)?;
+                self.format(parent_path, range, false)
+            }
             Intent::Undo if self.undo_typed(false) => Ok(()),
             Intent::Redo if self.undo_typed(true) => Ok(()),
             Intent::Undo => {
@@ -1854,6 +1876,53 @@ impl Session {
             .find(|&id| find(&edit.nodes, id).is_some())
             .or_else(|| self.selection_after_removal(&edit, gone));
         self.commit(edit, selected);
+        Ok(())
+    }
+
+    /// `Format` of the siblings `range`, or of the whole document, with what
+    /// is around its Nodes.
+    fn format(
+        &mut self,
+        parent_path: Vec<usize>,
+        range: Range<usize>,
+        document: bool,
+    ) -> Result<(), Refusal> {
+        if !self.has_tree() {
+            return Err(refusal(Reason::NoTree));
+        }
+        let targets = &children_at(&self.nodes, &parent_path)[range.clone()];
+        let span = match document {
+            true => 0..self.text.len(),
+            false => targets[0].span.start..targets[targets.len() - 1].span.end,
+        };
+        let style = Style {
+            unit: format::common_unit(&self.text, &self.nodes).unwrap_or("  "),
+            eol: line_ending(&self.text, span.start),
+        };
+        let text = if document {
+            format::document(&self.text, targets, style)
+        } else {
+            let content = format::content_at(&self.nodes, &parent_path);
+            format::part(&self.text, targets, content, style)
+        };
+        if text == self.text[span.clone()] {
+            return Err(refusal(Reason::NothingToFormat));
+        }
+        let splice = Splice { range: span, text };
+        let (nodes, next_id) = (&self.nodes, &mut self.next_id);
+        let edit = edit::apply_spaced(&self.text, splice, nodes, &parent_path, range, next_id)?;
+        // Not `commit`: no Node is new to the **Filter**.
+        let part = Part::make(&mut self.text, &mut self.nodes, &self.search, edit);
+        let selected = self.selected;
+        self.finish(vec![part], true, selected);
+        // A space that was selected can have lost its row.
+        let both_have_rows = self.several().is_some_and(|(path, range)| {
+            let siblings = children_at(&self.nodes, path);
+            self.has_row(siblings, range.start) && self.has_row(siblings, range.end - 1)
+        });
+        if self.selected != selected || !both_have_rows {
+            self.anchor = None;
+        }
         Ok(())
     }
 

@@ -58,7 +58,7 @@ const MIXED: &str = "<?xml version=\"1.0\"?>\n<r>\n  <a k='1'/>\n  <b><c/><d/></
 
 type Edit = fn(&Session) -> Intent;
 
-const EVERY_EDIT: [(&str, Edit); 15] = [
+const EVERY_EDIT: [(&str, Edit); 17] = [
     ("EditText", |s| Intent::EditText(id(s, "one "), "é ".into())),
     ("RenameTag", |s| Intent::RenameTag(id(s, "b"), "bb".into())),
     ("SetAttribute", |s| {
@@ -91,6 +91,8 @@ const EVERY_EDIT: [(&str, Edit); 15] = [
     ("Unremark", |s| Intent::Unremark(id(s, "<note/>"))),
     ("Move", |s| Intent::Move(id(s, "b"), MoveDirection::Down)),
     ("MoveTo", |s| Intent::MoveTo(id(s, "c"), id(s, "p"), Inside)),
+    ("FormatDocument", |_| Intent::FormatDocument),
+    ("Format", |s| Intent::Format(id(s, "b"))),
 ];
 
 // --- Undo and redo --------------------------------------------------------
@@ -1493,7 +1495,7 @@ fn random_intent(session: &Session, random: &mut Random) -> Intent {
     let next = random.below(1000);
     let position = [Before, After, Inside][next % 3];
     let name = ["k", "j", "m"][next % 3].to_string();
-    match random.below(16) {
+    match random.below(18) {
         0 => Intent::EditText(id, format!("text é{next}")),
         1 => Intent::RenameTag(id, format!("t{next}")),
         2 if next.is_multiple_of(2) => {
@@ -1516,6 +1518,8 @@ fn random_intent(session: &Session, random: &mut Random) -> Intent {
         11 => Intent::Unwrap(id),
         12 => Intent::Remark(vec![id]),
         13 => Intent::Unremark(id),
+        16 => Intent::Format(id),
+        17 => Intent::FormatDocument,
         14 => Intent::Move(id, [MoveDirection::Up, MoveDirection::Down][next % 2]),
         _ => Intent::MoveTo(id, other, position),
     }

@@ -107,6 +107,7 @@ fn all() -> Vec<Reason> {
         after(xml, &pair, Intent::Unwrap(middle)),
         refused(xml, 0, |_| Intent::Undo),
         refused(xml, 0, |_| Intent::Redo),
+        refused("<r/>", 0, |_| Intent::FormatDocument),
         refused(xml, 0, |_| Intent::NextMatch),
         refused(xml, 0, |_| Intent::AcceptRepair),
         refused(xml, 0, |_| Intent::Apply),

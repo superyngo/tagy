@@ -1,5 +1,6 @@
 mod buffer;
 mod edit;
+mod format;
 mod history;
 mod reason;
 mod repair;

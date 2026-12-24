@@ -147,6 +147,10 @@ No `tagy-tauri` yet — it lands with the plan that first needs it.
   carried, no best-effort drop needed"). No new `splice` shape for either: the removal side
   still matches `removal_shape` exactly as `delete_node` does, and `MoveTo`'s insertion stays
   a 0-width splice `splice`'s own default path already handles.
+- `src/format.rs`: **Format** (M30). Writes the text of the document, or of some siblings, again as one
+  replacement; `edit::apply_spaced` then checks that only white space differs, and keeps every ID. `Content`
+  tells what the white space among siblings is: layout, part of a text, or something to leave as it is.
+  `common_unit` is the file's own indentation, the one most children have; two spaces without one.
 - `src/history.rs`: undo and redo (M22). A `Step` is one `Part`, or two for
   `MoveTo`, plus both selections. A `Part` is one edit's `Run`, with the changed stretch of its text
   and of its document-order id list, before and after, so no Intent needs undo code of its own. Undo
@@ -446,6 +450,8 @@ Uses only the public **Session** interface and keeps no copy of document state.
   Detail panel content.
 - `tests/editing.rs`: Session-seam tests for M22 — undo and redo of every Intent, selection,
   whitespace, Attributes, and long random edit sequences from fixed seeds.
+- `tests/format.rs`: **Format** — each rule, and generated documents: only white space changes, IDs stay, a
+  second time changes nothing.
 - `tests/raw.rs`: the **Raw pane** — typing, undo, ids, the caret's Node, and random changes of the
   text, each compared with a new load in a debug build.
 - `tests/repair.rs`: every error with its fix, the rows, accepting and declining, and that every

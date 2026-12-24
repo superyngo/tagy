@@ -4,6 +4,7 @@
 
 ### 2026-12-24
 
+- feat: Format in the core: one child per line, indented as the file is (Format plan, task 1)
 - docs: plan Format (O60)
 - docs: the XML editing is complete (O44, O65), with the time of edits of a whole 10 MB file (XML editing plan, task 8)
 - feat: add an Attribute to a text, which gets a tag first (XML editing plan, task 7)

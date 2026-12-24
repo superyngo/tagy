@@ -1,6 +1,6 @@
 # tagy-core M30: Format
 
-Status: Proposed, waits for the owner's approval
+Status: In progress; approved 2026-12-24, with the recommended answer to all three questions
 
 **Goal:** re-indent an XML document, or the selected part of it, on command (BACKLOG O60).
 
@@ -51,9 +51,13 @@ Both keys are free in both hosts. `=` re-indents in vim too.
 
 Each ends with its tests, documents and one commit.
 
-- [ ] **1. The core.** The **Intent** for the document and for the selected **Nodes**, with rules 1 to 4, 6 and 7.
+- [x] **1. The core.** The **Intent** for the document and for the selected **Nodes**, with rules 1 to 4, 6 and 7.
       Verify: a test for each rule, with CRLF, tabs and a file on one line; on generated documents only white space
       differs, IDs stay, a second **Format** changes nothing, and undo gives the same bytes.
+      *With 10 MB (three kinds of file, four runs, one far slower run left out): the whole document takes 0.4 to
+      0.6 s, its undo and redo 0.3 to 0.5 s; one that is formatted already 0.06 s or less; one small **Element**
+      under 0.04 s. The file's own indentation is the one most children have, as a file that needs **Format** can
+      begin with a wrong one.*
 - [ ] **2. The style.** Rule 5: a way to give the values to the **Session**, and reading `.editorconfig` in the
       terminal, up through the folders to `root = true`. Verify: tests with sections that match and do not match.
 - [ ] **3. The terminal.** `F`, `=`, the list of keys, both languages. Verify: tests, and by hand in `tmux`.
@@ -61,6 +65,12 @@ Each ends with its tests, documents and one commit.
       **The owner approves before task 5.**
 - [ ] **5. The web page.** Verify: tests in both browsers.
 - [ ] **6. Finish.** Measure with 10 MB; documents; close O60; push, and check the public page.
+
+## Open
+
+- A text of several lines keeps its lines where they are when its **Element** moves, so its end tag can stand at
+  another depth than its start tag. Rule 1 is only for **Elements** without text. Moving these lines along would
+  change more of the text, though only its spaces. The owner decides.
 
 ## Risks
 

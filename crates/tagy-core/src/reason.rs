@@ -36,6 +36,7 @@ pub enum Reason {
     NoSuchNode,
     NothingToUndo,
     NothingToRedo,
+    NothingToFormat,
     NoMatch,
     EndFilterFirst,
     OneNodeOnly,
@@ -137,6 +138,7 @@ impl Reason {
             Self::NoSuchNode => both("no such Node", "沒有這個節點"),
             Self::NothingToUndo => both("nothing to undo", "沒有可以復原的動作"),
             Self::NothingToRedo => both("nothing to redo", "沒有可以重做的動作"),
+            Self::NothingToFormat => both("nothing to format", "沒有需要整理的地方"),
             Self::NoMatch => both("no match", "沒有符合項目"),
             Self::EndFilterFirst => both(
                 "end the filter first: this could pass Nodes it hides",

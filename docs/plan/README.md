@@ -10,7 +10,7 @@ Older Done rows archive to [BACKLOG-done.md](BACKLOG-done.md).
 
 | Date | Document | Status |
 |---|---|---|
-| 2026-12-24 | [tagy-core M30: Format](2026-12-24-format-plan.md) | Proposed |
+| 2026-12-24 | [tagy-core M30: Format](2026-12-24-format-plan.md) | In progress |
 | 2026-12-24 | [tagy-core M29: complete the XML editing](2026-12-24-xml-editing-gaps-plan.md) | Done |
 
 ## Landed
