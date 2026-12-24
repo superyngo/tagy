@@ -1488,11 +1488,11 @@ mod tests {
 
     #[test]
     fn the_list_of_keys_fits_any_window() {
-        let rows = after(BOOKS, &[Char('?')], 80, 39);
+        let rows = after(BOOKS, &[Char('?')], 80, 40);
         assert_eq!(rows[2], " KEYS");
         assert!(rows[3].starts_with(" ↑ ↓  k j "), "{rows:#?}");
-        assert!(rows[35].contains("undo"), "{rows:#?}");
-        assert_eq!(rows[38], " esc close");
+        assert!(rows[36].contains("undo"), "{rows:#?}");
+        assert_eq!(rows[39], " esc close");
         let rows = after(BOOKS, &[Char('x'), KeyCode::F(1)], 80, 24);
         assert!(rows[4].starts_with(" ctrl+s "), "{rows:#?}");
         assert!(rows[17].starts_with(" ctrl+c "), "{rows:#?}");

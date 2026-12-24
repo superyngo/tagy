@@ -37,6 +37,7 @@ pub struct Texts {
     // Notices.
     pub copied: &'static str,
     pub was_cut: &'static str,
+    pub formatted: &'static str,
     pub nothing_copied: &'static str,
     pub nothing_copied_node: &'static str,
     pub saved: &'static str,
@@ -126,7 +127,7 @@ pub struct Texts {
     pub large: fn(&str, u64) -> String,
 
     /// The list of all keys: the key, and what it does.
-    pub tree_keys: [(&'static str, &'static str); 33],
+    pub tree_keys: [(&'static str, &'static str); 34],
     /// Those of the Raw pane, where every letter is typed.
     pub raw_pane_keys: [(&'static str, &'static str); 15],
 }
@@ -163,6 +164,7 @@ static ENGLISH: Texts = Texts {
     filter: "filter",
     copied: "copied",
     was_cut: "cut: v inserts it",
+    formatted: "formatted",
     nothing_copied: "nothing copied yet",
     nothing_copied_node: "nothing copied yet: c copies a Node",
     saved: "saved",
@@ -268,6 +270,7 @@ static ENGLISH: Texts = Texts {
         ("K  J", "move the Node up, down"),
         ("t  T", "wrap in a tag; unwrap"),
         ("r", "turn into a comment, or back"),
+        ("F  =", "format the whole document; the selected Nodes"),
         ("X  c  v", "cut, copy; insert what was cut or copied"),
         ("z  y", "undo, redo"),
         ("x", "show the text of the file (Raw pane)"),
@@ -330,6 +333,7 @@ static CHINESE: Texts = Texts {
     filter: "篩選",
     copied: "已複製",
     was_cut: "已剪下：按 v 貼上",
+    formatted: "已整理",
     nothing_copied: "還沒有複製任何東西",
     nothing_copied_node: "還沒有複製任何東西：按 c 複製節點",
     saved: "已存檔",
@@ -438,6 +442,7 @@ static CHINESE: Texts = Texts {
         ("K  J", "把節點上移、下移"),
         ("t  T", "包進標籤；拆掉外層標籤"),
         ("r", "轉成註解，或從註解還原"),
+        ("F  =", "整理整份文件；整理選取的節點"),
         ("X  c  v", "剪下、複製；插入剪下或複製的內容"),
         ("z  y", "復原、重做"),
         ("x", "顯示檔案的原始文字"),

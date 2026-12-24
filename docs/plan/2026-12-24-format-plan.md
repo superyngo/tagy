@@ -66,7 +66,9 @@ Each ends with its tests, documents and one commit.
       *What the file does not say is as the file itself has it: `indent_size` alone does not turn tabs into spaces.
       `end_of_line = cr`, a size of 0 and one above 255 count as not said. `.editorconfig` is read when the file is
       opened; a line in it that cannot be read ends that `.editorconfig`, without a message.*
-- [ ] **3. The terminal.** `F`, `=`, the list of keys, both languages. Verify: tests, and by hand in `tmux`.
+- [x] **3. The terminal.** `F`, `=`, the list of keys, both languages. Verify: tests, and by hand in `tmux`.
+      *The tree shows no white space, so a **Format** that is done says "formatted". `F` works from the **Detail
+      panel** too; `=` only in the tree, as the other keys for a whole **Node**.*
 - [ ] **4. Design.** Where both stand on the web page, on the design pages. Verify: screenshots.
       **The owner approves before task 5.**
 - [ ] **5. The web page.** The **Intents** are in `web/src/types.ts` since task 2, as a test asks for them. Verify: tests in both browsers.

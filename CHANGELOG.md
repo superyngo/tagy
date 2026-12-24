@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+### 2026-12-25
+
+- feat: format the document by `F` and the selected Nodes by `=` in the terminal (Format plan, task 3)
+
 ### 2026-12-24
 
 - feat: Format in the style of `.editorconfig`, read by the terminal (Format plan, task 2)

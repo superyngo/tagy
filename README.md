@@ -17,7 +17,7 @@ Opens an XML file in the terminal to browse and edit. The file changes only when
 | Key | In the tree | In the Detail panel |
 |---|---|---|
 | `↑` `↓` or `k` `j` | previous, next row | choose a line, or scroll |
-| `Shift`+`↑`, `Shift`+`↓` | select several Nodes side by side; `X`, `c`, `v`, `t`, `r` and `d` then act on all | |
+| `Shift`+`↑`, `Shift`+`↓` | select several Nodes side by side; `X`, `c`, `v`, `t`, `r`, `=` and `d` then act on all | |
 | `PgUp` `PgDn`, `Home` `End` or `g` `G` | page, first, last | same |
 | `→` or `l` | open; if open, go to the first child | |
 | `←` or `h` | close; if closed, go to the parent | |
@@ -37,6 +37,8 @@ Opens an XML file in the terminal to browse and edit. The file changes only when
 | `K` `J` | move the Node up, down among its siblings | |
 | `t`, `T` | wrap in a tag; unwrap | |
 | `r` | turn into a comment, or back | |
+| `F` | format the whole document: one child per line, indented as `.editorconfig` says or as the file is | same |
+| `=` | format the selected Node | |
 | `X`, `c`, `v` | cut, copy, also to the system clipboard; insert what was cut or copied. A cut Node takes its comments along | |
 | `z`, `y` | undo, redo | same |
 | `x` | show the text of the file (Raw pane) | same |

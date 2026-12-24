@@ -258,6 +258,7 @@ impl App {
             KeyCode::Char('w') => self.save(false, false),
             KeyCode::Char('z') => self.edit(Intent::Undo),
             KeyCode::Char('y') => self.edit(Intent::Redo),
+            KeyCode::Char('F') => self.format(Intent::FormatDocument),
             KeyCode::Char('/') => self.open_search(),
             KeyCode::Char('e' | 'a') | KeyCode::Enter | KeyCode::Tab
                 if self.several().is_some() =>
@@ -519,6 +520,14 @@ impl App {
         self.refresh();
     }
 
+    /// Says so when done, as the tree shows no white space.
+    fn format(&mut self, intent: Intent) {
+        self.edit(intent);
+        if self.notice.is_none() {
+            self.notice = Some(self.texts.formatted.into());
+        }
+    }
+
     /// Opens the field for a line of the Detail panel.
     fn open_part(&mut self, part: usize) {
         let Some(selection) = self.selection() else {
@@ -770,6 +779,7 @@ impl App {
             KeyCode::Char('T') => self.edit(Intent::Unwrap(id)),
             KeyCode::Char('r') if comment => self.edit(Intent::Unremark(id)),
             KeyCode::Char('r') => self.edit(Intent::Remark(vec![id])),
+            KeyCode::Char('=') => self.format(Intent::Format(id)),
             KeyCode::Char('c') => {
                 let copied = self.session.copy(id);
                 self.keep(copied, self.texts.copied);
@@ -1726,6 +1736,42 @@ pub mod tests {
         shift(&mut app, &[Down]);
         press(&mut app, &[Up]);
         assert_eq!(count(&app), None, "a move ends it");
+    }
+
+    #[test]
+    fn the_document_or_the_selected_nodes_are_formatted() {
+        const FLAT: &str = "<r>\n  <a><b/></a>\n  <c><d/></c>\n  <e><f/></e>\n</r>\n";
+        let a = FLAT.replace("<a><b/></a>", "<a>\n    <b/>\n  </a>");
+        let two = a.replace("<c><d/></c>", "<c>\n    <d/>\n  </c>");
+        let all = two.replace("<e><f/></e>", "<e>\n    <f/>\n  </e>");
+        let run = |keys: &dyn Fn(&mut App), expected: &str| {
+            let mut app = app_at(FLAT, "a");
+            keys(&mut app);
+            assert_eq!(app.notice.as_deref(), Some("formatted"));
+            assert_eq!(app.session.serialize(), expected);
+            app
+        };
+        let mut app = run(&|app| press(app, &[Char('=')]), &a);
+        assert_eq!(label(&app), "a", "the selection stays");
+        press(&mut app, &[Char('=')]);
+        assert_eq!(app.notice.as_deref(), Some("nothing to format"));
+        press(&mut app, &[Char('z')]);
+        assert_eq!(app.session.serialize(), FLAT);
+        assert!(!app.can_undo(), "one step, and none for the second");
+
+        let several = |app: &mut App| {
+            press(app, &[Left]);
+            shift(app, &[Down]);
+            press(app, &[Char('=')]);
+        };
+        let app = run(&several, &two);
+        assert_eq!(app.several().map(|several| several.count), Some(2));
+
+        run(&|app| press(app, &[Char('F')]), &all);
+        // The whole document also from the Detail panel, where `=` does nothing.
+        let mut app = run(&|app| press(app, &[Tab, Char('F')]), &all);
+        press(&mut app, &[Char('z'), Char('=')]);
+        assert_eq!((app.session.serialize(), app.notice), (FLAT.into(), None));
     }
 
     #[test]
