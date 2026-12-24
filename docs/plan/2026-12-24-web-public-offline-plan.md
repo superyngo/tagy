@@ -1,6 +1,6 @@
 # web 2: a public address, an installed app, and working offline
 
-Status: Approved 2026-12-24, in progress
+Status: Done 2026-12-24
 
 **Goal:** tagy has a public address that works without the owner's computer, can be installed like a
 program, and opens and edits files with no network (BACKLOG O53).
@@ -102,9 +102,9 @@ on the owner's computer before a push, as now.
       Cloudflare's own build passed. At the public address: the headers, the build line `cf896f3`, the script and page
       the same as a local build, nothing against installing, and the example opened offline in Chrome.
       Found and closed the same day: O56, O57, O58.*
-- [ ] **5. Finish.** The owner installs it, opens a file from Finder and saves it; `README.md`,
+- [x] **5. Finish.** The owner installs it, opens a file from Finder and saves it; `README.md`,
       `ARCHITECTURE.md`, `development.md`, `ui-guide.md`; close O53.
-      *2026-12-24: the documents are done. Open: the owner's check.*
+      *2026-12-24: done. The owner installed it, opened files from Finder, saved, and used it without a network.*
 
 Each task ends with its changelog entry, its docs and one commit.
 
