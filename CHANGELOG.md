@@ -4,6 +4,7 @@
 
 ### 2026-12-25
 
+- feat: format the document by a button or `F`, and the selected Nodes by their menu or `=`, on the web page (Format plan, task 5)
 - docs: draw Format on the web page, with three places to choose from (Format plan, task 4)
 - feat: format the document by `F` and the selected Nodes by `=` in the terminal (Format plan, task 3)
 

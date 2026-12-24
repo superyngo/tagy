@@ -19,6 +19,7 @@ What tagy calls things on a Chinese screen. The texts are in `crates/tagy-core/s
 | turn into a comment | 轉成註解 | unsaved | 尚未存檔 |
 | turn back from a comment | 從註解還原 | undo, redo | 復原、重做 |
 | cut, copy, insert | 剪下、複製、插入 | several selected | 已選取多個 |
+| Format | 整理 | | |
 
 Sentences are short and say what to do, as in English: "write & as &amp;" is "& 要寫成 &amp;";
 "nothing to undo" is "沒有可以復原的動作".

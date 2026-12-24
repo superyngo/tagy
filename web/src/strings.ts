@@ -55,6 +55,11 @@ const ENGLISH = {
   copiedHere: "only v inside this page can insert it: the browser did not allow more",
   nothingCopied: "nothing copied yet: c copies a Node",
 
+  format: "Format",
+  formatDocument: "Format the document (F)",
+  formatted: "formatted",
+  nothingToFormat: "nothing to format",
+
   expandAll: "Expand all (9)",
   collapseAll: "Collapse all (0)",
   search: "Search",
@@ -193,6 +198,11 @@ const CHINESE: Texts = {
   copiedHere: "只能在這個頁面裡按 v 貼上：瀏覽器不允許複製到外面",
   nothingCopied: "還沒有複製任何東西：按 c 複製節點",
 
+  format: "整理",
+  formatDocument: "整理整份文件 (F)",
+  formatted: "已整理",
+  nothingToFormat: "沒有需要整理的地方",
+
   expandAll: "全部展開 (9)",
   collapseAll: "全部收合 (0)",
   search: "搜尋",
@@ -301,6 +311,7 @@ export const KEYS: ({ key: string } & Record<Language, string>)[] = [
   { key: "K  J", en: "move the Node up, down", "zh-TW": "把節點上移、下移" },
   { key: "t  T", en: "wrap in a tag; unwrap", "zh-TW": "包進標籤；拆掉外層標籤" },
   { key: "r", en: "turn into a comment, or back", "zh-TW": "轉成註解，或從註解還原" },
+  { key: "F  =", en: "format the whole document; the selected Nodes", "zh-TW": "整理整份文件；整理選取的節點" },
   { key: "X  c  v", en: "cut, copy; insert what was cut or copied", "zh-TW": "剪下、複製；插入剪下或複製的內容" },
   {
     key: "ctrl+x  ctrl+c  ctrl+v",

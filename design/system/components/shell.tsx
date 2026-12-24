@@ -249,18 +249,23 @@ export function Chip(props: { label: string; on?: boolean }): Markup {
   );
 }
 
-/// Opens or closes the whole Document tree. Two arrows, as one alone means the previous or next match.
-export function OpenCloseAll(): Markup {
+/// For the whole document: Format, and open or close all. Two arrows, as one alone means the previous or next match.
+export function TreeButtons(): Markup {
   return (
     <span class="flex shrink-0 items-center gap-1 text-muted">
-      <TitleIcon label="Expand all" path="M7 6l5 5 5-5M7 13l5 5 5-5" />
-      <TitleIcon label="Collapse all" path="M7 11l5-5 5 5M7 18l5-5 5 5" />
+      <span
+        class="-my-1.5 inline-flex h-5 items-center rounded-control px-1.5 font-semibold"
+        title="Format the document (F)"
+      >
+        Format
+      </span>
+      <DoubleArrow label="Expand all" path="M7 6l5 5 5-5M7 13l5 5 5-5" />
+      <DoubleArrow label="Collapse all" path="M7 11l5-5 5 5M7 18l5-5 5 5" />
     </span>
   );
 }
 
-/// A button of a region's title row, drawn as a line.
-export function TitleIcon(props: { label: string; path: string }): Markup {
+function DoubleArrow(props: { label: string; path: string }): Markup {
   return (
     <span class="-my-1.5 inline-flex h-5 w-6 items-center justify-center rounded-control" title={props.label}>
       <svg width="14" height="14" viewBox="0 0 24 24" aria-hidden="true">

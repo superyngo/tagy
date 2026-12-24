@@ -385,6 +385,72 @@ for (const name of Object.keys(BROWSERS) as Name[]) {
         await page.close();
       });
 
+      await t.step("Format, of the document and of the selected Nodes", async () => {
+        const flat = "<r>\n  <a><b/></a>\n  <c><d/></c>\n  <e><f/></e>\n</r>\n";
+        const a = flat.replace("<a><b/></a>", "<a>\n    <b/>\n  </a>");
+        const two = a.replace("<c><d/></c>", "<c>\n    <d/>\n  </c>");
+        const all = two.replace("<e><f/></e>", "<e>\n    <f/>\n  </e>");
+        const path = await onDisk("flat.xml", flat);
+        const several = (page: Page) => chord(page, "Shift", "ArrowDown");
+        const ways: [string, string, (page: Page) => Promise<unknown>][] = [
+          ["=", a, (page) => press(page, "=")],
+          ["the menu", a, menu("Format")],
+          ["= of two", two, async (page) => {
+            await several(page);
+            await press(page, "=");
+          }],
+          ["the menu of two", two, async (page) => {
+            await several(page);
+            await menu("Format")(page);
+          }],
+          ["F", all, (page) => press(page, "F")],
+          ["F in the Detail panel", all, (page) => press(page, "Tab", "F")],
+          ["the button", all, (page) => click(page, "Format")],
+          ["the button, on a phone", all, async (page) => {
+            await page.setViewport({ width: 360, height: 640 });
+            await page.waitForFunction(() => innerWidth === 360);
+            await click(page, "Format");
+          }],
+        ];
+        for (const [way, expected, act] of ways) {
+          const page = await visit(browser);
+          await open(page, path);
+          await waitStatus(page, "opened");
+          await clickRow(page, "<a>");
+          await act(page);
+          await waitStatus(page, "formatted");
+          assert.match((await rows(page)).filter((row) => row.startsWith("*")).join(), /<a>/, `${way}: the selection`);
+          assert.equal(await saved(page, "flat.xml"), expected, way);
+          await page.close();
+        }
+
+        const page = await visit(browser);
+        await open(page, path);
+        await waitStatus(page, "opened");
+        await click(page, "Format");
+        await waitStatus(page, "formatted");
+        // Nothing more to do is no refusal, and no step to undo.
+        await click(page, "Format");
+        await waitStatus(page, "nothing to format");
+        assert.equal(await text(page, "[role=status]"), "nothing to format");
+        await click(page, "Undo");
+        assert(await isOff(page, "Undo"));
+        assert(await isOff(page, "Save"));
+        // What is typed is kept first, and then one step each.
+        await clickRow(page, "<a>");
+        await press(page, "Enter");
+        await retype(page, "x");
+        await click(page, "Format");
+        await waitStatus(page, "formatted");
+        assert.equal(await saved(page, "flat.xml"), all.replace("<a>", "<x>").replace("</a>", "</x>"));
+        // Typed, both are letters.
+        await press(page, "Enter");
+        await retype(page, "F=");
+        assert.equal(await page.$eval("textarea", (area) => area.value), "F=");
+        await press(page, "Escape");
+        await page.close();
+      });
+
       await t.step("each field, by key and by mouse", async () => {
         const enter = async (page: Page, text: string) => {
           await retype(page, text);
@@ -1149,6 +1215,9 @@ async function inChinese(t: Deno.TestContext, browser: Browser): Promise<void> {
     const known = new Set([...inFile.split(" "), "Example", "esc"]);
     assert.deepEqual((await left()).filter((word) => !known.has(word)), []);
 
+    await click(page, "整理");
+    await waitStatus(page, "沒有需要整理的地方");
+    assert.equal(await text(page, "[role=status]"), "沒有需要整理的地方");
     await clickRow(page, "small");
     assert.equal(await text(page, "nav"), "註解");
     await clickRow(page, "<catalog>");

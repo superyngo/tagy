@@ -7,6 +7,7 @@ export interface Actions {
   open(): void;
   save(): void;
   send(intent: Intent): void;
+  format(): void;
   select(id: NodeId): void;
   selectRow(row: number): void;
   editSearch(): void;
@@ -106,6 +107,9 @@ function onViewKey(key: string, on: Actions): boolean {
       return true;
     case "y":
       on.send("Redo");
+      return true;
+    case "F":
+      on.format();
       return true;
   }
   return false;

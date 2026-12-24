@@ -49,6 +49,16 @@ export function toolButton(label: Words): HTMLButtonElement {
   }, label);
 }
 
+/** In a title row, which gets no higher. */
+export function titleButton(label: Words, title: Words): HTMLButtonElement {
+  return el("button", {
+    type: "button",
+    title,
+    class:
+      `-my-1.5 inline-flex h-5 shrink-0 items-center rounded-control px-1.5 font-semibold text-muted hover:bg-hover hover:text-text ${FOCUS}`,
+  }, label);
+}
+
 /** Its picture is one line on a 24 grid; the row around it gets no higher. */
 export function iconButton(label: Words, path: string): HTMLButtonElement {
   const button = el("button", {

@@ -3,7 +3,18 @@
 import { open, type Session, start } from "./core.ts";
 import { drawDetail, type Part, partsOf } from "./detail.ts";
 import { ask, showKeys } from "./dialog.ts";
-import { button, chip, el, iconButton, inEachLanguage, rewrite, setOff, toolButton, viewButton } from "./dom.ts";
+import {
+  button,
+  chip,
+  el,
+  iconButton,
+  inEachLanguage,
+  rewrite,
+  setOff,
+  titleButton,
+  toolButton,
+  viewButton,
+} from "./dom.ts";
 import { download, dropped, launched, OpenFile, pick, type PickedFile } from "./files.ts";
 import { Field, type Target } from "./field.ts";
 import { onKey } from "./keys.ts";
@@ -121,6 +132,7 @@ const searchBar = el(
   commentsChip,
 );
 
+const formatButton = titleButton(() => STRINGS.format, () => STRINGS.formatDocument);
 // Two arrows each, as one alone means the previous or next match.
 const expandButton = iconButton(() => STRINGS.expandAll, "M7 6l5 5 5-5M7 13l5 5 5-5");
 const collapseButton = iconButton(() => STRINGS.collapseAll, "M7 11l5-5 5 5M7 18l5-5 5 5");
@@ -153,7 +165,7 @@ const panes = el(
   el(
     "section",
     { class: "flex min-h-0 min-w-0 flex-1 flex-col" },
-    title(() => STRINGS.documentTree, expandButton, collapseButton),
+    title(() => STRINGS.documentTree, formatButton, expandButton, collapseButton),
     searchBar,
     tree.element,
   ),
@@ -402,6 +414,14 @@ function send(intent: Intent, follow = false): boolean {
   return refusal === null;
 }
 
+/** Says so when done, as the tree shows no white space. */
+function format(intent: Intent = "FormatDocument"): void {
+  const refusal = session!.dispatch(intent);
+  refresh();
+  if (!refusal) tell(STRINGS.formatted);
+  else tell(refusal.message, refusal.message !== STRINGS.nothingToFormat);
+}
+
 const select = (id: NodeId) => send({ SelectNode: id }, true);
 
 function selectRow(row: number): void {
@@ -569,6 +589,7 @@ const NODE: Record<string, (id: NodeId) => void> = {
   t: () => openField("Wrap", null, ""),
   T: (id) => send({ Unwrap: id }),
   r: (id) => send(isComment() ? { Unremark: id } : { Remark: [id] }),
+  "=": (id) => format({ Format: id }),
   K: (id) => send({ Move: [id, "Up"] }),
   J: (id) => send({ Move: [id, "Down"] }),
   X: (id) => toClipboard(id, true),
@@ -630,6 +651,7 @@ function nodeMenu(at: Point): void {
         item("t", menu.wrap),
         item("T", menu.unwrap),
         item("r", isComment() ? menu.unremark : menu.remark),
+        item("=", STRINGS.format),
       ],
       [item("K", menu.up), item("J", menu.down)],
       [
@@ -962,6 +984,7 @@ onPress(cancelButton, () => send("Cancel"));
 onPress(applyButton, () => alone(apply));
 onPress(repair.accept, () => answer(true));
 onPress(repair.decline, () => answer(false));
+onPress(formatButton, () => format());
 onPress(expandButton, () => send("ExpandAll"));
 onPress(collapseButton, () => send("CollapseAll"));
 onPress(filterChip, toggleFilter);
@@ -1116,6 +1139,7 @@ addEventListener("keydown", (event) => {
     open: openPicked,
     save,
     send,
+    format: () => format(),
     select,
     selectRow,
     editSearch,

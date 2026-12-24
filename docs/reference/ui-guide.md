@@ -31,6 +31,8 @@ its trigger comes up. The table was built from each skill's index, not from read
   the buttons that open and close the whole tree in its title row, also on a phone, that day.
   Also that day: several selected **Nodes**, Cut, and signs (`↵`, `→`, `·`) for a text of only white space,
   in every host.
+- **Format** of the whole document is a word in that title row, not an icon and not only in the menu; for the
+  selected **Nodes** it is in their menu (`12`, `10`; owner, 2026-12-25).
 - The web page is public at `https://tagy.turkeyang.net/`, from each push to `main` (owner, 2026-12-24). An open
   page is never replaced by a newer build; that comes at the next opening.
 

@@ -7,12 +7,12 @@ import {
   Chip,
   DetailField,
   GhostRow,
-  OpenCloseAll,
   RawLine,
   Refusal,
   Region,
   SearchBar,
   TrailingComment,
+  TreeButtons,
   TreeRow,
 } from "../components/shell.tsx";
 import { Header, StartPanel, StatusRow } from "../components/web.tsx";
@@ -53,7 +53,7 @@ function MainWindow(): Markup {
       <Header file="books.xml" unsaved canUndo view="tree" />
       <Breadcrumb path={["catalog", "book"]} />
       <div class="flex min-h-0 flex-1">
-        <Region title="Document tree" end={<OpenCloseAll />} grow>
+        <Region title="Document tree" end={<TreeButtons />} grow>
           <SearchBar query="" matchIndex={0} matchCount={0} />
           <BookTree />
         </Region>
@@ -75,7 +75,7 @@ function NarrowWindow(): Markup {
     <AppWindow width={460} height={440}>
       <Header file="books.xml" view="tree" />
       <Breadcrumb path={["catalog", "book"]} />
-      <Region title="Document tree" end={<OpenCloseAll />} grow>
+      <Region title="Document tree" end={<TreeButtons />} grow>
         <SearchBar query="" matchIndex={0} matchCount={0} />
         <BookTree />
       </Region>
