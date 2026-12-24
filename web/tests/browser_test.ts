@@ -236,6 +236,43 @@ for (const name of Object.keys(BROWSERS) as Name[]) {
         await page.close();
       });
 
+      await t.step("the whole tree, and one level", async () => {
+        const page = await visit(browser);
+        await click(page, "Try an example");
+        await waitStatus(page, "opened");
+        const count = async () => (await page.$$("[role=treeitem]")).length;
+        const atFirst = await count();
+        await page.locator("aria/Expand all (9)").click();
+        assert(await count() > atFirst);
+        assert(!(await rows(page)).some((row) => row.includes("▸")));
+        // The keys go on in the tree, and the selection comes up into view.
+        await press(page, "End");
+        assert.equal(await selected(page), "300");
+        await page.locator("aria/Collapse all (0)").click();
+        assert.equal(await selected(page), '▸<book id="b2" lang="zh">');
+        const closed = await rows(page);
+        assert.deepEqual(closed.filter((row) => /[▸▾]/.test(row)), [
+          "▾<catalog>",
+          '▸<book id="b1" lang="en">',
+          '*▸<book id="b2" lang="zh">',
+        ]);
+        await press(page, "1", "1", "End");
+        assert.equal(await selected(page), "300");
+        await press(page, "2");
+        assert.equal(await selected(page), '▸<price currency="TWD">');
+        await press(page, "2", "2");
+        assert.deepEqual(await rows(page), closed);
+        await press(page, "9");
+        assert(!(await rows(page)).some((row) => row.includes("▸")));
+        await press(page, "0");
+        assert.deepEqual(await rows(page), closed);
+        assert(await isOff(page, "Undo"));
+        // Typed, they are text.
+        await press(page, "/", "9", "0");
+        assert.equal(await page.$eval("input", (input) => input.value), "90");
+        await page.close();
+      });
+
       await t.step("the Detail panel's border", async () => {
         const page = await visit(browser);
         await click(page, "Try an example");

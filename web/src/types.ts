@@ -11,6 +11,10 @@ export type MoveDirection = "Up" | "Down";
 export type Intent =
   | { SelectNode: NodeId }
   | { ToggleCollapse: NodeId }
+  | "ExpandAll"
+  | "CollapseAll"
+  | { ExpandLevel: NodeId }
+  | { CollapseLevel: NodeId }
   | { EditText: [NodeId, string] }
   | { RenameTag: [NodeId, string] }
   | { SetAttribute: [NodeId, name: string, value: string] }

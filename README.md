@@ -66,7 +66,8 @@ chooses one.
 
 ### In the browser
 
-Open **<https://tagy.turkeyang.net/>**. The same editor as a web page, with the same keys and also by mouse: double-click to open, click a
+Open **<https://tagy.turkeyang.net/>**. The same editor as a web page, with the same keys and also by mouse: two buttons above the tree
+open and close all of it, double-click to open, click a
 value in the Detail panel to edit it, right-click or `⋮` for what can be done with a Node. Drop a file
 on the page or choose **Open**. Files stay on your computer. Chrome saves into the file itself; other
 browsers save a copy as a download.

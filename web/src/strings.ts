@@ -51,6 +51,8 @@ const ENGLISH = {
   copiedHere: "copied, but only inside this page: the browser did not allow more",
   nothingCopied: "nothing copied yet: c copies a Node",
 
+  expandAll: "Expand all (9)",
+  collapseAll: "Collapse all (0)",
   search: "Search",
   previousMatch: "Previous match",
   nextMatch: "Next match",
@@ -183,6 +185,8 @@ const CHINESE: Texts = {
   copiedHere: "已複製，但只能在這個頁面裡貼上：瀏覽器不允許複製到外面",
   nothingCopied: "還沒有複製任何東西：按 c 複製節點",
 
+  expandAll: "全部展開 (9)",
+  collapseAll: "全部收合 (0)",
   search: "搜尋",
   previousMatch: "上一個符合項目",
   nextMatch: "下一個符合項目",
@@ -272,6 +276,8 @@ export const KEYS: ({ key: string } & Record<Language, string>)[] = [
   { key: "→ l", en: "open; if open, go to the first child", "zh-TW": "展開；已展開時到第一個子節點" },
   { key: "← h", en: "close; if closed, go to the parent", "zh-TW": "收合；已收合時到上一層" },
   { key: "space", en: "open or close", "zh-TW": "展開或收合" },
+  { key: "9  0", en: "open all; close all, up to the first level", "zh-TW": "全部展開；全部收合，留下第一層" },
+  { key: "1  2", en: "open one more level; close one level", "zh-TW": "多展開一層；收合一層" },
   { key: "backspace", en: "go to the parent", "zh-TW": "到上一層" },
   { key: "tab  esc", en: "go to the Detail panel; back", "zh-TW": "到詳細資料；回來" },
   { key: "i", en: "hide or show the Detail panel", "zh-TW": "隱藏或顯示詳細資料" },

@@ -279,14 +279,7 @@ function DoubleArrow(props: { label: string; path: string }): Markup {
 /// The Document tree's search/filter strip: query, match position, next/previous, filter and
 /// hide-comments toggles. View state only; it never changes the document.
 export function SearchBar(
-  props: {
-    query: string;
-    matchIndex: number;
-    matchCount: number;
-    filterOn?: boolean;
-    commentsHidden?: boolean;
-    end?: Child;
-  },
+  props: { query: string; matchIndex: number; matchCount: number; filterOn?: boolean; commentsHidden?: boolean },
 ): Markup {
   return (
     <div class="flex items-center gap-1 border-b border-border bg-surface px-1 py-1 text-label">
@@ -298,7 +291,6 @@ export function SearchBar(
       <span class="shrink-0 text-dim">▾</span>
       <Chip label="Filter" on={props.filterOn} />
       <Chip label="Hide comments" on={props.commentsHidden} />
-      {props.end ?? ""}
     </div>
   );
 }

@@ -150,6 +150,18 @@ function onTreeKey(key: string, on: Actions, snapshot: Snapshot, page: () => num
     case "C":
       on.send("ToggleComments");
       return true;
+    case "9":
+      on.send("ExpandAll");
+      return true;
+    case "0":
+      on.send("CollapseAll");
+      return true;
+    case "1":
+      if (shown) on.send({ ExpandLevel: shown.id });
+      return true;
+    case "2":
+      if (shown) on.send({ CollapseLevel: shown.id });
+      return true;
     case "Escape":
       if (search) on.endSearch();
       return search !== null;

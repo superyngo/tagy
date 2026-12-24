@@ -49,6 +49,26 @@ export function toolButton(label: Words): HTMLButtonElement {
   }, label);
 }
 
+/** Its picture is one line on a 24 grid; the row around it gets no higher. */
+export function iconButton(label: Words, path: string): HTMLButtonElement {
+  const button = el("button", {
+    type: "button",
+    title: label,
+    "aria-label": label,
+    class:
+      `-my-1.5 inline-flex h-5 w-6 shrink-0 items-center justify-center rounded-control text-muted hover:bg-hover hover:text-text ${FOCUS}`,
+  });
+  const picture = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+  const line = document.createElementNS("http://www.w3.org/2000/svg", "path");
+  const drawn = { viewBox: "0 0 24 24", width: "14", height: "14", fill: "none", stroke: "currentColor" };
+  const round = { "stroke-width": "2", "stroke-linecap": "round", "stroke-linejoin": "round", "aria-hidden": "true" };
+  for (const [name, value] of Object.entries({ ...drawn, ...round })) picture.setAttribute(name, value);
+  line.setAttribute("d", path);
+  picture.append(line);
+  button.append(picture);
+  return button;
+}
+
 export function button(label: Words, variant: "primary" | "secondary"): HTMLButtonElement {
   const style = variant === "primary" ? "bg-accent text-accent-ink" : "border border-border text-muted hover:bg-hover";
   return el("button", {

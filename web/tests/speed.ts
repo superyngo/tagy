@@ -97,6 +97,15 @@ for (const name of Object.keys(BROWSERS) as Name[]) {
     ["undo the delete", "z"],
   ]);
   await measure([
+    ["close all", "0"],
+    ["open all", "9"],
+    ["last row, all open", "End"],
+    ["close a level", "2"],
+    ["open a level", "0", "Home", "ArrowDown", "1"],
+    ["delete, all open", "9", "End", "d"],
+    ["undo, all open", "z"],
+  ]);
+  await measure([
     ["show the text", "x"],
     ["a letter in the text", "End", "a"],
     ["undo in the text", "Meta+z"],

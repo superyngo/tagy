@@ -10,7 +10,6 @@ Older Done rows archive to [BACKLOG-done.md](BACKLOG-done.md).
 
 | Date | Document | Status |
 |---|---|---|
-| 2026-12-24 | [tagy-core M28: open and close the whole tree, or one level](2026-12-24-open-close-tree-plan.md) | Approved, in progress |
 
 ## Landed
 
@@ -48,3 +47,4 @@ Older Done rows archive to [BACKLOG-done.md](BACKLOG-done.md).
 | 2026-12-23 | [tagy-core M27, tagy-ffi and web 1: tagy in the browser](2026-12-23-web-plan.md) | Done |
 | 2026-12-24 | [tagy in Traditional Chinese](2026-12-24-traditional-chinese-plan.md) | Done |
 | 2026-12-24 | [web 2: a public address, an installed app, and working offline](2026-12-24-web-public-offline-plan.md) | Done |
+| 2026-12-24 | [tagy-core M28: open and close the whole tree, or one level](2026-12-24-open-close-tree-plan.md) | Done |

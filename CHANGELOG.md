@@ -4,6 +4,7 @@
 
 ### 2026-12-24
 
+- feat: open and close the whole tree, or one level, on the web page; two buttons in the title row (O59)
 - feat: open and close the whole tree, or one level, with `9` `0` `1` `2` in the terminal (O59)
 - docs: draft plan to open and close the whole tree, or one level (O59)
 - docs: the public web plan is done; close O53

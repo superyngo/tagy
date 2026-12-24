@@ -3,7 +3,7 @@
 import { open, type Session, start } from "./core.ts";
 import { drawDetail, type Part, partsOf } from "./detail.ts";
 import { ask, showKeys } from "./dialog.ts";
-import { button, chip, el, inEachLanguage, rewrite, setOff, toolButton, viewButton } from "./dom.ts";
+import { button, chip, el, iconButton, inEachLanguage, rewrite, setOff, toolButton, viewButton } from "./dom.ts";
 import { download, dropped, launched, OpenFile, pick, type PickedFile } from "./files.ts";
 import { Field, type Target } from "./field.ts";
 import { onKey } from "./keys.ts";
@@ -119,6 +119,9 @@ const searchBar = el(
   commentsChip,
 );
 
+// Two arrows each, as one alone means the previous or next match.
+const expandButton = iconButton(() => STRINGS.expandAll, "M7 6l5 5 5-5M7 13l5 5 5-5");
+const collapseButton = iconButton(() => STRINGS.collapseAll, "M7 11l5-5 5 5M7 18l5-5 5 5");
 const tree = new Tree((from, to) => session!.snapshot(from, to));
 const detail = el("div", {
   tabindex: 0,
@@ -148,7 +151,7 @@ const panes = el(
   el(
     "section",
     { class: "flex min-h-0 min-w-0 flex-1 flex-col" },
-    title(() => STRINGS.documentTree),
+    title(() => STRINGS.documentTree, expandButton, collapseButton),
     searchBar,
     tree.element,
   ),
@@ -225,11 +228,13 @@ inEachLanguage(() => {
   whitespaceChip.title = STRINGS.whitespaceTitle;
 });
 
-function title(text: () => string): HTMLElement {
-  return el("h2", {
-    class:
-      "shrink-0 truncate border-b border-border bg-surface px-2 py-1 text-micro font-semibold tracking-wide text-muted uppercase",
-  }, text);
+function title(text: () => string, ...buttons: HTMLElement[]): HTMLElement {
+  return el(
+    "div",
+    { class: "flex shrink-0 items-center gap-1 border-b border-border bg-surface px-2 py-1 text-micro" },
+    el("h2", { class: "min-w-0 flex-1 truncate font-semibold tracking-wide text-muted uppercase" }, text),
+    ...buttons,
+  );
 }
 
 // --- Drawing
@@ -923,6 +928,8 @@ onPress(cancelButton, () => send("Cancel"));
 onPress(applyButton, () => alone(apply));
 onPress(repair.accept, () => answer(true));
 onPress(repair.decline, () => answer(false));
+onPress(expandButton, () => send("ExpandAll"));
+onPress(collapseButton, () => send("CollapseAll"));
 onPress(filterChip, toggleFilter);
 onPress(commentsChip, () => send("ToggleComments"));
 

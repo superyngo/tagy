@@ -84,7 +84,11 @@ Deno.test("every Intent, with wide characters", () => {
   const declaration = rowId(other, "<?p", { Declaration: "Generic" });
   send(other, { EditDeclaration: [declaration, `p ${ASTRAL}`] });
   send(other, { SelectNode: declaration });
-  send(other, { ToggleCollapse: rowId(other, "r") });
+  const root = rowId(other, "r");
+  send(other, { ToggleCollapse: root });
+  for (const intent of [{ CollapseLevel: root }, "CollapseAll", { ExpandLevel: root }, "ExpandAll"] as Intent[]) {
+    send(other, intent);
+  }
   const content = rowId(other, "x", { Text: { cdata: false } });
   send(other, { EditText: [content, ASTRAL + WIDE] });
   assert.equal(saved(other), `<?p ${ASTRAL}?><r>${ASTRAL}${WIDE}<!--${WIDE}--><![CDATA[${WIDE}]]></r>`);
