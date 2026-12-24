@@ -23,11 +23,13 @@ cd web                                                         # needs Deno and 
 deno task build                                                # core, script and styles into web/dist/, then types, lint, format
 deno task test                                                 # build, then drive the core, and the page in Chrome and Firefox
 deno task speed                                                # build, then time each action on a 10 MB file; needs an idle machine
+deno task icons                                                # draw web/icons/ again, after the app icon has changed
 deno task dev                                                  # build, then serve on http://localhost:3380/
 ```
 
 A change in Rust or TypeScript reaches the page only through `deno task build`; a running `deno task dev`
-then serves it after a reload. The bottom of the **Keys** window says which commit was built. The tests need Google Chrome and Firefox in `/Applications`.
+then serves it after a reload. The bottom of the **Keys** window says which commit was built. Without the server the page still opens, from what the browser kept; it is never older
+than the last one opened. The tests need Google Chrome and Firefox in `/Applications`.
 `deno task speed` fails on three actions in Firefox, 51-54 ms; that is accepted (BACKLOG O31).
 Deno installs the packages into `web/node_modules/` by itself; `esbuild` looks for them there.
 

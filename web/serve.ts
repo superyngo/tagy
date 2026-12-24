@@ -11,17 +11,20 @@ const TYPES: Record<string, string> = {
   css: "text/css; charset=utf-8",
   map: "application/json",
   svg: "image/svg+xml",
+  png: "image/png",
+  webmanifest: "application/manifest+json",
   wasm: "application/wasm",
 };
-const dist = new URL("./dist/", import.meta.url);
+const DIST = new URL("./dist/", import.meta.url);
 
 /** Those that build.ts wrote for all files. */
-async function headers(): Promise<[string, string][]> {
+async function headers(dist: URL): Promise<[string, string][]> {
   const lines = (await Deno.readTextFile(new URL("_headers", dist))).trim().split("\n").slice(1);
   return lines.map((line) => [line.slice(0, line.indexOf(":")).trim(), line.slice(line.indexOf(":") + 1).trim()]);
 }
 
-export function serve(port: number, hostname: string): Deno.HttpServer<Deno.NetAddr> {
+/** `dist`: another build than the last one, for a test. */
+export function serve(port: number, hostname: string, dist = DIST): Deno.HttpServer<Deno.NetAddr> {
   return Deno.serve({ port, hostname, onListen: () => {} }, async (request) => {
     const name = new URL(request.url).pathname.slice(1) || "index.html";
     const type = TYPES[name.split(".").at(-1)!];
@@ -30,7 +33,7 @@ export function serve(port: number, hostname: string): Deno.HttpServer<Deno.NetA
     try {
       const body = await Deno.readFile(new URL(name, dist));
       return new Response(body, {
-        headers: [...await headers(), ["content-type", type], ["cache-control", "no-store"]],
+        headers: [...await headers(dist), ["content-type", type], ["cache-control", "no-store"]],
       });
     } catch {
       return new Response("not found", { status: 404 });

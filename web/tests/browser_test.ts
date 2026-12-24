@@ -29,6 +29,13 @@ async function visit(browser: Browser, fails = false): Promise<Page> {
   return page;
 }
 
+/** As a browser that was never here: else what is kept on the device is used. */
+const forget = (page: Page) =>
+  page.evaluate(async () => {
+    for (const each of await navigator.serviceWorker.getRegistrations()) await each.unregister();
+    for (const name of await caches.keys()) await caches.delete(name);
+  });
+
 const waitStatus = (page: Page, text: string) =>
   page.waitForFunction(
     (text) => document.querySelector("[role=status]")?.textContent?.includes(text),
@@ -836,6 +843,7 @@ for (const name of Object.keys(BROWSERS) as Name[]) {
         await page.waitForSelector("text/Try an example");
 
         for (const broken of [/\/tagy_ffi-\w+\.wasm$/, /\/app-\w+\.js$/]) {
+          await forget(page);
           await page.setRequestInterception(true);
           const refuse = (request: import("puppeteer-core").HTTPRequest) =>
             broken.test(request.url()) ? request.respond({ status: 404, body: "" }) : request.continue();
@@ -943,6 +951,7 @@ for (const name of Object.keys(BROWSERS) as Name[]) {
         await page.close();
       });
 
+      await withoutNetwork(t, browser);
       if (name === "chrome") await chromeOnly(t, browser);
       const other = await launch(name, downloads, "ja,zh-TW,en");
       try {
@@ -1076,6 +1085,123 @@ async function inChinese(t: Deno.TestContext, browser: Browser): Promise<void> {
   });
 }
 
+/** The build with a mark in its script and its own names, as a later one has. */
+async function laterBuild(mark: string, missing?: string): Promise<URL> {
+  const from = new URL("../dist/", import.meta.url);
+  const to = new URL(`file://${await Deno.makeTempDir({ dir: folder })}/`);
+  const names = [...Deno.readDirSync(from)].map(({ name }) => name);
+  const script = names.find((name) => /^app-\w+\.js$/.test(name))!;
+  for (const name of names) await Deno.copyFile(new URL(name, from), new URL(name, to));
+  await Deno.remove(new URL(script, to));
+  const code = await Deno.readTextFile(new URL(script, from));
+  await Deno.writeTextFile(new URL(`app-${mark}.js`, to), `document.documentElement.dataset.build="${mark}";${code}`);
+  for (const name of ["index.html", "sw.js"]) {
+    const text = await Deno.readTextFile(new URL(name, from));
+    assert(text.includes(script));
+    await Deno.writeTextFile(new URL(name, to), text.replaceAll(script, `app-${mark}.js`));
+  }
+  const worker = await Deno.readTextFile(new URL("sw.js", to));
+  assert.match(worker, /"[0-9a-f]{8}"/);
+  await Deno.writeTextFile(new URL("sw.js", to), worker.replace(/"[0-9a-f]{8}"/, `"${mark}"`));
+  if (missing) await Deno.remove(new URL(names.find((name) => name.endsWith(missing))!, to));
+  return to;
+}
+
+async function withoutNetwork(t: Deno.TestContext, browser: Browser): Promise<void> {
+  let server = serve(0, "127.0.0.1");
+  const { port } = server.addr;
+  const change = async (dist?: URL) => {
+    await server.shutdown();
+    server = serve(port, "127.0.0.1", dist);
+  };
+  const enter = async () => {
+    const page = await browser.newPage();
+    page.on("pageerror", (error) => errors.push(error));
+    await page.goto(`http://127.0.0.1:${port}/`);
+    await page.waitForSelector("text/Try an example");
+    return page;
+  };
+  const build = (page: Page) => page.evaluate(() => document.documentElement.dataset.build ?? "first");
+  /** Until the caches are only this one, and its worker is at work. */
+  const isKept = (page: Page, mark = "") =>
+    page.waitForFunction(
+      async (mark) => {
+        const names = await caches.keys();
+        const { active, installing } = await navigator.serviceWorker.ready;
+        return names.length === 1 && names[0].endsWith(mark) && active?.state === "activated" && !installing;
+      },
+      { timeout: 10_000 },
+      mark,
+    );
+
+  await t.step("without a network", async () => {
+    const first = await enter();
+    await isKept(first);
+    await first.close();
+    await server.shutdown();
+    await assert.rejects(fetch(`http://127.0.0.1:${port}/`));
+    const page = await enter();
+    await open(page, await onDisk("offline.xml", "<r><a/><b/></r>"));
+    await waitStatus(page, "opened offline.xml");
+    await press(page, "End", "d");
+    assert.equal(await saved(page, "offline.xml"), "<r><a/></r>");
+    await page.close();
+    server = serve(port, "127.0.0.1");
+  });
+
+  await t.step("a later build comes at the next opening, and never into an open page", async () => {
+    const old = await enter();
+    await isKept(old);
+    await open(old, await onDisk("kept.xml", "<r><a/><b/></r>"));
+    await waitStatus(old, "opened");
+    await press(old, "End", "d");
+    await change(await laterBuild("second"));
+    const next = await enter();
+    assert.equal(await build(next), "second");
+    await isKept(next, "second");
+    assert.equal(await build(old), "first");
+    await old.bringToFront();
+    assert.equal(await saved(old, "kept.xml"), "<r><a/></r>");
+    await old.close();
+    await next.close();
+
+    // One without all of its files is not kept: the one before still is.
+    await change(await laterBuild("third", ".svg"));
+    const third = await enter();
+    assert.equal(await build(third), "third");
+    await third.evaluate(async () => {
+      const { installing } = await (await navigator.serviceWorker.ready).update().catch(() => ({ installing: null }));
+      if (!installing || installing.state === "redundant") return;
+      await new Promise((resolve) => {
+        installing.onstatechange = () => installing.state === "redundant" && resolve(null);
+      });
+    });
+    await isKept(third, "second");
+    await third.close();
+    await server.shutdown();
+    const page = await enter();
+    assert.equal(await build(page), "second");
+    await page.close();
+  });
+
+  await t.step("a server that does not answer", async () => {
+    const silent = Deno.listen({ port, hostname: "127.0.0.1" });
+    const asked: Deno.Conn[] = [];
+    const listening = (async () => {
+      for await (const connection of silent) asked.push(connection);
+    })();
+    const started = performance.now();
+    const page = await enter();
+    const took = performance.now() - started;
+    assert(asked.length > 0 && took > 2900 && took < 10_000, `${asked.length} asked, ${took} ms`);
+    assert.equal(await build(page), "second");
+    await page.close();
+    silent.close();
+    for (const connection of asked) connection.close();
+    await listening;
+  });
+}
+
 async function chromeOnly(t: Deno.TestContext, browser: Browser): Promise<void> {
   await t.step("writing the file itself", async () => {
     const page = await visit(browser);
@@ -1131,6 +1257,43 @@ async function chromeOnly(t: Deno.TestContext, browser: Browser): Promise<void> 
     await press(page, "Enter");
     assert.deepEqual(await downloaded("real.xml"), encode("<r><a/></r>"));
     assert(!await isOff(page, "Save"));
+    await page.close();
+  });
+
+  await t.step("the installed page, started with a file", async () => {
+    const page = await browser.newPage();
+    const client = await page.createCDPSession();
+    // The file manager cannot be driven. What the browser gives the page is the same: a handle, before
+    // the page asks for it.
+    await page.evaluateOnNewDocument(() => {
+      Object.defineProperty(globalThis, "launchQueue", {
+        value: {
+          setConsumer: async (take: (launch: { files: FileSystemFileHandle[] }) => void) => {
+            const root = await navigator.storage.getDirectory();
+            const handle = await root.getFileHandle("started.xml", { create: true });
+            const writable = await handle.createWritable();
+            await writable.write("<r><a/><b/></r>");
+            await writable.close();
+            Object.assign(globalThis, { handle });
+            take({ files: [handle] });
+          },
+        },
+      });
+    });
+    await page.goto(url);
+    await waitStatus(page, "opened started.xml");
+    await press(page, "End", "d", "w");
+    await waitStatus(page, "saved");
+    const content = await page.evaluate(async () =>
+      (await (globalThis as unknown as { handle: FileSystemFileHandle }).handle.getFile()).text()
+    );
+    assert.equal(content, "<r><a/></r>");
+
+    const { errors: complaints, data } = await client.send("Page.getAppManifest");
+    assert.deepEqual(complaints, []);
+    assert.match(data!, /"file_handlers"/);
+    const { installabilityErrors } = await client.send("Page.getInstallabilityErrors");
+    assert.deepEqual(installabilityErrors, []);
     await page.close();
   });
 

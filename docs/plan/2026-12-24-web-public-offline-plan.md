@@ -86,7 +86,7 @@ on the owner's computer before a push, as now.
       `strings.ts`. Verify: all web tests pass under the policy; new tests: a request to another server is
       refused, and the build line shows the commit in both languages. The icon of the browser tab came with this
       task: the policy refuses the empty one that was there.
-- [ ] **3. Offline and installed.** `worker.ts`, the manifest, the icons, `files.ts`. Verify, in Chrome and
+- [x] **3. Offline and installed.** `worker.ts`, the manifest, the icons, `files.ts`. Verify, in Chrome and
       Firefox: with the server stopped, the page opens, edits and saves; a new build is there at the next opening;
       a build with one file missing is not kept; with a server that does not answer, the kept page opens; a new build
       leaves an open page with changes alone. In Chrome: no complaint about the manifest; a file given by a

@@ -6,6 +6,7 @@
 import { build, stop } from "esbuild";
 import { compile } from "tailwindcss";
 import { AppIcon } from "../design/system/components/icon.tsx";
+import { COLOR } from "../design/system/theme.ts";
 import { tokens } from "../design/system/tokens.ts";
 
 const here = (path: string) => new URL(path, import.meta.url);
@@ -60,7 +61,6 @@ const { outputFiles } = await build({
   minify: true,
   sourcemap: true,
 });
-await stop();
 let script = "";
 for (const { path, contents } of outputFiles) {
   const name = path.split(/[\\/]/).at(-1)!;
@@ -91,10 +91,38 @@ const drawn = AppIcon({ size: 512 }).html.replace("<svg", '<svg xmlns="http://ww
 const icon = await named("icon", drawn, "svg");
 await write(icon, drawn);
 
+async function image(name: string): Promise<string> {
+  const content = await Deno.readFile(here(`./icons/${name}.png`));
+  const to = await named(name, content, "png");
+  await write(to, content);
+  return to;
+}
+const xml = { "application/xml": [".xml"] };
+const manifest = JSON.stringify({
+  id: "./",
+  name: "tagy",
+  description: "A tree editor for XML files.",
+  start_url: "./",
+  scope: "./",
+  display: "standalone",
+  background_color: COLOR.panel,
+  theme_color: COLOR.surface,
+  icons: [
+    { src: await image("icon-192"), sizes: "192x192", type: "image/png" },
+    { src: await image("icon-512"), sizes: "512x512", type: "image/png" },
+    { src: await image("icon-maskable-512"), sizes: "512x512", type: "image/png", purpose: "maskable" },
+  ],
+  // Each file from the file manager in its own window: none takes the place of an open one.
+  file_handlers: [{ action: "./", accept: xml, launch_type: "multiple-clients" }],
+  launch_handler: { client_mode: "navigate-new" },
+});
+await write("manifest.webmanifest", manifest);
+
 let page = await Deno.readTextFile(here("./index.html"));
-for (const [from, to] of [['"app.css"', `"${style}"`], ['"app.js"', `"${script}"`], ['"icon.svg"', `"${icon}"`]]) {
-  if (page.split(from).length !== 2) throw new Error(`index.html must name ${from} once`);
-  page = page.replace(from, to);
+const names = { "app.css": style, "app.js": script, "icon.svg": icon, "icon-apple.png": await image("icon-apple-180") };
+for (const [from, to] of Object.entries(names)) {
+  if (page.split(`"${from}"`).length !== 2) throw new Error(`index.html must name ${from} once`);
+  page = page.replace(`"${from}"`, `"${to}"`);
 }
 await write("index.html", page);
 
@@ -123,6 +151,25 @@ await write(
   Referrer-Policy: no-referrer
 `,
 );
+
+// The worker of a new build is a new file, whatever changed in it.
+const id =
+  (await sha256([page, script, style, core, icon, await Deno.readTextFile(new URL("_headers", dist))].join("\n")))
+    .toHex().slice(0, 8);
+await build({
+  entryPoints: [here("./src/worker.ts").pathname],
+  outfile: new URL("sw.js", dist).pathname,
+  define: {
+    FILES: JSON.stringify([script, style, core, icon]),
+    CORE: JSON.stringify(core),
+    BUILD_ID: JSON.stringify(id),
+  },
+  bundle: true,
+  target: "es2022",
+  minify: true,
+});
+files.add("sw.js");
+await stop();
 
 // Last, so that a server of dist/ always has a whole build.
 for (const { name } of [...Deno.readDirSync(dist)]) if (!files.has(name)) await Deno.remove(new URL(name, dist));

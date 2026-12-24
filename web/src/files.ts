@@ -23,6 +23,7 @@ type Picker = (options?: object) => Promise<FileSystemFileHandle>;
 interface Chromium {
   showOpenFilePicker?: (options?: object) => Promise<FileSystemFileHandle[]>;
   showSaveFilePicker?: Picker;
+  launchQueue?: { setConsumer(take: (launch: { files?: FileSystemFileHandle[] }) => void): void };
 }
 interface Writable extends FileSystemFileHandle {
   requestPermission?(options: { mode: "readwrite" }): Promise<PermissionState>;
@@ -73,6 +74,14 @@ export function dropped(data: DataTransfer): Promise<PickedFile | null> {
   if (!item || !file) return Promise.resolve(null);
   const handle = item.getAsFileSystemHandle?.() ?? Promise.resolve(null);
   return handle.then((handle) => fromFile(file, handle?.kind === "file" ? handle as FileSystemFileHandle : undefined));
+}
+
+/** Gives the file that the installed page was started with, from the file manager. */
+export function launched(take: (picked: Promise<PickedFile>) => void): void {
+  chromium.launchQueue?.setConsumer(({ files }) => {
+    const handle = files?.[0];
+    if (handle) take(handle.getFile().then((file) => fromFile(file, handle)));
+  });
 }
 
 /** The file that is open. */

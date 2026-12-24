@@ -4,7 +4,7 @@ import { open, type Session, start } from "./core.ts";
 import { drawDetail, type Part, partsOf } from "./detail.ts";
 import { ask, showKeys } from "./dialog.ts";
 import { button, chip, el, inEachLanguage, rewrite, setOff, toolButton, viewButton } from "./dom.ts";
-import { download, dropped, OpenFile, pick, type PickedFile } from "./files.ts";
+import { download, dropped, launched, OpenFile, pick, type PickedFile } from "./files.ts";
 import { Field, type Target } from "./field.ts";
 import { onKey } from "./keys.ts";
 import { type Item, showMenu } from "./menu.ts";
@@ -1139,4 +1139,7 @@ const sizes = new ResizeObserver(() => {
 });
 sizes.observe(tree.element);
 sizes.observe(document.body);
+launched((picked) => alone(async () => load(await picked)));
+// Some browsers refuse it, as in a private window: then the page only needs the network.
+navigator.serviceWorker?.register("sw.js").catch(() => {});
 await ready;

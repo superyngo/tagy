@@ -319,6 +319,13 @@ Uses only the public **Session** interface and keeps no copy of document state.
 - `dist/_headers`: what is sent with every file, written by `build.ts` in the form Cloudflare reads. Its policy
   lets the page load from and send to its own server only. Firefox reports each refusal as an error of the
   page, so the tests notice when the page needs something that is not allowed.
+- `src/worker.ts`: the service worker, built to `sw.js` with the names of the files (`FILES`) and a hash of all
+  of them (`BUILD_ID`). It keeps one whole build on the device. The page is asked from the network first and the
+  kept one opens after 3 seconds or without an answer; the other files come from the device. A build is kept only when
+  all of its files have come, and an open page is never changed. Files are read one after another: Chrome
+  stops when several answers wait unread.
+- `icons.ts` draws `icons/*.png` from the design system's `AppIcon`, in Chrome. They are in the repository, because
+  the build needs no browser. `build.ts` writes the manifest that names them.
 - `src/types.ts`: the shapes of **Intent** and **Snapshot**, written by hand.
 - `src/core.ts`: starting the core, opening a file, and the type of a `Session`. Nothing else imports
   `pkg/`.
@@ -331,6 +338,7 @@ Uses only the public **Session** interface and keeps no copy of document state.
   stops drawing above 16 million; beyond that the scroll bar is scaled.
 - `src/files.ts`: opening and saving. With a handle (Chromium, and only over https or on the same
   computer) the file itself is written, after comparing its time and size; else Save is a download.
+  `launched` gives the file that an installed tagy was started with, from the file manager (Chromium only).
 - `src/field.ts`: the one box that is typed in, in the **Detail panel**. A press elsewhere keeps what
   is typed; when the core refuses it, the field stays and the press does nothing more. While it is
   open the panel is not drawn again, or an input method would lose its letters. A text field knows
