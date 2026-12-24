@@ -73,9 +73,9 @@ Each ends with its tests, documents and one commit.
       *Done; not public before task 4: many SVG files have the **Attribute** on their root, and the
       new rows look empty. With 10 MB, setting it on the root during a search takes 52 ms; everything else
       is under 50 ms.*
-- [ ] **4. Design.** Several selected rows, Cut in the menu, and the row of a text of only spaces, on the design pages. Verify: screenshots.
+- [x] **4. Design.** Several selected rows, Cut in the menu, and the row of a text of only spaces, on the design pages. Verify: screenshots.
       **The owner approves before any web code of tasks 5 and 6.**
-      *Drawn on page `10`, waits for the owner: the look, and one of three ways to show rows of only spaces.*
+      *Page `10`, approved 2026-12-24. Rows of only spaces show signs (`↵`, `→`, `·`), in both hosts.*
 - [ ] **5. Cut.** Rule 1, `X`, the menu item, the system's keys. Verify: cut and paste to another parent keeps the
       comments and looks hand-written, in both hosts and both browsers.
 - [ ] **6. Several Nodes.** The selection in the **Session** and the **Snapshot**; copy, cut, delete, wrap and

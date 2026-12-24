@@ -152,18 +152,18 @@ export class Tree {
 }
 
 function drawRow(row: ViewRow, selected: boolean): HTMLElement {
-  const [before, after, color] = frame(row.kind);
+  const [before, after, color, shows] = frame(row);
   const text = el("span", { class: "truncate font-mono" }, before);
   let at = 0;
   const shown = row.text.slice(0, LONGEST_TEXT);
   for (const { start, end } of row.matches) {
     text.append(
-      shown.slice(at, start),
-      el("mark", { class: "bg-transparent font-semibold text-accent underline" }, shown.slice(start, end)),
+      shows(shown.slice(at, start)),
+      el("mark", { class: "bg-transparent font-semibold text-accent underline" }, shows(shown.slice(start, end))),
     );
     at = end;
   }
-  text.append(shown.slice(at), after);
+  text.append(shows(shown.slice(at)), after);
   const element = el(
     "div",
     {
@@ -197,9 +197,15 @@ function drawRow(row: ViewRow, selected: boolean): HTMLElement {
   return element;
 }
 
-/** What stands around the text of a row, and its color. */
-function frame(kind: ViewRow["kind"]): [before: string, after: string, color: string] {
-  if (kind === "Element") return ["<", ">", "text-text"];
-  if (kind === "Comment") return ["<!--", "-->", "text-dim"];
-  return ["", "", "Declaration" in kind ? "text-muted" : "text-text"];
+const SIGNS: Record<string, string> = { " ": "·", "\t": "→", "\n": "↵", "\r": "" };
+/** For a text of only white space: it would look like an empty row. */
+const signs = (text: string) => text.replace(/[ \t\r\n]/g, (space) => SIGNS[space]);
+const asItIs = (text: string) => text;
+
+/** What stands around the text of a row, its color, and how the text shows. */
+function frame({ kind, text }: ViewRow): [before: string, after: string, color: string, (text: string) => string] {
+  if (kind === "Element") return ["<", ">", "text-text", asItIs];
+  if (kind === "Comment") return ["<!--", "-->", "text-dim", asItIs];
+  if ("Declaration" in kind) return ["", "", "text-muted", asItIs];
+  return /^[ \t\r\n]+$/.test(text) ? ["", "", "text-muted", signs] : ["", "", "text-text", asItIs];
 }

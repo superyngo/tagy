@@ -630,6 +630,14 @@ for (const name of Object.keys(BROWSERS) as Name[]) {
         await page.close();
       });
 
+      await t.step("a text of only white space shows signs", async () => {
+        const page = await visit(browser);
+        await open(page, await onDisk("space.xml", `<r xml:space="preserve">\r\n\t <a/> <b/></r>`));
+        await waitStatus(page, "opened space.xml");
+        assert.deepEqual((await rows(page)).slice(1), ["↵→·", "<a>", "·", "<b>"]);
+        await page.close();
+      });
+
       await t.step("nothing is lost unasked", async () => {
         const page = await visit(browser);
         await open(page, await onDisk("one.xml", "<r><a/><b/></r>"));

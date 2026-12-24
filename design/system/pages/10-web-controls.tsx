@@ -138,20 +138,16 @@ function SeveralMenu(): Markup {
   );
 }
 
-/// How a text of only spaces and line breaks is shown.
-type Spaces = "empty" | "signs" | "words";
-const LINE_BREAK = { empty: "", signs: "↵··", words: "(line break, 2 spaces)" } as const;
-const SPACE = { empty: "", signs: "·", words: "(1 space)" } as const;
-
-function SpacesTree(props: { spaces: Spaces }): Markup {
-  const line = <TreeRow depth={1} label={LINE_BREAK[props.spaces]} state="subtle" />;
+/// A text of only spaces and line breaks shows signs.
+function SpacesTree(): Markup {
+  const line = <TreeRow depth={1} label="↵··" state="subtle" />;
   return (
     <AppWindow width={320} height={210}>
       <Region title="Document tree" grow>
         <TreeRow depth={0} label='<svg xml:space="preserve">' state="default" disclosure="expanded" />
         {line}
         <TreeRow depth={1} label='<circle r="4">' state="default" />
-        <TreeRow depth={1} label={SPACE[props.spaces]} state="subtle" />
+        <TreeRow depth={1} label="·" state="subtle" />
         <TreeRow depth={1} label='<rect width="8">' state="selected" menu />
         {line}
         <TreeRow depth={1} label="<text>" state="default" disclosure="collapsed" />
@@ -275,20 +271,11 @@ export default function WebControls(): Markup {
       </Section>
       <Section
         title="Rows of only spaces"
-        description='Where spaces are content, as in many SVG files with xml:space="preserve". One of the three.'
+        description='Where spaces are content, as in many SVG files with xml:space="preserve".'
       >
         <Row columns={3}>
-          <Figure title="A · Empty" caption="As a single space is shown today.">
-            <SpacesTree spaces="empty" />
-          </Figure>
-          <Figure
-            title="B · Signs"
-            caption="Recommended. The signs that Whitespace uses in the text, and ↵ for a line break. Short in every language."
-          >
-            <SpacesTree spaces="signs" />
-          </Figure>
-          <Figure title="C · Words" caption="Clear at first sight, but long, and louder than the Nodes around.">
-            <SpacesTree spaces="words" />
+          <Figure title="Signs" caption="Those that Whitespace uses in the text, and ↵ for a line break.">
+            <SpacesTree />
           </Figure>
         </Row>
       </Section>

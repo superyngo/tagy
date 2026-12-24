@@ -749,6 +749,10 @@ fn tree_row(
     // Deep rows stop moving right, so their text stays readable.
     let indent = (row.depth as usize * 2).min(width / 2);
     let mut spans = vec![Span::raw(format!(" {:indent$}{marker} ", ""))];
+    let blank = match row.kind {
+        ViewRowKind::Text { .. } => signs(&row.text),
+        _ => None,
+    };
     let mut before = 0;
     let (text, style) = match row.kind {
         ViewRowKind::Element => {
@@ -759,7 +763,10 @@ fn tree_row(
             if cdata {
                 spans.push(Span::styled("CDATA ", palette.dim()));
             }
-            (row.text.clone(), Style::new())
+            match &blank {
+                Some(signs) => (signs.clone(), palette.dim()),
+                None => (row.text.clone(), Style::new()),
+            }
         }
         ViewRowKind::Comment => {
             before = "<!--".len();
@@ -771,10 +778,14 @@ fn tree_row(
         ViewRowKind::Declaration(_) => (row.text.clone(), palette.dim()),
     };
     let used: usize = spans.iter().map(Span::width).sum();
+    let shown = |at: usize| match &blank {
+        Some(_) => signs(&row.text[..at]).map_or(at, |signs| signs.len()),
+        None => at,
+    };
     let places: Vec<Range<usize>> = row
         .matches
         .iter()
-        .map(|place| place.start + before..place.end + before)
+        .map(|place| shown(place.start) + before..shown(place.end) + before)
         .collect();
     let (text, places) = fit_places(&text, width.saturating_sub(used), &places);
     let mut from = 0;
@@ -797,6 +808,18 @@ fn tree_row(
         }
     }
     Line::from(spans)
+}
+
+/// A text of only white space, as signs: it would look like an empty row.
+fn signs(text: &str) -> Option<String> {
+    let sign = |c| match c {
+        ' ' => Some("·"),
+        '\t' => Some("→"),
+        '\n' => Some("↵"),
+        '\r' => Some(""),
+        _ => None,
+    };
+    text.chars().map(sign).collect()
 }
 
 /// What a line of the Detail panel is about.
@@ -1703,6 +1726,17 @@ mod tests {
             assert_eq!(style(8, 5), style(7, 5));
             assert_eq!(style(9, 5), Modifier::empty());
         }
+    }
+
+    #[test]
+    fn a_text_of_only_white_space_shows_signs() {
+        let xml = "<r xml:space=\"preserve\">\r\n\t <a/> <b/><![CDATA[  ]]></r>";
+        let rows = after(xml, &[], 40, 10);
+        assert_eq!(rows[4].trim_end(), "     ↵→·");
+        assert_eq!(rows[6].trim_end(), "     ·");
+        assert_eq!(rows[8].trim_end(), "     CDATA ··");
+        let found = after(xml, &[Char('/'), Char(' ')], 40, 10);
+        assert!(found[2].ends_with("1/4"), "{found:#?}");
     }
 
     #[test]

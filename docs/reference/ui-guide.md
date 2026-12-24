@@ -29,6 +29,8 @@ its trigger comes up. The table was built from each skill's index, not from read
   pixel UI only, so TUI sketches go in the TUI plan as text. The owner
   approved `09` and `10` (the web page) on 2026-12-24, chose the app icon (`11`, `AppIcon`), and put
   the buttons that open and close the whole tree in its title row, also on a phone, that day.
+  Also that day: several selected **Nodes**, Cut, and signs (`↵`, `→`, `·`) for a text of only white space,
+  in every host.
 - The web page is public at `https://tagy.turkeyang.net/`, from each push to `main` (owner, 2026-12-24). An open
   page is never replaced by a newer build; that comes at the next opening.
 
