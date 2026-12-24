@@ -4,6 +4,7 @@
 
 ### 2026-12-24
 
+- docs: draft the plan for the public web page, installed and offline (O53)
 - docs: tagy in Traditional Chinese is done (O39)
 - feat: the web page in Traditional Chinese, chosen in the Keys window or by the browser (Chinese plan, task 3)
 - feat: `tagy-tui` in Traditional Chinese, chosen by `--lang` or the system (Chinese plan, task 2)
