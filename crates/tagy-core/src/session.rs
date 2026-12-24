@@ -2361,9 +2361,10 @@ fn indent_unit<'a>(nodes: &[Node], text: &'a str) -> Option<&'a str> {
 }
 
 /// Grows `span` to its whole lines when nothing else is on them, so that a
-/// delete leaves no line of spaces behind: from the line break before it,
-/// up to the one after it. On the document's first line there is none
-/// before it, so there the lines after go up to the next one with content.
+/// delete leaves no line of spaces behind: with the line break after them,
+/// so that the line before keeps its own, or else, at the end of the file,
+/// with the one before. On the document's first line, the lines after go
+/// too, up to the next one with content.
 fn whole_lines(text: &str, span: Range<usize>) -> Range<usize> {
     let Some(indent) = line_indent(text, span.start) else {
         return span;
@@ -2375,9 +2376,17 @@ fn whole_lines(text: &str, span: Range<usize>) -> Range<usize> {
     let rest = &text[span.end..];
     match text[..line_start].strip_suffix('\n') {
         Some(before) => {
-            let start = before.strip_suffix('\r').unwrap_or(before).len();
-            let spaces = rest.len() - rest.trim_start_matches([' ', '\t']).len();
-            start..span.end + spaces
+            let after = rest.trim_start_matches([' ', '\t']);
+            let own = after
+                .strip_prefix("\r\n")
+                .or_else(|| after.strip_prefix('\n'));
+            match own {
+                Some(next) => line_start..text.len() - next.len(),
+                None => {
+                    let start = before.strip_suffix('\r').unwrap_or(before).len();
+                    start..text.len() - after.len()
+                }
+            }
         }
         None => {
             let blank = rest.len() - rest.trim_start().len();

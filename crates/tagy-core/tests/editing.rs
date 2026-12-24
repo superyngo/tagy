@@ -698,6 +698,14 @@ fn a_delete_takes_whole_lines() {
         ("<?xml version=\"1.0\"?>\n<!--a-->\n<r/>\n", "a", "<?xml version=\"1.0\"?>\n<r/>\n"),
         ("<r/>\n<!--a-->", "a", "<r/>"),
         ("<!--a-->\n\n<r/>\n", "a", "<r/>\n"),
+        // Mixed line endings: the lines around it keep their own.
+        ("<r>\n  <a/>\n  <b/>\r\n  <c/>\n</r>", "b", "<r>\n  <a/>\n  <c/>\n</r>"),
+        ("<r>\r\n  <a/>\r\n  <b/>\n  <c/>\r\n</r>", "b", "<r>\r\n  <a/>\r\n  <c/>\r\n</r>"),
+        ("<r>one\n  <a/>  \r\n  two</r>", "a", "<r>one\n  two</r>"),
+        ("<r>\n  <!--c-->\r\n  <a/><!--d-->\r\n\r\n  <b/>\n</r>", "a", "<r>\n  <b/>\n</r>"),
+        ("<r/>\n<!--a-->\r\n<!--b-->", "a", "<r/>\n<!--b-->"),
+        ("<r/>\n<!--a-->\r\n", "a", "<r/>\n"),
+        ("<r/>\r\n<!--a-->  ", "a", "<r/>"),
     ];
     for (text, at, expected) in cases {
         let mut session = load(text);

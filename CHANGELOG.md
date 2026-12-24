@@ -4,6 +4,7 @@
 
 ### 2026-12-24
 
+- fix: a delete leaves the line ending of the line before alone (O55)
 - docs: why a delete changes the line ending of the line before (O55)
 - feat: the web page edits — fields, menus, keys, clipboard (web plan, task 5)
 - docs: the web page is reachable by HTTPS on the tailnet and through realme (O54)
