@@ -1,0 +1,30 @@
+// The core, with types. A Refusal is returned; what is thrown is a failure, except by `open`.
+
+import init, { Session as WasmSession } from "../../crates/tagy-ffi/pkg/tagy_ffi.js";
+import type { Intent, NodeId, Refusal, Snapshot } from "./types.ts";
+
+export interface Session {
+  dispatch(intent: Intent): Refusal | null;
+  editBuffer(fromLine: number, fromColumn: number, toLine: number, toColumn: number, text: string): Refusal | null;
+  moveCaret(line: number, column: number): Refusal | null;
+  /** Rows of the tree or the Repair, or lines of the Raw pane. */
+  snapshot(from: number, to: number): Snapshot;
+  rawText(): string | undefined;
+  copy(id: NodeId): string | Refusal;
+  checkNewAttribute(id: NodeId, name: string): Refusal | null;
+  usesCrlf(): boolean;
+  bytes(): Uint8Array;
+  markSaved(): void;
+  /** Gives the memory back; the Session cannot be used after. */
+  free(): void;
+}
+
+/** Before anything else. The page finds the core beside itself; a test gives its bytes. */
+export async function start(wasm?: BufferSource): Promise<void> {
+  await init(wasm && { module_or_path: wasm });
+}
+
+/** Throws a `LoadError`. */
+export function open(bytes: Uint8Array, fileName: string): Session {
+  return WasmSession.open(bytes, fileName);
+}

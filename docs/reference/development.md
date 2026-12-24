@@ -17,4 +17,11 @@ cargo test -p tagy-tui                                         # keys, screens, 
 cargo test --release -p tagy-tui -- --ignored --nocapture --test-threads 1  # speed on a 10 MB file; needs an idle machine
 cargo clippy -p tagy-tui --all-targets -- -D warnings          # lint (must be clean before commit)
 cargo fmt -p tagy-tui                                          # format
+
+cargo clippy -p tagy-ffi --all-targets -- -D warnings          # lint (must be clean before commit)
+cd web                                                         # needs Deno and wasm-pack
+deno task build                                                # core, script and styles into web/dist/, then types, lint, format
+deno task test                                                 # build, then drive the built core
 ```
+
+A change in Rust reaches the page only through `deno task build`.

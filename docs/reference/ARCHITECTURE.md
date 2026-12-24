@@ -4,14 +4,17 @@ Current state only — see [ADR 0001](../adr/0001-tagy-architecture.md) for why.
 
 ## Workspace
 
-- `Cargo.toml` (root): a Cargo workspace. Two members.
+- `Cargo.toml` (root): a Cargo workspace. Three members, and the profile `wasm` for the web build.
 - `crates/tagy-core`: the core, no host code. Pure Rust, `publish = false`; no file I/O (see
   its own `tests/no_fs_gate.rs`); builds for `wasm32-unknown-unknown`
   (`cargo check -p tagy-core --target wasm32-unknown-unknown`).
 
 - `crates/tagy-tui`: the terminal host, binary `tagy`, `publish = false`. Browses, edits, searches and saves.
 
-No `tagy-ffi`, `web/`, or `tagy-tauri` yet — each lands with the plan that first needs it.
+- `crates/tagy-ffi`: the **Session** for JavaScript, `publish = false`.
+- `web/`: the browser host, in TypeScript. So far it starts the core and shows nothing else.
+
+No `tagy-tauri` yet — it lands with the plan that first needs it.
 
 ## tagy-core
 
@@ -288,6 +291,28 @@ Uses only the public **Session** interface and keeps no copy of document state.
   letters are after cutting. `draw_repair` takes the whole screen; a line of it is scrolled sideways
   on its own when its change would be out of the window.
 
+## tagy-ffi
+
+`src/lib.rs`: `Session`, a wrapper without rules. Its functions take an **Intent** and give a
+**Snapshot** as JavaScript objects.
+
+- **Places:** the core counts bytes, JavaScript UTF-16 units. Ranges in a `text` are converted; a place
+  in the **Raw pane** is a line and a column. So `EditBuffer` and `MoveCaret` have functions of their
+  own, `editBuffer` and `moveCaret`: through `dispatch` they would take bytes.
+- **Answers:** a `Refusal` is returned; what is thrown is a failure, except that `open` throws the name
+  of a `LoadError`.
+- `wire` names every field of the core's `Snapshot` and `RawPane`, so a new one does not compile until
+  it is handled.
+
+## web
+
+- `build.ts`: the only way to build. `wasm-pack` (into `crates/tagy-ffi/pkg/`), `esbuild`, and Tailwind
+  with the design system's tokens (`design/system/tokens.ts`); output in `web/dist/`.
+- `src/types.ts`: the shapes of **Intent** and **Snapshot**, written by hand.
+- `src/core.ts`: starting the core, opening a file, and the type of a `Session`. Nothing else imports
+  `pkg/`.
+- `src/app.ts`: the entry point.
+
 ## Testing
 
 - `tests/roundtrip.rs`: Session-seam integration tests (load, dispatch, snapshot, serialize) —
@@ -383,3 +408,6 @@ Uses only the public **Session** interface and keeps no copy of document state.
 - `crates/tagy-tui`: unit tests press keys on an `App` and draw on ratatui's in-memory
   `TestBackend`; `tests/cli.rs` runs the built `tagy` for every message printed before the screen
   starts. Two ignored tests time keys on a 10 MB file, in the tree and in the **Raw pane**.
+- `web/tests/core_test.ts`: drives the built wasm through every **Intent**, with characters of two
+  UTF-16 units, and compares random typing with a JavaScript string. It also fails when `types.ts` and
+  the core differ in an **Intent** or in a field of a **Snapshot**.

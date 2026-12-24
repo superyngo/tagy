@@ -15,3 +15,7 @@ design/pages/
 
 # Rust build artifacts
 /target/
+
+# Web build output (web/build.ts)
+web/dist/
+crates/tagy-ffi/pkg/

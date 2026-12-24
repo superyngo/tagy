@@ -2,23 +2,12 @@
 // Run with: deno task build  (type check, lint and fmt run first)
 
 import type { Markup } from "./jsx/jsx-runtime.ts";
-import { COLOR, FONT, RADIUS, SHADOW, TEXT } from "./theme.ts";
+import { tokens } from "./tokens.ts";
 import { compile } from "tailwindcss";
 
 const pagesDirectory = new URL("./pages/", import.meta.url);
 const distDirectory = new URL("../pages/", import.meta.url);
 await Deno.mkdir(distDirectory, { recursive: true });
-
-const kebab = (name: string) => name.replace(/[A-Z]/g, (letter) => `-${letter.toLowerCase()}`);
-const tokens = [
-  ...Object.entries(COLOR).map(([name, value]) => `--color-${kebab(name)}:${value};`),
-  ...Object.entries(TEXT).map(([name, [size, lineHeight]]) =>
-    `--text-${kebab(name)}:${size};--text-${kebab(name)}--line-height:${lineHeight};`
-  ),
-  ...Object.entries(RADIUS).map(([name, value]) => `--radius-${kebab(name)}:${value};`),
-  ...Object.entries(SHADOW).map(([name, value]) => `--shadow-${kebab(name)}:${value};`),
-  ...Object.entries(FONT).map(([name, value]) => `--font-${kebab(name)}:${value};`),
-].join("\n");
 
 const read = (specifier: string) => Deno.readTextFile(new URL(import.meta.resolve(specifier)));
 const stylesheet = `

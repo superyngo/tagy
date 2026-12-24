@@ -1,4 +1,4 @@
-// The single source of design values. build.ts emits each group into Tailwind's @theme,
+// The single source of design values. tokens.ts emits each group into Tailwind's @theme,
 // so `COLOR.panel` becomes `bg-panel`, `TEXT.caption` becomes `text-caption`, and so on.
 // Name tokens by role, never by value.
 

@@ -1,0 +1,266 @@
+// Drives the built core as the page does. Run with: deno task test
+
+import assert from "node:assert/strict";
+import { isDeepStrictEqual } from "node:util";
+import { open, type Session, start } from "../src/core.ts";
+import type { Intent, NodeId, Refusal, Snapshot, ViewRow } from "../src/types.ts";
+
+await start(await Deno.readFile(new URL("../dist/tagy_ffi_bg.wasm", import.meta.url)));
+
+const encode = (text: string) => new TextEncoder().encode(text);
+const load = (text: string) => open(encode(text), "a.xml");
+const saved = (session: Session) => new TextDecoder("utf-8", { ignoreBOM: true }).decode(session.bytes());
+
+/** Every answer of this file, to compare with types.ts at the end. */
+const seen = new Map<string, Snapshot>();
+function look(session: Session, from = 0, to = 100): Snapshot {
+  const snapshot = session.snapshot(from, to);
+  seen.set(JSON.stringify(snapshot), snapshot);
+  return snapshot;
+}
+function rowId(session: Session, text: string, kind: ViewRow["kind"] = "Element"): NodeId {
+  const row = look(session).rows.find((row) => row.text.startsWith(text) && isDeepStrictEqual(row.kind, kind));
+  assert(row, `no row with ${text}`);
+  return row.id;
+}
+const done = (answer: Refusal | null) => assert.equal(answer, null);
+const names = new Set<string>();
+function send(session: Session, intent: Intent) {
+  names.add(typeof intent === "string" ? intent : Object.keys(intent)[0]);
+  done(session.dispatch(intent));
+}
+
+// One UTF-16 unit and three bytes; two units and four bytes.
+const WIDE = "一";
+const ASTRAL = "😀";
+
+Deno.test("every Intent, with wide characters", () => {
+  const text = `<r><!--${WIDE}--><a k="1">${ASTRAL}</a><b/></r>`;
+  const session = load(text);
+  const step = (intent: Intent, expected: string) => {
+    send(session, intent);
+    look(session);
+    assert.equal(saved(session), expected);
+  };
+  const a = rowId(session, "a");
+  const b = rowId(session, "b");
+  send(session, { SelectNode: a });
+  assert.equal(look(session).selection?.id, a);
+  assert.equal(session.copy(a), `<a k="1">${ASTRAL}</a>`);
+
+  step({ SetAttribute: [a, WIDE, ASTRAL] }, text.replace(`k="1"`, `k="1" ${WIDE}="${ASTRAL}"`));
+  step({ RenameAttribute: [a, WIDE, "n"] }, text.replace(`k="1"`, `k="1" n="${ASTRAL}"`));
+  step({ RemoveAttribute: [a, "n"] }, text);
+  step({ RenameTag: [a, WIDE] }, text.replace("<a", `<${WIDE}`).replace("</a", `</${WIDE}`));
+  step("Undo", text);
+  step("Redo", text.replace("<a", `<${WIDE}`).replace("</a", `</${WIDE}`));
+  step("Undo", text);
+  step({ EditComment: [rowId(session, WIDE, "Comment"), ASTRAL] }, text.replace(WIDE, ASTRAL));
+  step("Undo", text);
+  step({ Wrap: [b, WIDE] }, text.replace("<b/>", `<${WIDE}><b/></${WIDE}>`));
+  step({ Unwrap: rowId(session, WIDE) }, text);
+  step({ Remark: [b] }, text.replace("<b/>", "<!--<b/>-->"));
+  // Beside `a` on one line it is its Trailing comment, which has no row.
+  send(session, { SelectNode: a });
+  const trailing = look(session).selection?.detail.trailing_comment;
+  assert.equal(trailing?.content, "<b/>");
+  step({ Unremark: trailing.id }, text);
+  const b2 = rowId(session, "b");
+  step({ Move: [b2, "Up"] }, `<r><!--${WIDE}--><b/><a k="1">${ASTRAL}</a></r>`);
+  step({ Move: [b2, "Down"] }, text);
+  step({ MoveTo: [b2, a, "Inside"] }, `<r><!--${WIDE}--><a k="1">${ASTRAL}<b/></a></r>`);
+  step("Undo", text);
+  step({ InsertNode: [a, "After", `<${WIDE}/>`] }, text.replace("<b/>", `<${WIDE}/><b/>`));
+  step({ DeleteNode: rowId(session, WIDE) }, text);
+
+  send(session, "ToggleComments");
+  assert.equal(look(session).comments_hidden, true);
+  send(session, "ToggleComments");
+  session.free();
+
+  const other = load(`<?p ${WIDE}?><r>x<!--${WIDE}--><![CDATA[${WIDE}]]></r>`);
+  const declaration = rowId(other, "<?p", { Declaration: "Generic" });
+  send(other, { EditDeclaration: [declaration, `p ${ASTRAL}`] });
+  send(other, { SelectNode: declaration });
+  send(other, { ToggleCollapse: rowId(other, "r") });
+  const content = rowId(other, "x", { Text: { cdata: false } });
+  send(other, { EditText: [content, ASTRAL + WIDE] });
+  assert.equal(saved(other), `<?p ${ASTRAL}?><r>${ASTRAL}${WIDE}<!--${WIDE}--><![CDATA[${WIDE}]]></r>`);
+  for (const row of look(other).rows) {
+    send(other, { SelectNode: row.id });
+    look(other);
+  }
+  const comment = load(`<!--${WIDE}--><r/>`);
+  send(comment, { SelectNode: rowId(comment, WIDE, "Comment") });
+  look(comment);
+  assert.equal(look(other).unsaved, true);
+  other.markSaved();
+  assert.equal(look(other).unsaved, false);
+});
+
+Deno.test("a match is where JavaScript finds it", () => {
+  const session = load(`<r><a k="${ASTRAL}${WIDE}key${WIDE}key"/></r>`);
+  send(session, { Search: "key" });
+  send(session, "ToggleFilter");
+  send(session, "NextMatch");
+  send(session, "PreviousMatch");
+  const snapshot = look(session);
+  assert.deepEqual([snapshot.search?.total, snapshot.search?.current], [1, 0]);
+  const row = snapshot.rows.find((row) => row.matches.length > 0);
+  assert(row);
+  assert.deepEqual(row.matches.map(({ start, end }) => row.text.slice(start, end)), ["key", "key"]);
+});
+
+Deno.test("typing in the Raw pane goes where JavaScript means", () => {
+  const session = load(`<r>\r\n  ${WIDE}${ASTRAL}x\r\n</r>`);
+  send(session, "ShowRaw");
+  send(session, "ToggleWhitespace");
+  // After the two spaces, the wide character and the emoji: 2 + 1 + 2.
+  done(session.editBuffer(1, 5, 1, 6, `${ASTRAL}y`));
+  assert.equal(session.rawText(), `<r>\r\n  ${WIDE}${ASTRAL}${ASTRAL}y\r\n</r>`);
+  assert.deepEqual(look(session).raw?.caret, { line: 1, column: 8 });
+  assert.equal(look(session).raw?.lines[1].text, `  ${WIDE}${ASTRAL}${ASTRAL}y`);
+  done(session.moveCaret(1, 3));
+  assert.deepEqual(look(session).raw?.caret, { line: 1, column: 3 });
+
+  const refused = { message: "no such place in the text" };
+  assert.deepEqual(session.moveCaret(1, 4), refused, "inside the emoji");
+  assert.deepEqual(session.moveCaret(1, 9), refused, "past the end of the line");
+  assert.deepEqual(session.editBuffer(3, 0, 3, 0, "x"), refused, "past the last line");
+  assert.deepEqual(session.editBuffer(1, 3, 1, 1, "x"), refused, "backwards");
+
+  // From the end of a line to the start of the next: the whole line break.
+  done(session.editBuffer(0, 3, 1, 0, ""));
+  send(session, "Apply");
+  send(session, "ShowTree");
+  assert.equal(saved(session), `<r>  ${WIDE}${ASTRAL}${ASTRAL}y\r\n</r>`);
+  assert.equal(session.rawText(), undefined);
+  assert.equal(session.usesCrlf(), true);
+});
+
+Deno.test("random typing leaves the same text as in JavaScript", () => {
+  let seed = 7;
+  const random = (below: number) => (seed = (seed * 48271) % 2147483647) % below;
+  const session = load(`<r>\n${WIDE}\n${ASTRAL}</r>`);
+  send(session, "ShowRaw");
+  let expected = session.rawText()!;
+  const place = () => {
+    const lines = expected.split("\n");
+    const line = random(lines.length);
+    const starts = [0];
+    for (const character of lines[line]) starts.push(starts.at(-1)! + character.length);
+    const column = starts[random(starts.length)];
+    return { line, column, at: lines.slice(0, line).join("\n").length + (line && 1) + column };
+  };
+  for (let step = 0; step < 2000; step++) {
+    const [from, to] = [place(), place()].sort((a, b) => a.at - b.at);
+    const end = random(3) ? from : to;
+    const text = ["", "a", WIDE, ASTRAL, `${ASTRAL}\n${WIDE}`][random(5)];
+    done(session.editBuffer(from.line, from.column, end.line, end.column, text));
+    expected = expected.slice(0, from.at) + text + expected.slice(end.at);
+    assert.equal(session.rawText(), expected);
+    // Typing the same as is there only moves the caret.
+    const caret = session.snapshot(0, 0).raw!.caret;
+    const before = expected.slice(0, from.at + text.length).split("\n");
+    assert.deepEqual(caret, { line: before.length - 1, column: before.at(-1)!.length });
+  }
+});
+
+Deno.test("a Repair marks what JavaScript shows", () => {
+  const broken = `<r>${WIDE}${ASTRAL}<a>x</r>`;
+  const session = load(broken);
+  const pane = look(session).repair;
+  assert(pane?.loading);
+  const marked = pane.rows.flatMap((row) =>
+    "New" in row ? row.New.changed.map(({ start, end }) => row.New.text.slice(start, end)) : []
+  );
+  assert.deepEqual(marked, ["</a>"]);
+  send(session, "DeclineRepair");
+  assert.equal(look(session).raw?.has_tree, false);
+  assert(look(session).raw?.lines[0].error);
+  done(session.editBuffer(0, 0, 0, 0, "x"));
+  send(session, "Cancel");
+  assert.equal(saved(session), broken);
+
+  const accepted = load(broken);
+  send(accepted, "AcceptRepair");
+  look(accepted);
+  assert.equal(saved(accepted), `<r>${WIDE}${ASTRAL}<a>x</a></r>`);
+
+  // What goes is marked as well.
+  const gone = look(load(`<r>${WIDE}${ASTRAL} & x</r>`)).repair?.rows.flatMap((row) =>
+    "Old" in row ? row.Old.changed.map(({ start, end }) => row.Old.text.slice(start, end)) : []
+  );
+  assert.deepEqual(gone, ["&"]);
+});
+
+Deno.test("saved bytes are the file's", () => {
+  for (const text of [`\uFEFF<r>\r\n${ASTRAL}\n</r>\r\n  `, `<r>${WIDE}`, "<r/>"]) {
+    assert.deepEqual(load(text).bytes(), encode(text));
+  }
+});
+
+Deno.test("what is refused is returned, what fails is thrown", () => {
+  const session = load(`<r k="1"/>`);
+  const id = rowId(session, "r");
+  assert(session.dispatch({ DeleteNode: id })?.message);
+  assert(session.checkNewAttribute(id, "k")?.message);
+  assert.equal(session.checkNewAttribute(id, WIDE), null);
+  assert.notEqual(typeof session.copy(9999), "string");
+  assert.throws(() => open(new Uint8Array([0x3c, 0xe9]), "a.xml"), (error) => error === "NotUtf8");
+  assert.throws(() => open(encode("{}"), "a.json"), (error) => error === "UnrecognizedExtension");
+});
+
+Deno.test("types.ts has every Intent, and each was sent", () => {
+  let message = "";
+  try {
+    load("<r/>").dispatch("None" as Intent);
+  } catch (error) {
+    message = String(error);
+  }
+  const known = [...message.matchAll(/`(\w+)`/g)].map((match) => match[1]).slice(1);
+  assert(known.length > 30, message);
+  assert.deepEqual([...names, "EditBuffer", "MoveCaret"].sort(), known.sort());
+});
+
+Deno.test("types.ts has every field of a Snapshot, and no other", async () => {
+  // The real answers, as literals: TypeScript refuses a field it does not know.
+  const samples = [...seen.values()].map((snapshot) => JSON.stringify(snapshot));
+  const source = await Deno.readTextFile(new URL("../src/types.ts", import.meta.url));
+  const received = source.indexOf("export interface Range ");
+  const directory = await Deno.makeTempDir();
+  const write = async (name: string, types: string) => {
+    await Deno.writeTextFile(`${directory}/${name}_types.ts`, types);
+    const text = `import type { Snapshot } from "./${name}_types.ts";\n` +
+      `export const samples: Snapshot[] = [\n${samples.join(",\n")}\n];\n`;
+    await Deno.writeTextFile(`${directory}/${name}.ts`, text);
+  };
+  const check = async (names: string[]) => {
+    const config = new URL("../deno.json", import.meta.url).pathname;
+    const files = names.map((name) => `${directory}/${name}.ts`);
+    const output = await new Deno.Command(Deno.execPath(), {
+      args: ["check", "--config", config, ...files],
+      env: { NO_COLOR: "1" },
+    }).output();
+    return { passed: output.success, errors: new TextDecoder().decode(output.stderr) };
+  };
+  try {
+    await write("whole", source);
+    const whole = await check(["whole"]);
+    assert(whole.passed, whole.errors);
+
+    // And the check itself works: without any one field there is an error.
+    const fields = [...source.slice(received).matchAll(/(?<=[{;]\s*)(\w+)(?=: )/g)]
+      .filter((field) => /^[a-z]/.test(field[1]));
+    const without = fields.map((field, index) => `without_${field[1]}_${index}`);
+    for (const [index, field] of fields.entries()) {
+      const at = received + field.index;
+      await write(without[index], source.slice(0, at) + `not_${field[1]}?` + source.slice(at + field[1].length));
+    }
+    const { errors } = await check(without);
+    assert(fields.length > 40);
+    assert.deepEqual(without.filter((name) => !errors.includes(`/${name}.ts:`)), []);
+  } finally {
+    await Deno.remove(directory, { recursive: true });
+  }
+});

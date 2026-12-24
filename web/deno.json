@@ -1,0 +1,17 @@
+{
+  "compilerOptions": {
+    "strict": true,
+    "lib": ["deno.ns", "dom", "dom.iterable", "esnext"]
+  },
+  "imports": {
+    "esbuild": "npm:esbuild@0.28.2",
+    "tailwindcss": "npm:tailwindcss@4.1.18"
+  },
+  "fmt": { "lineWidth": 120 },
+  "exclude": ["dist/"],
+  "tasks": {
+    "check": "deno check && deno lint && deno fmt --check",
+    "build": "deno run --allow-read --allow-write --allow-env --allow-run build.ts && deno task check",
+    "test": "deno task build && deno test --allow-read --allow-write --allow-env --allow-run tests/"
+  }
+}

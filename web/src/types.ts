@@ -1,0 +1,153 @@
+// What the core gets and gives, written by hand after `crates/tagy-core` and `crates/tagy-ffi`.
+// tests/core_test.ts fails when the two differ.
+//
+// A `Range` counts UTF-16 units of the `text` beside it, as JavaScript does.
+
+export type NodeId = number;
+export type InsertPosition = "Before" | "After" | "Inside";
+export type MoveDirection = "Up" | "Down";
+
+// Typing and moving the caret in the Raw pane are `Session.editBuffer` and `Session.moveCaret`.
+export type Intent =
+  | { SelectNode: NodeId }
+  | { ToggleCollapse: NodeId }
+  | { EditText: [NodeId, string] }
+  | { RenameTag: [NodeId, string] }
+  | { SetAttribute: [NodeId, name: string, value: string] }
+  | { RemoveAttribute: [NodeId, name: string] }
+  | { RenameAttribute: [NodeId, from: string, to: string] }
+  | { EditComment: [NodeId, string] }
+  | { EditDeclaration: [NodeId, string] }
+  | { InsertNode: [NodeId, InsertPosition, markup: string] }
+  | { DeleteNode: NodeId }
+  | { Wrap: [NodeId, tag: string] }
+  | { Unwrap: NodeId }
+  | { Remark: NodeId[] }
+  | { Unremark: NodeId }
+  | { Move: [NodeId, MoveDirection] }
+  | { MoveTo: [moved: NodeId, target: NodeId, InsertPosition] }
+  | "Undo"
+  | "Redo"
+  | { Search: string }
+  | "NextMatch"
+  | "PreviousMatch"
+  | "ToggleFilter"
+  | "ToggleComments"
+  | "ShowRaw"
+  | "ShowTree"
+  | "Apply"
+  | "Cancel"
+  | "AcceptRepair"
+  | "DeclineRepair"
+  | "ToggleWhitespace";
+
+export type LoadError = "UnrecognizedExtension" | "NotUtf8";
+
+export interface Refusal {
+  message: string;
+}
+
+export interface Range {
+  start: number;
+  end: number;
+}
+
+export interface Snapshot {
+  rows: ViewRow[];
+  total_rows: number;
+  selection: Selection | null;
+  can_undo: boolean;
+  can_redo: boolean;
+  unsaved: boolean;
+  search: SearchState | null;
+  comments_hidden: boolean;
+  raw: RawPane | null;
+  repair: RepairPane | null;
+}
+
+export interface ViewRow {
+  id: NodeId;
+  depth: number;
+  kind: ViewRowKind;
+  text: string;
+  matches: Range[];
+  fold: "Expanded" | "Collapsed" | null;
+}
+
+export type DeclarationKind = "Generic";
+export type ViewRowKind = "Element" | { Text: { cdata: boolean } } | "Comment" | { Declaration: DeclarationKind };
+
+export interface Selection {
+  id: NodeId;
+  row: number | null;
+  breadcrumb: Crumb[];
+  detail: Detail;
+}
+
+export interface Crumb {
+  id: NodeId;
+  label: string;
+}
+
+export interface Detail {
+  body: DetailBody;
+  trailing_comment: TrailingComment | null;
+}
+
+export interface TrailingComment {
+  id: NodeId;
+  content: string;
+}
+
+export type DetailBody =
+  | { Element: { tag: string; attributes: [name: string, value: string][] } }
+  | { Text: { content: string; cdata: boolean } }
+  | { Comment: { content: string } }
+  | { Declaration: { kind: DeclarationKind; body: string } };
+
+export interface SearchState {
+  text: string;
+  filter: boolean;
+  total: number;
+  current: number | null;
+}
+
+export interface RawPane {
+  lines: RawLine[];
+  total_lines: number;
+  caret: Place;
+  changed: boolean;
+  whitespace_shown: boolean;
+  has_tree: boolean;
+}
+
+export interface RawLine {
+  text: string;
+  selected: boolean;
+  error: string | null;
+}
+
+/** The line counts from 0, the column in UTF-16 units. */
+export interface Place {
+  line: number;
+  column: number;
+}
+
+export interface RepairPane {
+  rows: RepairRow[];
+  total_rows: number;
+  errors: number;
+  loading: boolean;
+}
+
+export type RepairRow =
+  | { Error: TextError }
+  | { Old: { line: number; text: string; changed: Range[] } }
+  | { New: { line: number; text: string; changed: Range[] } };
+
+/** To be shown, not to be used as a place: both count from 1, the column in characters. */
+export interface TextError {
+  line: number;
+  column: number;
+  message: string;
+}

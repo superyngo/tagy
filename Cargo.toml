@@ -1,3 +1,10 @@
 [workspace]
 resolver = "2"
-members = ["crates/tagy-core", "crates/tagy-tui"]
+members = ["crates/tagy-core", "crates/tagy-tui", "crates/tagy-ffi"]
+
+# The web page's build (web/build.ts): small, and fast enough for 50 MB.
+[profile.wasm]
+inherits = "release"
+opt-level = 3
+lto = true
+codegen-units = 1
