@@ -10,7 +10,6 @@ Older Done rows archive to [BACKLOG-done.md](BACKLOG-done.md).
 
 | Date | Document | Status |
 |---|---|---|
-| 2026-12-24 | [tagy in Traditional Chinese](2026-12-24-traditional-chinese-plan.md) | In progress |
 
 ## Landed
 
@@ -46,3 +45,4 @@ Older Done rows archive to [BACKLOG-done.md](BACKLOG-done.md).
 | 2026-12-23 | [tagy-core M25 and tagy-tui 3: search, filter, hide Comments](2026-12-23-search-filter-plan.md) | Done |
 | 2026-12-23 | [tagy-core M26 and tagy-tui 4: Raw pane and Repair](2026-12-23-raw-pane-repair-plan.md) | Done |
 | 2026-12-23 | [tagy-core M27, tagy-ffi and web 1: tagy in the browser](2026-12-23-web-plan.md) | Done |
+| 2026-12-24 | [tagy in Traditional Chinese](2026-12-24-traditional-chinese-plan.md) | Done |

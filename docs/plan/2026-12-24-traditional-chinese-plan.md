@@ -1,6 +1,6 @@
 # tagy in Traditional Chinese
 
-Status: Approved 2026-12-24, with the recommended answer to all three questions
+Status: Done 2026-12-24. Approved with the recommended answer to all three questions
 
 **Goal:** `tagy-tui` and the web page work completely in Traditional Chinese or English, including the
 reasons the core gives for a **Refusal** and the errors of a broken file (BACKLOG O39). The desktop app
@@ -76,8 +76,9 @@ Each ends with its checks, changelog, docs and one commit.
       Built 2026-12-24, after the owner approved the "Language" section of design page `10`. The page takes the
       first of the browser's languages that it has. The button for the text is 文字, not 原始文字: in a window
       360 pixels wide the longer one leaves one letter of the file name.
-- [ ] **4. Finish.** Owner reads the Chinese in both programs; corrections; `README.md`,
+- [x] **4. Finish.** Owner reads the Chinese in both programs; corrections; `README.md`,
       `ARCHITECTURE.md`; close O39.
+      Done 2026-12-24: the owner read the words and asked for no correction.
 
 ## Risks
 
