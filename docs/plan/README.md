@@ -10,7 +10,7 @@ Older Done rows archive to [BACKLOG-done.md](BACKLOG-done.md).
 
 | Date | Document | Status |
 |---|---|---|
-| 2026-12-24 | [web 2: a public address, an installed app, and working offline](2026-12-24-web-public-offline-plan.md) | Draft |
+| 2026-12-24 | [web 2: a public address, an installed app, and working offline](2026-12-24-web-public-offline-plan.md) | Approved, in progress |
 
 ## Landed
 

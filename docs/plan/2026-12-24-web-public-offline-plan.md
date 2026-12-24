@@ -1,6 +1,6 @@
 # web 2: a public address, an installed app, and working offline
 
-Status: Draft, waits for the owner's approval
+Status: Approved 2026-12-24, in progress
 
 **Goal:** tagy has a public address that works without the owner's computer, can be installed like a
 program, and opens and edits files with no network (BACKLOG O53).
@@ -78,9 +78,10 @@ on the owner's computer before a push, as now.
 
 ## Tasks
 
-- [ ] **1. Icon and the line in the Keys window, drawn.** Three icons on a new design page, each at 16, 32,
+- [x] **1. Icon and the line in the Keys window, drawn.** Three icons on a new design page, each at 16, 32,
       180 and 512 pixels, on a dark and a light background and cut to a circle; the build line on page `10`.
       Verify: `deno task build` in `design/`, screenshots. **The owner chooses before any web code.**
+      Drawn 2026-12-24 on page `11` and page `10`. The owner chose the letter in a tag, `<t>`.
 - [ ] **2. Names, headers, build line.** `build.ts`, `serve.ts`, `headers.ts`, `index.html`, `dialog.ts`,
       `strings.ts`. Verify: all web tests pass under the policy; new tests: a request to another server is
       refused, and the build line shows the commit in both languages.
@@ -122,6 +123,8 @@ Going back is one click on an older deployment.
   the container check finds most of what can fail.
 
 ## Questions for the owner
+
+Answered 2026-12-24: all three as recommended.
 
 1. **Is `tagy.turkeyang.net` right?** **Recommended: yes**, beside `confy`. The other answer is
    `superyngo.github.io/tagy`: no Cloudflare setup, but it cannot send the headers, so the policy would have

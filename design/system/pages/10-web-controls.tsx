@@ -119,9 +119,20 @@ function KeysPanel(props: { language: "en" | "zh-TW" }): Markup {
           </div>
         ))}
       </div>
-      <div class="mt-3 flex justify-end">
+      <div class="mt-3 flex items-end justify-between">
+        <BuildLine language={props.language} />
         <Button variant="primary">{chinese ? "關閉" : "Close"}</Button>
       </div>
+    </div>
+  );
+}
+
+/// Which build this is, and where its source is.
+function BuildLine(props: { language: "en" | "zh-TW" }): Markup {
+  return (
+    <div class="text-caption">
+      <div class="text-accent">{props.language === "zh-TW" ? "原始碼" : "Source code"}</div>
+      <div class="mt-1 font-mono text-muted">2026-12-24 · a6bc3af</div>
     </div>
   );
 }
@@ -202,7 +213,10 @@ export default function WebControls(): Markup {
               <Button variant="primary">OK</Button>
             </Dialog>
           </Figure>
-          <Figure title="Keys, from “?”" caption="The full list is that of the terminal; six are drawn here.">
+          <Figure
+            title="Keys, from “?”"
+            caption="Six of the keys are drawn. At the bottom: a link to the source, and the date and commit of this build."
+          >
             <KeysPanel language="en" />
           </Figure>
         </Row>
