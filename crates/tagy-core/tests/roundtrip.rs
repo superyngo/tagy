@@ -86,6 +86,13 @@ fn unrecognized_extension_is_a_load_error() {
 }
 
 #[test]
+fn the_extension_can_be_in_upper_case() {
+    for name in ["UPPER.XML", "Mixed.Xml"] {
+        assert!(Session::load("<a/>", name).is_ok(), "{name}");
+    }
+}
+
+#[test]
 fn malformed_xml_waits_for_an_answer() {
     let session = Session::load("<a><b></a>", "file.xml").unwrap();
     assert!(session.snapshot(0..0).repair.is_some());

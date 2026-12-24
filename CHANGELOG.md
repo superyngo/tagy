@@ -4,6 +4,7 @@
 
 ### 2026-12-24
 
+- fix: a file with its extension in upper case opens (O36); close O34
 - docs: tagy in the browser is done (O31)
 - perf: the web page is timed on 10 MB, and Apply, undo and search take less time (web plan, task 7)
 - feat: the web page shows the text and repairs broken files (web plan, task 6)

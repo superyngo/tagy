@@ -51,7 +51,8 @@ const BOM: char = '\u{feff}';
 /// Why `Session::load` refused a file.
 #[derive(Debug, Clone)]
 pub enum LoadError {
-    /// `file_name`'s extension isn't recognized (M1: only `.xml`).
+    /// `file_name`'s extension isn't recognized (M1: only `.xml`, in
+    /// upper or lower case).
     UnrecognizedExtension,
     /// The bytes given to `Session::open` are not UTF-8 text.
     NotUtf8,
@@ -279,7 +280,7 @@ impl Session {
     /// **Repair** waits for an answer, or, without one to propose, the **Raw
     /// pane** shows the text with its errors marked.
     pub fn load(text: &str, file_name: &str) -> Result<Self, LoadError> {
-        if !file_name.ends_with(".xml") {
+        if !file_name.to_ascii_lowercase().ends_with(".xml") {
             return Err(LoadError::UnrecognizedExtension);
         }
         let mut session = Self {
