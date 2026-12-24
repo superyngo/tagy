@@ -73,9 +73,9 @@ pub struct App {
     pub notice: Option<String>,
     /// The first line shown of the list of all keys, while it is open.
     pub keys_top: Option<usize>,
-    /// What was copied, for `v` and in the Raw pane.
+    /// What was copied or cut, for `v` and in the Raw pane.
     copied: Option<String>,
-    /// What `c` took, until the event loop hands it to the terminal.
+    /// What `c` or `X` took, until the event loop hands it to the terminal.
     pub to_clipboard: Option<String>,
     pub quit: bool,
 }
@@ -744,11 +744,13 @@ impl App {
             KeyCode::Char('r') if comment => self.edit(Intent::Unremark(id)),
             KeyCode::Char('r') => self.edit(Intent::Remark(vec![id])),
             KeyCode::Char('c') => {
-                if let Ok(text) = self.session.copy(id) {
-                    self.to_clipboard = Some(text.clone());
-                    self.copied = Some(text);
-                    self.notice = Some(self.texts.copied.into());
-                }
+                let copied = self.session.copy(id);
+                self.keep(copied, self.texts.copied);
+            }
+            KeyCode::Char('X') => {
+                let cut = self.session.cut(id);
+                self.refresh();
+                self.keep(cut, self.texts.was_cut);
             }
             KeyCode::Char('v') => match self.copied.clone() {
                 Some(text) => self.open_insert(id, &text),
@@ -757,6 +759,18 @@ impl App {
             _ => return false,
         }
         true
+    }
+
+    /// What was copied or cut, for `v` and for the terminal.
+    fn keep(&mut self, text: Result<String, Refusal>, notice: &str) {
+        self.notice = Some(match text {
+            Ok(text) => {
+                self.to_clipboard = Some(text.clone());
+                self.copied = Some(text);
+                notice.into()
+            }
+            Err(Refusal { reason }) => self.tell(&reason),
+        });
     }
 
     /// After the selected Node; inside the root Element, which can have no
@@ -1571,6 +1585,27 @@ pub mod tests {
         );
         press(&mut app, &[Char('v')]);
         assert_eq!(app.field.as_ref().unwrap().text(), "<a/>", "more than once");
+    }
+
+    #[test]
+    fn a_cut_node_goes_into_another_parent_with_its_comments() {
+        let start = "<r>\n  <!--one-->\n  <a>\n    <b/>\n  </a> <!--side-->\n  <p/>\n</r>\n";
+        let mut app = app_at(start, "a");
+        press(&mut app, &[Char('X')]);
+        assert_eq!(app.notice.as_deref(), Some("cut: v inserts it"));
+        assert!(app.to_clipboard.take().unwrap().starts_with("<!--one-->"));
+        assert_eq!(label(&app), "p");
+        press(&mut app, &[Char('v'), Tab, Enter]);
+        assert_eq!(
+            app.session.serialize(),
+            "<r>\n  <p>\n    <!--one-->\n    <a>\n      <b/>\n    </a> <!--side-->\n  </p>\n</r>\n"
+        );
+        assert_eq!(label(&app), "a");
+        press(&mut app, &[Backspace, Backspace, Char('X')]);
+        assert_eq!(
+            app.notice.as_deref(),
+            Some("cannot delete the document's only root Element")
+        );
     }
 
     #[test]

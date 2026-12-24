@@ -360,6 +360,7 @@ for (const name of Object.keys(BROWSERS) as Name[]) {
           ["<b", "r", "Turn into", LINES.replace("<b>t</b>", "<!--<b>t</b>-->")],
           ["<b", "K", "Move up", "<r>\n  <b>t</b>\n  <a x='1'/>\n  <!--c-->\n</r>\n"],
           ["<a", "J", "Move down", "<r>\n  <b>t</b>\n  <a x='1'/>\n  <!--c-->\n</r>\n"],
+          ["<b", "X", "Cut", LINES.replace("  <b>t</b>\n", "")],
           ["<b", "d", "Delete", LINES.replace("  <b>t</b>\n", "")],
         ];
         for (const [row, key, label, expected, then] of actions) {
@@ -619,14 +620,23 @@ for (const name of Object.keys(BROWSERS) as Name[]) {
             document.activeElement!.dispatchEvent(event);
             return event.clipboardData!.getData("text/plain");
           };
-          const copied = send("copy");
+          const copied = [send("copy"), send("cut")];
           send("paste", "<other/>");
           return copied;
         });
-        assert.equal(given, "<a x='1'/>");
+        assert.deepEqual(given, ["<a x='1'/>", "<a x='1'/>"]);
         assert.equal(await page.$eval("textarea", (area) => area.value), "<other/>");
         await press(page, "Enter");
-        assert.equal(await saved(page, "copy.xml"), LINES.replace("/>\n", "/>\n  <other/>\n"));
+        assert.equal(
+          await saved(page, "copy.xml"),
+          LINES.replace("  <a x='1'/>", "").replace("\n\n  <b>t</b>", "\n  <b>t</b>\n  <other/>"),
+        );
+        // Cut and put in again, somewhere else.
+        await press(page, "X");
+        await waitStatus(page, "cut: v inserts it");
+        await clickRow(page, "<r>");
+        await press(page, "v", "Enter");
+        assert.equal(await selected(page), "<other>");
         await page.close();
       });
 

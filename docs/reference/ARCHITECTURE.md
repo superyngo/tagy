@@ -242,10 +242,8 @@ No `tagy-tauri` yet — it lands with the plan that first needs it.
   plain `Session` methods, not Intents — `dispatch`'s `Result<(), Refusal>` has nowhere to carry
   returned text — `copy` slices the target's own `Node.span` out of `self.text` (read-only,
   Node-only, no Extent — unchanged by M9/M10/M18: §Extent has copy act on the Node alone), `cut`
-  is `copy` then the existing `delete_node`, refusing (document untouched) under the same rules
-  `delete_node` already does, and inheriting its M9/M10/M18
-  Trailing-blank-lines-leading-comments-and-Trailing-comment removal on the document side while
-  its own *returned* text stays the target's own text only.
+  is `delete_node`, refused under the same rules, and returns what `Session::extent` says goes with
+  the Node: its leading comments and its Trailing comment, without the blank lines (M29).
   `trailing_comment` (M17) is the same kind of plain, read-only method: `target`'s own Trailing
   comment's content, found via `edit::locate`/`children_at` to reach its sibling list and
   `edit::is_trailing_comment` to check the Node right after it, or `None`.
@@ -424,8 +422,7 @@ Uses only the public **Session** interface and keeps no copy of document state.
   M18 adds `tests/intents.rs` cases for `delete_node`'s own Trailing-comment sweep: a direct
   Trailing comment goes with its target; a Trailing comment plus a Trailing-blank-lines run
   right after it both go; a comment on its own next line, or another Node's own leading
-  comment, are both left standing; `cut` removes the Trailing comment from the document but its
-  returned text stays the target's own text only. One pre-existing M9 test (a Comment directly
+  comment, are both left standing; `cut` returns the comments it takes out (M29). One pre-existing M9 test (a Comment directly
   after a deleted target, no separator) was renamed and its expectation flipped: that comment is
   now the target's own Trailing comment and goes with it, a real interaction this plan's sweep
   produces, not a bug.

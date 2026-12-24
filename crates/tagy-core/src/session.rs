@@ -1378,7 +1378,8 @@ impl Session {
             &mut self.next_id,
         )
         .map_err(|_| cannot_stand(&parent_path))?;
-        let selected = first_new(&edit, index, first_new_id).or(self.selected);
+        let inserted = &edit.nodes[index - edit.run.range.start..];
+        let selected = first_inserted(inserted, first_new_id).or(self.selected);
         self.commit(edit, selected);
         Ok(())
     }
@@ -1434,7 +1435,7 @@ impl Session {
             &mut self.next_id,
         )?;
         let filled = &edit.nodes[index - edit.run.range.start];
-        let selected = first_row_since(&filled.children, first_new_id).or(self.selected);
+        let selected = first_inserted(&filled.children, first_new_id).or(self.selected);
         self.commit(edit, selected);
         Ok(())
     }
@@ -1538,9 +1539,7 @@ impl Session {
     fn delete_node(&mut self, target: NodeId) -> Result<(), Refusal> {
         let mut parent_path = self.locate(target)?;
         let node = node_at(&self.nodes, &parent_path);
-        let span = node.span.clone();
         let is_element = matches!(node.kind, NodeKind::Element { .. });
-
         let index = parent_path.pop().expect("path to a Node is never empty");
 
         if parent_path.is_empty() && is_element {
@@ -1554,44 +1553,10 @@ impl Session {
             }
         }
 
-        let siblings = children_at(&self.nodes, &parent_path);
-        let trails = edit::is_trailing_comment(siblings, index, &self.text);
-
-        // M10: sweep backward through any leading comments stacked
-        // directly above the target (M13: shared with `move_to`'s own
-        // removal step via `widen_for_leading_comments`).
-        // A Trailing comment takes the blank before it instead.
-        let leading_start = if trails && edit::is_blank(&siblings[index - 1]) {
-            index - 1
-        } else {
-            edit::widen_for_leading_comments(siblings, &self.text, index)
-        };
-
-        // M18: sweep forward over the target's own Trailing comment, if
-        // any, before M9's own Trailing-blank-lines sweep below — so that
-        // sweep, when it runs, starts from the swallowed comment's own
-        // index instead (M9: shared with `move_to`'s own removal step via
-        // `widen_for_trailing_blank`).
-        let (comment_end, after_comment_index) =
-            edit::widen_for_trailing_comment(siblings, &self.text, index, span.end);
-        // The blank lines after a Trailing comment belong to its owner.
-        let extent_end = if trails {
-            comment_end
-        } else {
-            edit::widen_for_trailing_blank(
-                siblings,
-                &self.text,
-                after_comment_index - 1,
-                comment_end,
-            )
-            .0
-        };
-        let gone = leading_start..after_comment_index;
-
-        let extent = siblings[leading_start].span.start..extent_end;
+        let Extent { gone, span, .. } = self.extent(&parent_path, index);
         let edit = edit::apply_structural(
             &self.text,
-            self.removable(&parent_path, extent),
+            self.removable(&parent_path, span),
             String::new(),
             &self.nodes,
             &parent_path,
@@ -1601,6 +1566,32 @@ impl Session {
         let selected = self.selection_after_removal(&edit, gone);
         self.commit(edit, selected);
         Ok(())
+    }
+
+    /// What goes with the child `index` when it is taken out.
+    fn extent(&self, parent_path: &[usize], index: usize) -> Extent {
+        let siblings = children_at(&self.nodes, parent_path);
+        let target = &siblings[index].span;
+        let trails = edit::is_trailing_comment(siblings, index, &self.text);
+        let leading_start = if trails && edit::is_blank(&siblings[index - 1]) {
+            // A Trailing comment takes the blank before it instead.
+            index - 1
+        } else {
+            edit::widen_for_leading_comments(siblings, &self.text, index)
+        };
+        let (end, after) =
+            edit::widen_for_trailing_comment(siblings, &self.text, index, target.end);
+        // The blank lines after a Trailing comment belong to its owner.
+        let span_end = match trails {
+            true => end,
+            false => edit::widen_for_trailing_blank(siblings, &self.text, after - 1, end).0,
+        };
+        let start = siblings[leading_start].span.start;
+        Extent {
+            gone: leading_start..after,
+            text: if trails { target.start } else { start }..end,
+            span: start..span_end,
+        }
     }
 
     /// What to take out along with `span`, among the children at
@@ -2401,20 +2392,17 @@ impl Session {
         Ok(self.text[node.span.clone()].to_string())
     }
 
-    /// `Cut` (M8): `copy`, then `delete_node`. Refused the same way each of
-    /// those already refuses (a nonexistent id, or deleting the document's
-    /// only root Element) — the document is left untouched by a refused
-    /// `delete_node`, since `copy` never mutates it. The *returned* text
-    /// stays the target's own text only (M9/M10 do not change `copy`), even
-    /// though `delete_node` now also removes a following **Trailing blank
-    /// lines** run and any leading comments from the document — the same
-    /// asymmetry §Extent states.
+    /// `Cut`: `DeleteNode`, and what it took out: the Node with its leading
+    /// comments and its **Trailing comment**, but not the blank lines after
+    /// them. Refused as `DeleteNode` is.
     pub fn cut(&mut self, target: NodeId) -> Result<String, Refusal> {
         if self.repair.is_some() {
             return Err(refusal(Reason::AcceptOrDeclineFirst));
         }
         self.check_applied()?;
-        let text = self.copy(target)?;
+        let path = self.locate(target)?;
+        let (&index, parent_path) = path.split_last().expect("path to a Node is never empty");
+        let text = self.text[self.extent(parent_path, index).text].to_string();
         self.delete_node(target)?;
         Ok(text)
     }
@@ -2480,6 +2468,16 @@ fn cannot_stand(parent_path: &[usize]) -> Refusal {
     })
 }
 
+/// What goes with a Node when it is taken out (§Extent).
+struct Extent {
+    /// The siblings that go.
+    gone: Range<usize>,
+    /// The Node and its comments.
+    text: Range<usize>,
+    /// The same with the blank lines after them.
+    span: Range<usize>,
+}
+
 /// What `Session::attributes_of` returns.
 type OpenTagAttributes = (
     Vec<usize>,
@@ -2540,6 +2538,17 @@ fn insert_position(
 /// The first Node, from the sibling at `index` on, that `edit` makes.
 fn first_new(edit: &Edit, index: usize, first_new_id: u32) -> Option<NodeId> {
     first_row_since(&edit.nodes[index - edit.run.range.start..], first_new_id)
+}
+
+/// The first inserted one of `nodes`; not its leading comments, so that what
+/// was cut with them is selected as before.
+fn first_inserted(nodes: &[Node], first_new_id: u32) -> Option<NodeId> {
+    let first = first_row_since(nodes, first_new_id)?;
+    let at = nodes.iter().position(|node| node.id == first)?;
+    let owner = nodes.get(at + edit::leading_group_len(&nodes[at..]))?;
+    Some(owner.id)
+        .filter(|id| id.is_since(first_new_id))
+        .or(Some(first))
 }
 
 /// The first of `nodes` that is new since `first_new_id` and gives a row.

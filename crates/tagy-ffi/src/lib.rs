@@ -99,10 +99,13 @@ impl Session {
 
     /// The **Node**'s text, or a `Refusal`.
     pub fn copy(&self, id: JsValue) -> Answer {
-        match self.core.copy(from_value(id)?) {
-            Ok(text) => Ok(text.into()),
-            Err(refusal) => send(&self.wire_refusal(refusal)),
-        }
+        self.text(self.core.copy(from_value(id)?))
+    }
+
+    /// The same, and takes the **Node** out.
+    pub fn cut(&mut self, id: JsValue) -> Answer {
+        let text = self.core.cut(from_value(id)?);
+        self.text(text)
     }
 
     /// A `Refusal`, or `null` when `name` can be a new **Attribute**.
@@ -202,6 +205,13 @@ struct Place {
 impl Session {
     fn refused(&self, result: Result<(), Refusal>) -> Answer {
         send(&result.err().map(|refusal| self.wire_refusal(refusal)))
+    }
+
+    fn text(&self, result: Result<String, Refusal>) -> Answer {
+        match result {
+            Ok(text) => Ok(text.into()),
+            Err(refusal) => send(&self.wire_refusal(refusal)),
+        }
     }
 
     fn wire_refusal(&self, refusal: Refusal) -> WireRefusal {

@@ -1372,13 +1372,13 @@ fn delete_node_removes_both_a_leading_comment_and_a_trailing_blank_run() {
 }
 
 #[test]
-fn cut_removes_the_leading_comment_but_returns_only_the_targets_own_text() {
+fn cut_returns_the_leading_comment_it_removes() {
     let text = "<root>\n  <a/>\n  <!-- c -->\n  <b/>\n</root>".to_string();
     let mut session = Session::load(&text, "x.xml").unwrap();
 
     let cut = session.cut(row_id(&session, "b")).unwrap();
 
-    assert_eq!(cut, "<b/>");
+    assert_eq!(cut, "<!-- c -->\n  <b/>");
     assert_eq!(session.serialize(), "<root>\n  <a/>\n</root>");
 }
 
@@ -2486,13 +2486,13 @@ fn delete_node_does_not_sweep_a_leading_comment_of_another_node() {
 }
 
 #[test]
-fn cut_removes_the_trailing_comment_but_returns_only_the_targets_own_text() {
+fn cut_returns_the_trailing_comment_it_removes() {
     let text = "<root><a/><b/><!--c--></root>".to_string();
     let mut session = Session::load(&text, "x.xml").unwrap();
 
     let cut = session.cut(row_id(&session, "b")).unwrap();
 
-    assert_eq!(cut, "<b/>");
+    assert_eq!(cut, "<b/><!--c-->");
     assert_eq!(session.serialize(), "<root><a/></root>");
 }
 

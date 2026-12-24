@@ -36,7 +36,7 @@ Opens an XML file in the terminal to browse and edit. The file changes only when
 | `K` `J` | move the Node up, down among its siblings | |
 | `t`, `T` | wrap in a tag; unwrap | |
 | `r` | turn into a comment, or back | |
-| `c`, `v` | copy, also to the system clipboard; insert the copy | |
+| `X`, `c`, `v` | cut, copy, also to the system clipboard; insert what was cut or copied. A cut Node takes its comments along | |
 | `z`, `y` | undo, redo | same |
 | `x` | show the text of the file (Raw pane) | same |
 | `w` or `Ctrl+S` | save | same |

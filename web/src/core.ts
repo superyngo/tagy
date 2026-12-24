@@ -12,6 +12,8 @@ export interface Session {
   snapshot(from: number, to: number): Snapshot;
   rawText(): string | undefined;
   copy(id: NodeId): string | Refusal;
+  /** Takes the Node out, with its comments, and gives their text. */
+  cut(id: NodeId): string | Refusal;
   checkNewAttribute(id: NodeId, name: string): Refusal | null;
   usesCrlf(): boolean;
   bytes(): Uint8Array;

@@ -35,6 +35,8 @@ let field: { box: Field; part: Part | null; from: HTMLElement } | null = null;
 /** Of the parts of the Detail panel. */
 let chosen = 0;
 let copied: string | null = null;
+/** For a `copy` event that the page itself asked for. */
+let giving: string | null = null;
 let view: "tree" | "text" | "repair" = "tree";
 /** While the text is shown. */
 let raw: Raw | null = null;
@@ -519,27 +521,33 @@ function insert(markup: string): void {
   openField({ Insert: breadcrumb.length === 1 && "Element" in body ? "Inside" : "After" }, null, markup);
 }
 
-/** The Node's text, kept for `v`. */
-function take(id: NodeId): string | null {
-  const text = session!.copy(id);
+/** The Node's text, kept for `v`. `cut`: the Node goes. */
+function take(id: NodeId, cut: boolean): string | null {
+  const text = cut ? session!.cut(id) : session!.copy(id);
   if (typeof text !== "string") {
     tell(text.message, true);
     return null;
   }
   copied = text;
-  tell(STRINGS.copied);
+  if (cut) refresh();
+  tell(cut ? STRINGS.wasCut : STRINGS.copied);
   return text;
 }
 
-async function copy(id: NodeId): Promise<void> {
-  const text = take(id);
+async function toClipboard(id: NodeId, cut: boolean): Promise<void> {
+  const text = take(id, cut);
   if (text === null) return;
   try {
     // Over http there is no `clipboard`; the `copy` event below then gives the text.
     if (navigator.clipboard) await navigator.clipboard.writeText(text);
-    else if (!document.execCommand("copy")) tell(STRINGS.copiedHere);
+    else {
+      giving = text;
+      if (!document.execCommand("copy")) tell(STRINGS.copiedHere);
+    }
   } catch {
     tell(STRINGS.copiedHere);
+  } finally {
+    giving = null;
   }
 }
 
@@ -552,7 +560,8 @@ const NODE: Record<string, (id: NodeId) => void> = {
   r: (id) => send(isComment() ? { Unremark: id } : { Remark: [id] }),
   K: (id) => send({ Move: [id, "Up"] }),
   J: (id) => send({ Move: [id, "Down"] }),
-  c: copy,
+  X: (id) => toClipboard(id, true),
+  c: (id) => toClipboard(id, false),
   v: () => copied === null ? tell(STRINGS.nothingCopied) : insert(copied),
   d: (id) => send({ DeleteNode: id }),
 };
@@ -602,7 +611,11 @@ function nodeMenu(at: Point): void {
         item("r", isComment() ? menu.unremark : menu.remark),
       ],
       [item("K", menu.up), item("J", menu.down)],
-      [item("c", menu.copy), item("v", menu.paste, copied === null ? STRINGS.nothingCopied : null)],
+      [
+        item("X", menu.cut),
+        item("c", menu.copy),
+        item("v", menu.paste, copied === null ? STRINGS.nothingCopied : null),
+      ],
       [item("d", menu.delete)],
     ],
     at,
@@ -1024,13 +1037,15 @@ function isOnTree(event: ClipboardEvent): boolean {
   return !event.defaultPrevented && !busy && view === "tree" && parts().length > 0 &&
     (activeElement === tree.element || activeElement === document.body) && (getSelection()?.isCollapsed ?? true);
 }
-addEventListener("copy", (event) => {
-  if (!isOnTree(event)) return;
-  const text = take(snapshot!.selection!.id);
-  if (text === null) return;
-  event.clipboardData!.setData("text/plain", text);
-  event.preventDefault();
-});
+for (const type of ["copy", "cut"] as const) {
+  addEventListener(type, (event) => {
+    if (giving === null && !isOnTree(event)) return;
+    const text = giving ?? take(snapshot!.selection!.id, type === "cut");
+    if (text === null) return;
+    event.clipboardData!.setData("text/plain", text);
+    event.preventDefault();
+  });
+}
 addEventListener("paste", (event) => {
   if (!isOnTree(event)) return;
   const text = event.clipboardData!.getData("text/plain");

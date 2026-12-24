@@ -73,7 +73,11 @@ Deno.test("every Intent, with wide characters", () => {
   step({ MoveTo: [b2, a, "Inside"] }, `<r><!--${WIDE}--><a k="1">${ASTRAL}<b/></a></r>`);
   step("Undo", text);
   step({ InsertNode: [a, "After", `<${WIDE}/>`] }, text.replace("<b/>", `<${WIDE}/><b/>`));
-  step({ DeleteNode: rowId(session, WIDE) }, text);
+  const made = rowId(session, WIDE);
+  assert.equal(session.cut(made), `<${WIDE}/>`);
+  assert.equal(saved(session), text);
+  step("Undo", text.replace("<b/>", `<${WIDE}/><b/>`));
+  step({ DeleteNode: made }, text);
 
   send(session, "ToggleComments");
   assert.equal(look(session).comments_hidden, true);
@@ -213,6 +217,7 @@ Deno.test("what is refused is returned, what fails is thrown", () => {
   assert(session.checkNewAttribute(id, "k")?.message);
   assert.equal(session.checkNewAttribute(id, WIDE), null);
   assert.notEqual(typeof session.copy(9999), "string");
+  assert(typeof session.cut(id) === "object");
   assert.throws(() => open(new Uint8Array([0x3c, 0xe9]), "a.xml"), (error) => error === "NotUtf8");
   assert.throws(() => open(encode("{}"), "a.json"), (error) => error === "UnrecognizedExtension");
 });

@@ -76,7 +76,7 @@ Each ends with its tests, documents and one commit.
 - [x] **4. Design.** Several selected rows, Cut in the menu, and the row of a text of only spaces, on the design pages. Verify: screenshots.
       **The owner approves before any web code of tasks 5 and 6.**
       *Page `10`, approved 2026-12-24. Rows of only spaces show signs (`↵`, `→`, `·`), in both hosts.*
-- [ ] **5. Cut.** Rule 1, `X`, the menu item, the system's keys. Verify: cut and paste to another parent keeps the
+- [x] **5. Cut.** Rule 1, `X`, the menu item, the system's keys. Verify: cut and paste to another parent keeps the
       comments and looks hand-written, in both hosts and both browsers.
 - [ ] **6. Several Nodes.** The selection in the **Session** and the **Snapshot**; copy, cut, delete, wrap and
       **Remark** for it; the keys and the mouse. Verify: tests for each action, with the **Filter** on, with hidden

@@ -1305,7 +1305,7 @@ fn move_trailing_blank_shape(
 /// own independent re-derivation of `old_middle`'s shape (§Extent's
 /// **leading comments**, M10/M15). Returns 0 when `nodes` doesn't start
 /// with one.
-fn leading_group_len(nodes: &[Node]) -> usize {
+pub(crate) fn leading_group_len(nodes: &[Node]) -> usize {
     let mut i = 0;
     while i + 1 < nodes.len() && is_comment(&nodes[i]) {
         let separator = &nodes[i + 1];

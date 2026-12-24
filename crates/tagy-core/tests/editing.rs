@@ -133,6 +133,38 @@ fn cut_is_one_step() {
 }
 
 #[test]
+fn cut_takes_the_comments_along_and_paste_puts_all_back() {
+    let start = "<r>\n  <p>\n    <!-- one -->\n    <!-- two -->\n    <a>\n      <b/>\n    </a> <!-- side -->\n\n    <c/>\n  </p>\n  <q/>\n</r>\n";
+    let mut session = load(start);
+    let a = select(&mut session, "a");
+    let text = session.cut(a).unwrap();
+    assert_eq!(
+        text,
+        "<!-- one -->\n    <!-- two -->\n    <a>\n      <b/>\n    </a> <!-- side -->"
+    );
+    assert_eq!(selected_row(&session), "c");
+    let without = "<r>\n  <p>\n    <c/>\n  </p>\n  <q/>\n</r>\n";
+    assert_eq!(session.serialize(), without);
+
+    let q = id(&session, "q");
+    session
+        .dispatch(Intent::InsertNode(q, Before, text.clone()))
+        .unwrap();
+    assert_eq!(
+        session.serialize(),
+        "<r>\n  <p>\n    <c/>\n  </p>\n  <!-- one -->\n  <!-- two -->\n  <a>\n    <b/>\n  </a> <!-- side -->\n  <q/>\n</r>\n"
+    );
+    assert_eq!(selected_row(&session), "a");
+    let again = selected(&session).unwrap();
+    session.cut(again).unwrap();
+    assert_eq!(session.serialize(), without);
+    session
+        .dispatch(Intent::InsertNode(q, Inside, text))
+        .unwrap();
+    assert_eq!(selected_row(&session), "a");
+}
+
+#[test]
 fn undo_and_redo_refuse_when_there_is_nothing_to_do() {
     let mut session = load(MIXED);
     for (intent, reason) in [
@@ -554,7 +586,7 @@ fn a_trailing_comment_after_a_space_goes_with_its_node() {
 
     let mut session = load(TEXT);
     let a = id(&session, "a");
-    assert_eq!(session.cut(a).unwrap(), "<a/>");
+    assert_eq!(session.cut(a).unwrap(), "<a/> <!--c-->");
     assert_eq!(session.serialize(), "<r>\n  <b/>\n  <p><q/></p>\n</r>\n");
 }
 
