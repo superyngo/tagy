@@ -17,7 +17,8 @@ its trigger comes up. The table was built from each skill's index, not from read
 
 ## Decisions
 
-- Host order: `tagy-tui` first, then `tagy-ffi` with `web/`, then `tagy-tauri` (owner, 2026-12-23).
+- Host order: `tagy-tui` first, then `tagy-ffi` with `web/`, then `tagy-tauri` (owner, 2026-12-23);
+  `tagy-tauri` waits until the features are complete (owner, 2026-12-24).
   The first two are built.
 - An action takes less than 50 ms with a 10 MB file, drawing included; measure the web page with
   `deno task speed`. What is slow there is mostly the number of **Snapshots** and of copies of the
