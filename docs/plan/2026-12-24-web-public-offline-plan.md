@@ -94,6 +94,10 @@ on the owner's computer before a push, as now.
 - [ ] **4. Public.** `wrangler.toml`, `web/cf-build.sh`; run the script once in a clean Linux container, if
       there is one on this computer. Then the owner does the steps below. Verify at the public address: the
       headers, the build line, offline, and that the files are those of the commit.
+      *2026-12-24: the files are written. The script ran in a clean x86_64 Ubuntu 24.04 container: build and the 11
+      tests that need no browser passed, no `+` in the build line. Its output, served by `wrangler dev`, had the
+      headers and opened in Chrome with the server stopped. Open: the owner's steps, and the check at the public
+      address.*
 - [ ] **5. Finish.** The owner installs it, opens a file from Finder and saves it; `README.md`,
       `ARCHITECTURE.md`, `development.md`, `ui-guide.md`; close O53.
 

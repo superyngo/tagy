@@ -28,8 +28,8 @@ deno task dev                                                  # build, then ser
 ```
 
 A change in Rust or TypeScript reaches the page only through `deno task build`; a running `deno task dev`
-then serves it after a reload. The bottom of the **Keys** window says which commit was built. Without the server the page still opens, from what the browser kept; it is never older
-than the last one opened. The tests need Google Chrome and Firefox in `/Applications`.
+then serves it after a reload. The bottom of the **Keys** window says which commit was built. Without the
+server the page still opens, from what the browser kept. The tests need Google Chrome and Firefox in `/Applications`.
 `deno task speed` fails on three actions in Firefox, 51-54 ms; that is accepted (BACKLOG O31).
 Deno installs the packages into `web/node_modules/` by itself; `esbuild` looks for them there.
 
@@ -37,3 +37,10 @@ The server listens on all interfaces. The macOS firewall blocks `deno` from othe
 allowed there; a proxy on the same computer, as `tailscale serve`, is not affected. Over plain HTTP from
 another device Chrome gives no access to the file, so Save becomes a download; HTTPS avoids that. The
 owner's machines reach it by HTTPS on port 13380, on the tailnet and through realme.
+
+## The public page
+
+Its address is `https://tagy.turkeyang.net/` (`wrangler.toml`). Once the repository is connected in the Cloudflare
+dashboard, **each push to `main` is public**: Cloudflare runs `web/cf-build.sh`, then `npx wrangler deploy`.
+The script installs fixed versions of Rust, `wasm-pack` and Deno. After an update on this computer, change them
+there too, with the checksums. It runs only the tests that need no browser, so run `deno task test` before a push.

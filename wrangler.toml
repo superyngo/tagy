@@ -1,0 +1,9 @@
+# The public address of the web page: static files on Cloudflare Workers.
+# At each push to main, Cloudflare runs `bash web/cf-build.sh`, then `npx wrangler deploy`.
+name = "tagy"
+compatibility_date = "2026-12-01"
+workers_dev = false
+routes = [{ pattern = "tagy.turkeyang.net", custom_domain = true }]
+
+[assets]
+directory = "web/dist"
