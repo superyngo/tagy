@@ -1,6 +1,6 @@
 # tagy-core M30: Format
 
-Status: In progress; approved 2026-12-24, with the recommended answer to all three questions
+Status: Done; approved 2026-12-24, with the recommended answer to all three questions
 
 **Goal:** re-indent an XML document, or the selected part of it, on command (BACKLOG O60).
 
@@ -75,7 +75,10 @@ Each ends with its tests, documents and one commit.
       whole document the owner chose a word in the tree's title row (2026-12-25). The top row was no choice, as it is
       full on a phone (O69).*
 - [x] **5. The web page.** The **Intents** are in `web/src/types.ts` since task 2, as a test asks for them. Verify: tests in both browsers.
-- [ ] **6. Finish.** Measure with 10 MB; documents; close O60; push, and check the public page.
+- [x] **6. Finish.** Measure with 10 MB; documents; close O60; push, and check the public page.
+      *With 10 MB on the web page, half of the **Elements** on one line, medians in Chrome and Firefox: the whole
+      document 0.39 and 0.42 s, its undo and redo 0.32 to 0.35 s, one that is formatted already 53 and 65 ms, one
+      **Node** 30 ms. The older actions are as before.*
 
 ## Decided on the way
 

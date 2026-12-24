@@ -39,18 +39,11 @@ for (const name of Object.keys(BROWSERS) as Name[]) {
   await page.waitForSelector("text/Try an example");
   console.log(`${name} ${await browser.version()}, ${content.length} characters: median, worst (ms)`);
 
-  const opening = await page.evaluate(async (content) => {
-    const data = new DataTransfer();
-    data.items.add(new File([content], "big.xml"));
-    const start = performance.now();
-    document.body.dispatchEvent(new DragEvent("drop", { dataTransfer: data, bubbles: true, cancelable: true }));
-    while (!document.querySelector("[role=treeitem]")) await new Promise(requestAnimationFrame);
-    return performance.now() - start;
-  }, content);
+  const opening = await openIn(page, content);
   report("opening", [opening], OPENING);
 
   /** `keys`: the last one is timed. `text=…` types, `click=…` clicks a button. */
-  const time = async (keys: string[]): Promise<number> => {
+  const time = async (page: Page, keys: string[]): Promise<number> => {
     for (const key of keys.slice(0, -1)) await act(page, key);
     await page.evaluate(() => {
       const scope = globalThis as unknown as { drawn: Promise<number> };
@@ -70,10 +63,10 @@ for (const name of Object.keys(BROWSERS) as Name[]) {
     return await page.evaluate(() => (globalThis as unknown as { drawn: Promise<number> }).drawn);
   };
   /** Each label with its keys, in turn, `TIMES` times. */
-  const measure = async (steps: [label: string, ...keys: string[]][], goal = ACTION) => {
+  const measure = async (steps: [label: string, ...keys: string[]][], goal = ACTION, on = page) => {
     const all = steps.map((): number[] => []);
     for (let i = 0; i < TIMES; i++) {
-      for (const [index, [, ...keys]] of steps.entries()) all[index].push(await time(keys));
+      for (const [index, [, ...keys]] of steps.entries()) all[index].push(await time(on, keys));
     }
     steps.forEach(([label], index) => report(label, all[index], goal));
   };
@@ -124,10 +117,36 @@ for (const name of Object.keys(BROWSERS) as Name[]) {
     ["Apply", "click=Apply"],
     ["back to the tree", "Escape"],
   ]);
+  // The same books, half of them on one line each.
+  const other = await browser.newPage();
+  await other.goto(`http://127.0.0.1:${server.addr.port}/`);
+  await other.waitForSelector("text/Try an example");
+  let line = 0;
+  await openIn(other, content.replace(/<book[^]*?<\/book>/g, (book) => line++ % 2 ? book : book.replace(/\n */g, "")));
+  await measure([["format one Node", "Home", "ArrowDown", "="], ["undo", "z"]], ACTION, other);
+  await measure(
+    [["format the document", "F"], ["nothing to format", "F"], ["undo", "z"], ["redo", "y"], ["undo", "z"]],
+    WHOLE,
+    other,
+  );
+  const told = await other.$eval("[role=status]", (status) => status.textContent);
+  if (told) throw new Error(`not undone: ${told}`);
   await browser.close();
 }
 await server.shutdown();
 Deno.exit(missed ? 1 : 0);
+
+/** Drops a file with `content` on the page: how long until its rows are there. */
+function openIn(page: Page, content: string): Promise<number> {
+  return page.evaluate(async (content) => {
+    const data = new DataTransfer();
+    data.items.add(new File([content], "big.xml"));
+    const start = performance.now();
+    document.body.dispatchEvent(new DragEvent("drop", { dataTransfer: data, bubbles: true, cancelable: true }));
+    while (!document.querySelector("[role=treeitem]")) await new Promise(requestAnimationFrame);
+    return performance.now() - start;
+  }, content);
+}
 
 async function act(page: Page, key: string): Promise<void> {
   if (key.startsWith("text=")) {
