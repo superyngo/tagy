@@ -30,4 +30,5 @@ then serves it after a reload. The tests need Google Chrome and Firefox in `/App
 
 The server listens on all interfaces. The macOS firewall blocks `deno` from other devices unless it is
 allowed there; a proxy on the same computer, as `tailscale serve`, is not affected. Over plain HTTP from
-another device Chrome gives no access to the file, so Save becomes a download; HTTPS avoids that.
+another device Chrome gives no access to the file, so Save becomes a download; HTTPS avoids that. The
+owner's machines reach it by HTTPS on port 13380, on the tailnet and through realme.

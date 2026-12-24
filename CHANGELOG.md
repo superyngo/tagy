@@ -4,6 +4,7 @@
 
 ### 2026-12-24
 
+- docs: the web page is reachable by HTTPS on the tailnet and through realme (O54)
 - feat: the web page opens, shows, searches and saves a file (web plan, task 4)
 - feat: the core runs in the browser — tagy-ffi and the web build (web plan, task 3)
 - feat: the core reads and writes a file's bytes and can send its types to another language (web plan, task 2)
