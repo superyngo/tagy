@@ -87,7 +87,7 @@ Each ends with its tests, documents and one commit.
       page.
       *With 10 MB the new actions take 40 ms or less, but for two cases. Undo of a cut, a **Wrap** and its undo take 0.3 to 0.4 s
       when they are for every **Node** of the file (100,000 **Nodes** and more), as all of it is parsed again.
-      Setting `xml:space` on the root during a search takes 52 ms. Told to the owner.*
+      Setting `xml:space` on the root during a search takes 52 ms. Accepted by the owner.*
 
 Tasks 1 and 2 change no screen, so they can go public before the design is approved.
 
