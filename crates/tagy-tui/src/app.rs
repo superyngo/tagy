@@ -1486,15 +1486,15 @@ pub mod tests {
         let before = LINES.replace("<!--", "<n/>\n  <!--");
         check("<c/>", &insert(1), &before);
 
+        let inside = LINES.replace("<a/>", "<a>\n    <n/>\n  </a>");
+        check("a", &insert(1), &inside);
+
         let mut app = app_at(LINES, "a");
-        insert(1)(&mut app);
-        let reason = "nothing can go inside <a/>; it would have to be <a></a>";
+        press(&mut app, &[Char('a'), Char('x'), Enter]);
+        let reason = "text here would join the text beside it; edit that text instead";
         assert_eq!(error(&app), Some(reason));
         press(&mut app, &[Tab, Enter]);
-        assert_eq!(
-            app.session.serialize(),
-            LINES.replace("<a/>", "<n/>\n  <a/>")
-        );
+        assert_eq!(app.session.serialize(), LINES.replace("<a/>", "<a>x</a>"));
         // Nothing typed is nothing to do.
         press(&mut app, &[Char('a'), Enter]);
         assert!(app.field.is_none());
@@ -1518,7 +1518,7 @@ pub mod tests {
         check(
             "a",
             &|app| press(app, &[Char('t'), Char('w'), Enter]),
-            &LINES.replace("<a/>", "<w><a/></w>"),
+            &LINES.replace("<a/>", "<w>\n    <a/>\n  </w>"),
         );
         check(
             "a",

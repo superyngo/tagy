@@ -71,6 +71,7 @@ fn structural_intents(id: NodeId, others: &[NodeId]) -> Vec<Intent> {
     for position in [Before, After, Inside] {
         intents.push(Intent::InsertNode(id, position, "<n/>".into()));
         intents.push(Intent::InsertNode(id, position, "n".into()));
+        intents.push(Intent::InsertNode(id, position, "<n>\n t\n</n>".into()));
         for &other in others {
             intents.push(Intent::MoveTo(id, other, position));
         }

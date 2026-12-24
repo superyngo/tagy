@@ -417,9 +417,14 @@ impl By {
     }
 }
 
-fn give_new_ids(node: &mut Node, next_id: &mut u32) {
-    node.id = NodeId::new(*next_id);
+fn new_id(next_id: &mut u32) -> NodeId {
+    let id = NodeId::new(*next_id);
     *next_id += 1;
+    id
+}
+
+fn give_new_ids(node: &mut Node, next_id: &mut u32) {
+    node.id = new_id(next_id);
     for child in &mut node.children {
         give_new_ids(child, next_id);
     }
@@ -427,7 +432,7 @@ fn give_new_ids(node: &mut Node, next_id: &mut u32) {
 
 /// Where an Element's open tag is, and its close tag: empty, right after the
 /// open one, when it has none.
-fn tag_spans(node: &Node) -> (Range<usize>, Range<usize>) {
+pub(crate) fn tag_spans(node: &Node) -> (Range<usize>, Range<usize>) {
     let NodeKind::Element {
         open_tag_span,
         close_tag_name_span,
@@ -736,20 +741,7 @@ pub(crate) fn apply_structural(
 ) -> Result<Edit, Refusal> {
     let removed = replacement.is_empty().then(|| splice_range.clone());
     let siblings = children_at(nodes, parent_path);
-    // Plain text joins the text it comes to touch, so it is parsed along.
-    let is_text = |i: usize| plain_text_content(&siblings[i].kind).is_some();
-    let Range { mut start, mut end } = old_range;
-    if parent_path.is_empty() {
-        (start, end) = (0, siblings.len());
-    } else {
-        start -= usize::from(start > 0 && is_text(start - 1));
-        end += usize::from(end < siblings.len() && is_text(end));
-    }
-    let run = Run {
-        parent_path: parent_path.to_vec(),
-        range: start..end,
-        tags_only: false,
-    };
+    let run = run_beside(siblings, parent_path, &old_range);
     let splices = vec![Splice {
         range: splice_range,
         text: replacement,
@@ -768,6 +760,212 @@ pub(crate) fn apply_structural(
         splices,
         nodes,
     })
+}
+
+/// The siblings to parse again when those in `changed` do.
+fn run_beside(siblings: &[Node], parent_path: &[usize], changed: &Range<usize>) -> Run {
+    // Plain text joins the text it comes to touch, so it is parsed along.
+    let is_text = |i: usize| plain_text_content(&siblings[i].kind).is_some();
+    let Range { mut start, mut end } = *changed;
+    if parent_path.is_empty() {
+        (start, end) = (0, siblings.len());
+    } else {
+        start -= usize::from(start > 0 && is_text(start - 1));
+        end += usize::from(end < siblings.len() && is_text(end));
+    }
+    Run {
+        parent_path: parent_path.to_vec(),
+        range: start..end,
+        tags_only: false,
+    }
+}
+
+/// Where the Nodes that [`apply_kept`] replaces are after it.
+#[derive(Debug, Clone, Copy)]
+pub(crate) enum Kept {
+    /// Inside one new Element.
+    Wrapped,
+    /// Gone; their children are in their place.
+    Unwrapped,
+    /// The one Element is where it was, with children it did not have.
+    Filled,
+}
+
+/// Works out one replacement of the siblings `old_range` that keeps them, or
+/// their children, as `kept` says. White space between them may change, and
+/// lines inside them may move sideways.
+pub(crate) fn apply_kept(
+    text: &str,
+    splice: Splice,
+    nodes: &[Node],
+    parent_path: &[usize],
+    old_range: Range<usize>,
+    kept: Kept,
+    next_id: &mut u32,
+) -> Result<Edit, Refusal> {
+    let siblings = children_at(nodes, parent_path);
+    let run = run_beside(siblings, parent_path, &old_range);
+    let splices = vec![splice];
+    let mut new = parse_run(text, nodes, &run, &splices)?;
+    let before = &siblings[run.range.start..old_range.start];
+    let after = &siblings[old_range.end..run.range.end];
+    let old = &siblings[old_range];
+    let same = if let Kept::Unwrapped = kept {
+        let children = old.iter().flat_map(|node| &node.children);
+        carry_over(
+            before.iter().chain(children).chain(after),
+            &mut new,
+            next_id,
+        )
+    } else {
+        // Markup, so it joins no text on either side.
+        let place = before.len();
+        new.len() == place + 1 + after.len()
+            && carry_over(before, &mut new[..place], next_id)
+            && carry_over(after, &mut new[place + 1..], next_id)
+            && match kept {
+                Kept::Wrapped => {
+                    new[place].id = new_id(next_id);
+                    carry_over(old, &mut new[place].children, next_id)
+                }
+                _ => {
+                    for child in &mut new[place].children {
+                        give_new_ids(child, next_id);
+                    }
+                    new[place].id = old[0].id;
+                    same_kind(&old[0].kind, &new[place].kind).is_ok()
+                }
+            }
+    };
+    if !same {
+        return Err(joins_texts());
+    }
+    Ok(Edit {
+        run,
+        splices,
+        nodes: new,
+    })
+}
+
+/// Gives `new` the ids of `old`, whole subtrees included, when they are the
+/// same Nodes but for white space in and between texts. Texts of `old` with
+/// nothing between them are one in `new`. `false` when they are not the same.
+fn carry_over<'a>(
+    old: impl IntoIterator<Item = &'a Node>,
+    new: &mut [Node],
+    next_id: &mut u32,
+) -> bool {
+    fn letters<'a>(text: &'a str) -> impl Iterator<Item = char> + Clone + 'a {
+        text.chars().filter(|c| !c.is_whitespace())
+    }
+    let mut old = old.into_iter().peekable();
+    let mut new = new.iter_mut().peekable();
+    loop {
+        let mut texts = Vec::new();
+        while let Some(node) = old.next_if(|n| plain_text_content(&n.kind).is_some()) {
+            texts.push(node);
+        }
+        let content = |node: &'a Node| letters(plain_text_content(&node.kind).unwrap_or_default());
+        let joined = new.next_if(|n| plain_text_content(&n.kind).is_some());
+        let joined_content = joined
+            .as_ref()
+            .and_then(|node| plain_text_content(&node.kind))
+            .unwrap_or_default();
+        if !letters(joined_content).eq(texts.iter().flat_map(|node| content(node))) {
+            return false;
+        }
+        if let Some(joined) = joined {
+            let written = texts.iter().find(|node| content(node).next().is_some());
+            joined.id = match written.or(texts.first()) {
+                Some(node) => node.id,
+                None => new_id(next_id),
+            };
+        }
+        let (old, new) = match (old.next(), new.next()) {
+            (Some(old), Some(new)) => (old, new),
+            (None, None) => return true,
+            _ => return false,
+        };
+        let same = match (&old.kind, &new.kind) {
+            (
+                NodeKind::Leaf(LeafKind::Comment { content: old, .. }),
+                NodeKind::Leaf(LeafKind::Comment { content: new, .. }),
+            ) => letters(old).eq(letters(new)),
+            (old, new) => same_kind(old, new).is_ok(),
+        };
+        new.id = old.id;
+        if !same || !carry_over(&old.children, &mut new.children, next_id) {
+            return false;
+        }
+    }
+}
+
+/// `text[range]`, which holds whole `nodes`, with its lines moved sideways:
+/// each that starts with `from` starts with `to` instead. The first line, blank
+/// lines, and lines where white space is content stay as they are.
+pub(crate) fn moved_lines(
+    text: &str,
+    nodes: &[Node],
+    range: Range<usize>,
+    (from, to): (&str, &str),
+) -> String {
+    let mut fixed = Vec::new();
+    if from != to {
+        nodes
+            .iter()
+            .for_each(|node| add_fixed(text, node, &mut fixed));
+    }
+    let mut out = String::with_capacity(range.len());
+    let mut start = range.start;
+    for line in text[range.clone()].split_inclusive('\n') {
+        let is_fixed = || {
+            let next = fixed.partition_point(|part: &Range<usize>| part.end < start);
+            fixed.get(next).is_some_and(|part| part.start < start)
+        };
+        match line.strip_prefix(from) {
+            Some(rest) if start > range.start && !line.trim().is_empty() && !is_fixed() => {
+                out.push_str(to);
+                out.push_str(rest);
+            }
+            _ => out.push_str(line),
+        }
+        start += line.len();
+    }
+    out
+}
+
+/// Adds the parts of `node` where white space at the start of a line is
+/// content, in source order.
+fn add_fixed(text: &str, node: &Node, fixed: &mut Vec<Range<usize>>) {
+    match &node.kind {
+        NodeKind::Element { attributes, .. } => {
+            let (open, close) = tag_spans(node);
+            if text[open.clone()].contains('\n') {
+                let spans = project::attribute_spans(text, open.clone());
+                fixed.extend(spans.into_iter().map(|span| span.value));
+            }
+            let preserved = ("xml:space".to_string(), "preserve".to_string());
+            if attributes.contains(&preserved) {
+                fixed.push(open.end..close.start);
+            } else {
+                for child in &node.children {
+                    add_fixed(text, child, fixed);
+                }
+            }
+        }
+        NodeKind::Leaf(LeafKind::Text { cdata: true, .. } | LeafKind::Declaration { .. }) => {
+            fixed.push(node.span.clone());
+        }
+        NodeKind::Leaf(_) => {}
+    }
+}
+
+/// What `text` is among the children of an Element, with its places in it.
+pub(crate) fn parse_content(text: &str) -> Option<Vec<Node>> {
+    let mut parsed = reparse_within(&format!("<_>{text}</_>"), xml::MAX_DEPTH + 1).ok()?;
+    let mut nodes = parsed.remove(0).children;
+    nodes.iter_mut().for_each(|node| node.shift(-3));
+    Some(nodes)
 }
 
 /// The refusal when the text parses, yet a Node beside the edit is not what
@@ -791,10 +989,6 @@ pub(crate) fn joins_texts() -> Refusal {
 ///   into the plain Text on either side, and joins what is left of the two
 ///   into one Text Node on reparse. [`removal_shape`] detects and carries
 ///   it.
-/// - A Wrap (`old_range` is one Node, replaced by one Element wrapping a
-///   matching child) or an Unwrap (`old_range` is one Element, replaced by
-///   its own children) carries the surviving Node(s)' ids across the shape
-///   change. [`wrap_unwrap_boundary`] detects and carries it (M5).
 /// - A Move (`old_range` is two or more Nodes — the moved Node, its swap
 ///   partner, and anything skipped between them) whose two endpoints swap
 ///   content while everything between them stays the same, same order —
@@ -827,9 +1021,6 @@ fn splice(
         if let Some(result) = removal_shape(old, new, &old_range, removed)? {
             return Ok(result);
         }
-    }
-    if let Some(result) = wrap_unwrap_boundary(old, new, &old_range, next_id)? {
-        return Ok(result);
     }
     if let Some(result) = move_leading_comments_shape(
         &old[..old_range.start],
@@ -1529,172 +1720,6 @@ fn move_trailing_comments_shape(
     Ok(Some(result))
 }
 
-/// `old_range`'s one Node (`target`), if `new`'s replacement in its place
-/// is a Wrap or an Unwrap of it — the shapes [`splice`] carries ids through
-/// rather than reassigning fresh ones (M5). Returns `Ok(None)` when neither
-/// shape applies (wrong range length, or the content doesn't match),
-/// deferring to `splice`'s normal path.
-fn wrap_unwrap_boundary(
-    old: &[Node],
-    new: &[Node],
-    old_range: &Range<usize>,
-    next_id: &mut u32,
-) -> Result<Option<Vec<Node>>, String> {
-    if old_range.len() != 1 {
-        return Ok(None);
-    }
-    let old_before = &old[..old_range.start];
-    let old_after = &old[old_range.end..];
-    let target = &old[old_range.start];
-
-    if let Some(result) = wrap_shape(old_before, target, old_after, new, next_id)? {
-        return Ok(Some(result));
-    }
-    unwrap_shape(old_before, target, old_after, new)
-}
-
-/// Wrap shape: `new`'s replacement for `target` is exactly one Element
-/// with exactly one child matching `target` by content (`carry_ids`) —
-/// the child carries `target`'s id, the wrapper Element gets a fresh one
-/// from `next_id`. A Wrap never changes what is adjacent to `target`, so
-/// `old_before`/`old_after` line up with `new` position-for-position, same
-/// as `splice`'s default path.
-fn wrap_shape(
-    old_before: &[Node],
-    target: &Node,
-    old_after: &[Node],
-    new: &[Node],
-    next_id: &mut u32,
-) -> Result<Option<Vec<Node>>, String> {
-    let after_len = old_after.len();
-    if new.len() < old_before.len() + after_len {
-        return Ok(None);
-    }
-    let new_before = &new[..old_before.len()];
-    let new_middle = &new[old_before.len()..new.len() - after_len];
-    let new_after = &new[new.len() - after_len..];
-
-    let [wrapper] = new_middle else {
-        return Ok(None);
-    };
-    if !matches!(wrapper.kind, NodeKind::Element { .. }) {
-        return Ok(None);
-    }
-    let [wrapper_child] = wrapper.children.as_slice() else {
-        return Ok(None);
-    };
-    let Ok(carried_child) = carry_ids(target, wrapper_child) else {
-        return Ok(None);
-    };
-    let id = NodeId::new(*next_id);
-    *next_id += 1;
-    let middle = Node {
-        found: Default::default(),
-        id,
-        kind: wrapper.kind.clone(),
-        children: vec![carried_child],
-        span: wrapper.span.clone(),
-    };
-
-    let mut result = Vec::with_capacity(new.len());
-    for (o, n) in old_before.iter().zip(new_before.iter()) {
-        result.push(carry_ids(o, n)?);
-    }
-    result.push(middle);
-    for (o, n) in old_after.iter().zip(new_after.iter()) {
-        result.push(carry_ids(o, n)?);
-    }
-    Ok(Some(result))
-}
-
-/// Unwrap shape: `target` is an Element replaced in place by its own
-/// `children`. Hoisting those children can put a new pair of Nodes next to
-/// each other that were never adjacent before: `target`'s first child next
-/// to `old_before`'s last Node, and/or `target`'s last child next to
-/// `old_after`'s first Node. Where that newly-adjacent pair are both plain
-/// Text, they merge into one Text Node on reparse — the same rule
-/// `removal_shape` applies to a plain delete, just at up to two
-/// seams instead of one, and (when `target` has exactly one plain-Text
-/// child merging on both sides at once) all three merging into one. Every
-/// other adjacent pair in `old_before`/`target.children`/`old_after` was
-/// already a valid parse before this edit, so it never merges here.
-///
-/// Each merged Node carries its left-most contributor's id, same
-/// convention as `removal_shape`; a Node that doesn't merge carries
-/// its own id via `carry_ids`, falling back to `Ok(None)` the same way
-/// `wrap_shape` does when it doesn't actually match `target`'s content —
-/// this is what lets a same-count, different-shape replacement (e.g. a
-/// single-target `Remark`, M6) fall through to `splice`'s normal path
-/// instead of a spurious `Err`. Returns `Ok(None)` when `target` isn't an
-/// Element or the content doesn't line up this way (deferring to
-/// `splice`'s normal path).
-fn unwrap_shape(
-    old_before: &[Node],
-    target: &Node,
-    old_after: &[Node],
-    new: &[Node],
-) -> Result<Option<Vec<Node>>, String> {
-    if !matches!(target.kind, NodeKind::Element { .. }) {
-        return Ok(None);
-    }
-    let logical: Vec<&Node> = old_before
-        .iter()
-        .chain(target.children.iter())
-        .chain(old_after.iter())
-        .collect();
-    let n_before = old_before.len();
-    let n_children = target.children.len();
-    let seam_a = n_before > 0 && n_children > 0;
-    let seam_b = n_children > 0 && !old_after.is_empty();
-    let mergeable = |i: usize| {
-        let at_seam = (seam_a && i + 1 == n_before) || (seam_b && i + 1 == n_before + n_children);
-        at_seam
-            && plain_text_content(&logical[i].kind).is_some()
-            && plain_text_content(&logical[i + 1].kind).is_some()
-    };
-
-    let mut groups: Vec<Vec<&Node>> = Vec::new();
-    for (i, node) in logical.iter().enumerate() {
-        if i > 0 && mergeable(i - 1) {
-            groups.last_mut().expect("pushed below").push(node);
-        } else {
-            groups.push(vec![node]);
-        }
-    }
-    if new.len() != groups.len() {
-        return Ok(None);
-    }
-
-    let mut result = Vec::with_capacity(new.len());
-    for (group, n) in groups.iter().zip(new.iter()) {
-        if let [single] = group.as_slice() {
-            let Ok(carried) = carry_ids(single, n) else {
-                return Ok(None);
-            };
-            result.push(carried);
-            continue;
-        }
-        let Some(merged_content) = plain_text_content(&n.kind) else {
-            return Ok(None);
-        };
-        let expected: String = group
-            .iter()
-            .map(|g| plain_text_content(&g.kind).unwrap_or_default())
-            .collect();
-        if merged_content != expected {
-            return Ok(None);
-        }
-        result.push(Node {
-            found: Default::default(),
-            id: group[0].id,
-            kind: n.kind.clone(),
-            children: Vec::new(),
-            span: n.span.clone(),
-        });
-    }
-    Ok(Some(result))
-}
-
 /// `old_range`'s Nodes went away and nothing took their place. The text cut
 /// out, `removed`, may reach into the plain Text Nodes on either side: a
 /// delete takes its line break, indentation and **Trailing blank lines**
@@ -2004,8 +2029,7 @@ pub(crate) fn carry_moved_ids(
 /// Assigns `n`, and every Node in its subtree, a never-before-used id from
 /// `next_id` — the newly created side of an insert (§Node identity).
 fn assign_fresh_ids(n: &Node, next_id: &mut u32) -> Node {
-    let id = NodeId::new(*next_id);
-    *next_id += 1;
+    let id = new_id(next_id);
     Node {
         found: Default::default(),
         id,

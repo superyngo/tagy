@@ -32,7 +32,7 @@
 //! later work.
 
 use crate::buffer::Buffer;
-use crate::edit::{self, children_at, node_at, Edit, Refusal, Run, Splice};
+use crate::edit::{self, children_at, node_at, Edit, Kept, Refusal, Run, Splice};
 use crate::history::{History, Part};
 use crate::reason::Reason;
 use crate::repair::{self, Repair};
@@ -1360,6 +1360,9 @@ impl Session {
         position: InsertPosition,
         text: String,
     ) -> Result<(), Refusal> {
+        if let (InsertPosition::Inside, Some(place)) = (position, self.self_closing(target)?) {
+            return self.fill(place, text);
+        }
         let (offset, parent_path, index, text) = self.placed_insert(target, position, text)?;
         if let Some(reason) = xml::content_error(&text, parent_path.len()) {
             return Err(refusal(reason));
@@ -1378,6 +1381,65 @@ impl Session {
         let selected = first_new(&edit, index, first_new_id).or(self.selected);
         self.commit(edit, selected);
         Ok(())
+    }
+
+    /// The path of `target` when it is an Element without an end tag.
+    fn self_closing(&self, target: NodeId) -> Result<Option<Vec<usize>>, Refusal> {
+        let path = self.locate(target)?;
+        let NodeKind::Element {
+            close_tag_name_span: None,
+            ..
+        } = node_at(&self.nodes, &path).kind
+        else {
+            return Ok(None);
+        };
+        Ok(Some(path))
+    }
+
+    /// `InsertNode` inside an Element without an end tag: it gets one.
+    fn fill(&mut self, mut path: Vec<usize>, text: String) -> Result<(), Refusal> {
+        if let Some(reason) = xml::content_error(&text, path.len()) {
+            return Err(refusal(reason));
+        }
+        let node = node_at(&self.nodes, &path);
+        let NodeKind::Element { tag, .. } = &node.kind else {
+            unreachable!("only an Element is self-closing");
+        };
+        let markup = text.starts_with('<').then(|| text.trim_end());
+        let content = match (markup, line_indent(&self.text, node.span.start)) {
+            (Some(markup), Some(indent)) => self.on_own_lines(markup, indent, node.span.start),
+            _ => text,
+        };
+        let open = self.text[..node.span.end - "/>".len()].trim_end().len();
+        let splice = Splice {
+            range: open..node.span.end,
+            text: format!(">{content}</{tag}>"),
+        };
+        let index = path.pop().expect("path to a Node is never empty");
+        let first_new_id = self.next_id;
+        let edit = edit::apply_kept(
+            &self.text,
+            splice,
+            &self.nodes,
+            &path,
+            index..index + 1,
+            Kept::Filled,
+            &mut self.next_id,
+        )?;
+        let filled = &edit.nodes[index - edit.run.range.start];
+        let selected = first_row_since(&filled.children, first_new_id).or(self.selected);
+        self.commit(edit, selected);
+        Ok(())
+    }
+
+    /// `markup` between the tags of an Element that starts at `outer` and is
+    /// indented by `indent`: on lines of its own, one level deeper.
+    fn on_own_lines(&self, markup: &str, indent: &str, outer: usize) -> String {
+        let eol = line_ending(&self.text, outer);
+        let unit = indent_unit(&self.nodes, &self.text).unwrap_or("  ");
+        let inner = format!("{indent}{unit}");
+        let markup = fitted(markup, &inner);
+        format!("{eol}{inner}{markup}{eol}{indent}")
     }
 
     /// Where an inserted `text` goes, as an offset, a parent path and an
@@ -1404,7 +1466,9 @@ impl Session {
             InsertPosition::Before => {
                 let start = edit::widen_for_leading_comments(siblings, &self.text, index);
                 let text = match (markup, line_indent(&self.text, offset)) {
-                    (Some(markup), Some(indent)) => format!("{markup}{eol}{indent}"),
+                    (Some(markup), Some(indent)) => {
+                        format!("{}{eol}{indent}", fitted(markup, indent))
+                    }
                     _ => text,
                 };
                 return Ok((siblings[start].span.start, parent_path, start, text));
@@ -1426,13 +1490,12 @@ impl Session {
                     else {
                         return Ok((offset, parent_path, index, text));
                     };
-                    let unit = indent_unit(&self.nodes, &self.text).unwrap_or("  ");
-                    let mut text = format!("{eol}{indent}{unit}{markup}");
+                    let mut text = self.on_own_lines(markup, indent, node.span.start);
                     let Some(whitespace) = siblings.first() else {
-                        text.push_str(eol);
-                        text.push_str(indent);
                         return Ok((offset, parent_path, 0, text));
                     };
+                    // The white space there leads to the end tag.
+                    text.truncate(text.len() - eol.len() - indent.len());
                     return Ok((whitespace.span.start, parent_path, 0, text));
                 };
                 let beside = (0..=last)
@@ -1445,7 +1508,7 @@ impl Session {
         let end = siblings[last].span.end;
         let text = match (markup, line_indent(&self.text, siblings[beside].span.start)) {
             (Some(markup), Some(indent)) if ends_line(&self.text, end) => {
-                format!("{eol}{indent}{markup}")
+                format!("{eol}{indent}{}", fitted(markup, indent))
             }
             _ => text,
         };
@@ -1529,31 +1592,43 @@ impl Session {
         Ok(())
     }
 
-    /// `Wrap`: replaces the target's own whole span with `<tag>` + the
-    /// target's own original source text + `</tag>`. Runs through the
-    /// structural-replace mechanism (§Node identity, M5): the wrapped Node
-    /// keeps its id, the new wrapper Element gets a fresh one. Refused when
-    /// the target doesn't exist, or the result doesn't reparse into a clean
-    /// wrap at that one point (an invalid tag Name is caught by the
-    /// reparse and refused generically, the same convention `RenameTag`
-    /// already uses).
+    /// `Wrap`: puts a new Element around the target. Markup on lines of its
+    /// own moves one level deeper, between the lines of the two tags; text,
+    /// and anything inside a line, is wrapped in place.
     fn wrap(&mut self, target: NodeId, tag: String) -> Result<(), Refusal> {
         let mut parent_path = self.locate(target)?;
-        let node = node_at(&self.nodes, &parent_path);
-        let span = node.span.clone();
-        let inner = self.text[span.clone()].to_string();
         check_name(&tag)?;
-
         let index = parent_path.pop().expect("path to a Node is never empty");
+        let old_range = index..index + 1;
+        let targets = &children_at(&self.nodes, &parent_path)[old_range.clone()];
+        let span = targets[0].span.start..targets[targets.len() - 1].span.end;
+
+        let is_text = |node: &Node| matches!(node.kind, NodeKind::Leaf(LeafKind::Text { .. }));
+        let indent = line_indent(&self.text, span.start)
+            .filter(|_| ends_line(&self.text, span.end))
+            .filter(|_| !targets.iter().all(is_text) && self.text.trim_end().contains('\n'));
+        let content = match indent {
+            Some(indent) => {
+                let eol = line_ending(&self.text, span.start);
+                let unit = indent_unit(&self.nodes, &self.text).unwrap_or("  ");
+                let inner = format!("{indent}{unit}");
+                let moved = edit::moved_lines(&self.text, targets, span.clone(), (indent, &inner));
+                format!("{eol}{inner}{moved}{eol}{indent}")
+            }
+            None => self.text[span.clone()].to_string(),
+        };
 
         let first_new_id = self.next_id;
-        let edit = edit::apply_structural(
+        let edit = edit::apply_kept(
             &self.text,
-            span,
-            format!("<{tag}>{inner}</{tag}>"),
+            Splice {
+                range: span,
+                text: format!("<{tag}>{content}</{tag}>"),
+            },
             &self.nodes,
             &parent_path,
-            index..index + 1,
+            old_range,
+            Kept::Wrapped,
             &mut self.next_id,
         )?;
         let wrapper = first_new(&edit, index, first_new_id);
@@ -1561,48 +1636,78 @@ impl Session {
         Ok(())
     }
 
-    /// `Unwrap`: replaces the target Element's whole span with the
-    /// concatenation of its children's own source text, in order (empty
-    /// when it has none — the Element simply disappears). Runs through the
-    /// structural-replace mechanism: each child keeps its id, the removed
-    /// Element's own id is never reused (M5). Refused when the target
-    /// doesn't exist, isn't an Element (a Leaf node has nothing to
-    /// unwrap), or sits at the top level (would leave the document without
-    /// exactly one root Element — the same blanket rule `DeleteNode`
-    /// applies to the sole root Element).
+    /// `Unwrap`: puts an Element's children in its place, each with its id.
+    /// The lines that held only its tags go, and the children move out one
+    /// level; an empty Element goes with its line. Refused for a Leaf node,
+    /// which has nothing to unwrap, and at the top level, as `DeleteNode`
+    /// is for the root Element.
     fn unwrap(&mut self, target: NodeId) -> Result<(), Refusal> {
         let mut parent_path = self.locate(target)?;
         let node = node_at(&self.nodes, &parent_path);
         if !matches!(node.kind, NodeKind::Element { .. }) {
             return Err(refusal(Reason::UnwrapLeaf));
         }
-        let span = node.span.clone();
-        let inner: String = node
-            .children
-            .iter()
-            .map(|c| self.text[c.span.clone()].to_string())
-            .collect();
-
         let index = parent_path.pop().expect("path to a Node is never empty");
         if parent_path.is_empty() {
             return Err(refusal(Reason::UnwrapRoot));
         }
 
-        let edit = edit::apply_structural(
-            &self.text,
-            span,
-            inner,
-            &self.nodes,
-            &parent_path,
-            index..index + 1,
-            &mut self.next_id,
-        )?;
+        let (open, close) = edit::tag_spans(node);
+        let inner = open.end..close.start.max(open.end);
+        // The content without the white space beside the tags, and its line's.
+        let is_space = |c| matches!(c, ' ' | '\t' | '\r' | '\n');
+        let content = &self.text[inner.clone()];
+        let start = inner.end - content.trim_start_matches(is_space).len();
+        let end = inner.start + content.trim_end_matches(is_space).len();
+        let edit = match line_indent(&self.text, node.span.start) {
+            _ if inner.is_empty() => None,
+            Some(_) if start == inner.end && ends_line(&self.text, node.span.end) => None,
+            Some(indent) if start < end && self.text[inner.start..start].contains('\n') => {
+                let from = line_indent(&self.text, start).unwrap_or_default();
+                let to_end = match self.text[end..inner.end].contains('\n') {
+                    true => end,
+                    false => inner.end,
+                };
+                let range = start..to_end;
+                Some(edit::moved_lines(
+                    &self.text,
+                    &node.children,
+                    range,
+                    (from, indent),
+                ))
+            }
+            _ => Some(content.to_string()),
+        };
+        let gone = index..index + 1;
+        let edit = match edit {
+            Some(content) => edit::apply_kept(
+                &self.text,
+                Splice {
+                    range: node.span.clone(),
+                    text: content,
+                },
+                &self.nodes,
+                &parent_path,
+                gone.clone(),
+                Kept::Unwrapped,
+                &mut self.next_id,
+            )?,
+            None => edit::apply_structural(
+                &self.text,
+                whole_lines(&self.text, node.span.clone()),
+                String::new(),
+                &self.nodes,
+                &parent_path,
+                gone.clone(),
+                &mut self.next_id,
+            )?,
+        };
         let children = &children_at(&self.nodes, &parent_path)[index].children;
         let selected = (0..children.len())
             .filter(|&i| self.has_row(children, i))
             .map(|i| children[i].id)
             .find(|&id| find(&edit.nodes, id).is_some())
-            .or_else(|| self.selection_after_removal(&edit, index..index + 1));
+            .or_else(|| self.selection_after_removal(&edit, gone));
         self.commit(edit, selected);
         Ok(())
     }
@@ -2409,10 +2514,40 @@ fn insert_position(
 
 /// The first Node, from the sibling at `index` on, that `edit` makes.
 fn first_new(edit: &Edit, index: usize, first_new_id: u32) -> Option<NodeId> {
-    edit.nodes[index - edit.run.range.start..]
+    first_row_since(&edit.nodes[index - edit.run.range.start..], first_new_id)
+}
+
+/// The first of `nodes` that is new since `first_new_id` and gives a row.
+fn first_row_since(nodes: &[Node], first_new_id: u32) -> Option<NodeId> {
+    nodes
         .iter()
         .find(|n| n.id.is_since(first_new_id) && !edit::is_hidden_whitespace(n))
         .map(|n| n.id)
+}
+
+/// `markup` with its lines after the first moved, for a first line that is
+/// indented by `indent`. What it was indented by before shows at the first
+/// other line of the same depth.
+fn fitted(markup: &str, indent: &str) -> String {
+    let nodes = match markup.contains('\n') {
+        true => edit::parse_content(markup).unwrap_or_default(),
+        false => Vec::new(),
+    };
+    let from = nodes.iter().enumerate().find_map(|(i, node)| {
+        let is_element = matches!(node.kind, NodeKind::Element { .. });
+        let starts = [
+            (i > 0).then_some(node.span.start),
+            is_element.then(|| edit::tag_spans(node).1.start),
+        ];
+        let on_a_later_line = |start: &usize| markup[..*start].contains('\n');
+        (starts.into_iter().flatten())
+            .filter(on_a_later_line)
+            .find_map(|start| line_indent(markup, start))
+    });
+    match from {
+        Some(from) => edit::moved_lines(markup, &nodes, 0..markup.len(), (from, indent)),
+        None => markup.to_string(),
+    }
 }
 
 /// The spaces and tabs between the start of `pos`'s line and `pos`, or

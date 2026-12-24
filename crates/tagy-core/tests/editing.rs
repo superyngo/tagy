@@ -677,7 +677,7 @@ fn pasted_markup_loses_its_last_line_break() {
         .unwrap();
     assert_eq!(
         session.serialize(),
-        "<r>\n  <a/>\n  <b>\n    <c/>\n</b>\n</r>"
+        "<r>\n  <a/>\n  <b>\n      <c/>\n  </b>\n</r>"
     );
 }
 
@@ -842,10 +842,6 @@ fn a_refusal_says_what_to_type_instead() {
         ),
         (insert(e, After, "</r>"), "</r> closes nothing here"),
         (insert(e, After, "hello"), JOINS),
-        (
-            insert(e, Inside, "<n/>"),
-            "nothing can go inside <e/>; it would have to be <e></e>",
-        ),
         (
             insert(comment, Inside, "<n/>"),
             "only an Element can hold other Nodes",
@@ -1143,6 +1139,174 @@ fn a_refused_move_puts_the_node_back() {
     }
 }
 
+// --- Lines after an edit -----------------------------------------------------
+
+/// `edit` on the row `row`, also with tabs and with CRLF. One step undoes it, and
+/// every row that is still there keeps its id.
+fn check_lines(text: &str, row: &str, edit: impl Fn(NodeId) -> Intent, expected: &str) {
+    let forms: [fn(&str) -> String; 3] = [
+        |text| text.to_string(),
+        |text| text.replace("  ", "\t"),
+        |text| text.replace('\n', "\r\n"),
+    ];
+    for form in forms {
+        let mut session = load(&form(text));
+        open_all(&mut session);
+        let target = select(&mut session, row);
+        let before = state(&session);
+        let intent = match edit(target) {
+            Intent::InsertNode(id, position, markup) => {
+                Intent::InsertNode(id, position, form(&markup))
+            }
+            other => other,
+        };
+        session.dispatch(intent).unwrap();
+        assert_eq!(session.serialize(), form(expected), "{row} in {text}");
+        assert_consistent(&session);
+        selected_row(&session);
+        session.dispatch(Intent::Undo).unwrap();
+        assert_eq!(state(&session), before, "{text}");
+        assert!(!session.snapshot(0..0).can_undo);
+    }
+}
+
+#[test]
+fn inserted_lines_follow_to_their_new_depth() {
+    let put = |position, markup: &'static str| {
+        move |id| Intent::InsertNode(id, position, markup.to_string())
+    };
+    let text = "<r>\n  <a>\n    <b/>\n  </a>\n  <e></e>\n</r>";
+    // Copied from a deeper and from a higher place.
+    let deep = "<n>\n        <m/>\n\n        t\n      </n>";
+    let high = "<n>\n  <m/>\n\n  t\n</n>";
+    for markup in [deep, high] {
+        let there = "\n    <n>\n      <m/>\n\n      t\n    </n>";
+        let after = text.replace("<b/>", &format!("<b/>{there}"));
+        check_lines(text, "b", put(After, markup), &after);
+        check_lines(text, "a", put(Inside, markup), &after);
+        let before = text.replace("\n    <b/>", &format!("{there}\n    <b/>"));
+        check_lines(text, "b", put(Before, markup), &before);
+        let inside = text.replace("<e>", &format!("<e>{there}\n  "));
+        check_lines(text, "e", put(Inside, markup), &inside);
+    }
+    // Several Nodes, and a comment that comes along.
+    let several = "<!--c-->\n      <n/>\n      <m>\n        <o/></m>";
+    let there = "<!--c-->\n    <n/>\n    <m>\n      <o/></m>";
+    let after = text.replace("<b/>", &format!("<b/>\n    {there}"));
+    check_lines(text, "b", put(After, several), &after);
+}
+
+#[test]
+fn lines_where_spaces_are_content_do_not_move() {
+    let fixed = "<n k='1\n      2'\n      j=''>\n      <![CDATA[\n      x\n      ]]>\n      <p xml:space=\"preserve\">\n      <q/>\n      </p>\n      <?pi\n      x?>\n    </n>";
+    let there = "<n k='1\n      2'\n    j=''>\n    <![CDATA[\n      x\n      ]]>\n    <p xml:space=\"preserve\">\n      <q/>\n      </p>\n    <?pi\n      x?>\n  </n>";
+    let mut session = load("<r>\n  <a/>\n</r>");
+    let a = id(&session, "a");
+    session
+        .dispatch(Intent::InsertNode(a, After, fixed.into()))
+        .unwrap();
+    let expected = format!("<r>\n  <a/>\n  {there}\n</r>");
+    assert_eq!(session.serialize(), expected);
+}
+
+#[test]
+fn a_self_closing_element_opens_for_what_goes_inside() {
+    let put = |markup: &'static str| move |id| Intent::InsertNode(id, Inside, markup.into());
+    let text = "<r>\n  <e k='1' />\n</r>";
+    let with = |inner: &str| text.replace(" />", &format!(">{inner}</e>"));
+    check_lines(text, "e k=\"1\"", put("<n/>"), &with("\n    <n/>\n  "));
+    check_lines(text, "e k=\"1\"", put("t"), &with("t"));
+    check_lines("<e/>", "e", put("t"), "<e>t</e>");
+    // Nothing in the file is indented yet: two spaces.
+    let mut session = load("<e/>\n");
+    let e = id(&session, "e");
+    session.dispatch(put("<n/>")(e)).unwrap();
+    assert_eq!(session.serialize(), "<e>\n  <n/>\n</e>\n");
+
+    check_lines("<r>a<e/>b</r>", "e", put("<n/>"), "<r>a<e><n/></e>b</r>");
+    check_lines("<r>a<e/>b</r>", "e", put("t"), "<r>a<e>t</e>b</r>");
+
+    let mut session = load(text);
+    let e = id(&session, "e k=\"1\"");
+    session.dispatch(put("<n/>")(e)).unwrap();
+    assert_eq!(id(&session, "e k=\"1\""), e);
+    assert_eq!(selected(&session), Some(id(&session, "n")));
+}
+
+#[test]
+fn unwrap_leaves_no_trace_of_the_tags() {
+    let unwrap = Intent::Unwrap;
+    let text = "<r>\n  <w>\n    <b>\n      <c/>\n    </b>\n\n    <!--d-->\n  </w>\n  <e/>\n</r>";
+    let without = "<r>\n  <b>\n    <c/>\n  </b>\n\n  <!--d-->\n  <e/>\n</r>";
+    check_lines(text, "w", unwrap, without);
+    check_lines(
+        &text.replace("</w>", "</w> <!--t-->"),
+        "w",
+        unwrap,
+        &without.replace("<!--d-->", "<!--d--> <!--t-->"),
+    );
+    // Empty ones go with their line.
+    for empty in ["<w/>", "<w></w>", "<w>\n  </w>"] {
+        let text = format!("<r>\n  <a/>\n  {empty}\n  <e/>\n</r>");
+        check_lines(&text, "w", unwrap, "<r>\n  <a/>\n  <e/>\n</r>");
+    }
+    // Text, and anything inside a line.
+    for (text, expected) in [
+        ("<r>\n  <w>t</w>\n</r>", "<r>\n  t\n</r>"),
+        (
+            "<r>\n  <w>\n    t\n    u\n  </w>\n</r>",
+            "<r>\n  t\n  u\n</r>",
+        ),
+        ("<r>a <w>b</w> c</r>", "<r>a b c</r>"),
+        ("<r>a<w/>b</r>", "<r>ab</r>"),
+        ("<r>a<w>\n</w>b</r>", "<r>a\nb</r>"),
+        ("<r><w><b/><c/></w></r>", "<r><b/><c/></r>"),
+    ] {
+        check_lines(text, "w", unwrap, expected);
+    }
+}
+
+#[test]
+fn wrap_puts_the_tags_on_lines_of_their_own() {
+    let wrap = |id| Intent::Wrap(id, "w".into());
+    let text = "<r>\n  <a>\n    <b/>\n\n    t\n  </a>\n  <e/>\n</r>";
+    let with = "<r>\n  <w>\n    <a>\n      <b/>\n\n      t\n    </a>\n  </w>\n  <e/>\n</r>";
+    check_lines(text, "a", wrap, with);
+    check_lines(
+        "<r>\n  <a/>\n</r>\n",
+        "r",
+        wrap,
+        "<w>\n  <r>\n    <a/>\n  </r>\n</w>\n",
+    );
+    // In place: beside a Trailing comment, inside a line, text, and a file on one line.
+    for (text, row) in [
+        ("<r>\n  [<a/>] <!--c-->\n</r>", "a"),
+        ("<r>\n  x [<a/>]\n</r>", "a"),
+        ("<r>\n  <b>[t]</b>\n</r>", "t"),
+        ("[<r><a/></r>]\n", "r"),
+    ] {
+        let plain = text.replace(['[', ']'], "");
+        let wrapped = text.replace('[', "<w>").replace(']', "</w>");
+        check_lines(&plain, row, wrap, &wrapped);
+    }
+}
+
+/// What Unwrap takes away is what Wrap put there.
+#[test]
+fn unwrap_undoes_wrap() {
+    let mut session = load(MIXED);
+    open_all(&mut session);
+    for row in rows(&session).into_iter().filter(|row| row.depth > 0) {
+        let before = format!("{:?}", rows(&session));
+        session.dispatch(Intent::Wrap(row.id, "w".into())).unwrap();
+        let w = selected(&session).unwrap();
+        session.dispatch(Intent::Unwrap(w)).unwrap();
+        assert_eq!(session.serialize(), MIXED);
+        open_all(&mut session);
+        assert_eq!(format!("{:?}", rows(&session)), before);
+    }
+}
+
 // --- A long random sequence -----------------------------------------------
 
 fn open_all(session: &mut Session) {
@@ -1208,6 +1372,10 @@ fn random_intent(session: &Session, random: &mut Random) -> Intent {
         5 => Intent::EditComment(id, format!(" c{next} ")),
         6 | 7 => Intent::InsertNode(id, position, format!("<n{next}>\n  x</n{next}>")),
         8 => Intent::InsertNode(id, position, format!("<!-- {next} -->")),
+        9 if next.is_multiple_of(2) => {
+            let markup = "<!--c-->\n    <n>\n      <m/>\n\n      t\n    </n>";
+            Intent::InsertNode(id, position, markup.into())
+        }
         9 => Intent::DeleteNode(id),
         10 => Intent::Wrap(id, "w".into()),
         11 => Intent::Unwrap(id),

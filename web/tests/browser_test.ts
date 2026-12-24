@@ -355,7 +355,7 @@ for (const name of Object.keys(BROWSERS) as Name[]) {
         };
         const actions: [string, string, string, string, ((page: Page) => Promise<unknown>)?][] = [
           ["<a", "a", "Insert…", LINES.replace("/>\n", "/>\n  <n/>\n"), enter("<n/>")],
-          ["<b", "t", "Wrap", LINES.replace("<b>t</b>", "<w><b>t</b></w>"), enter("w")],
+          ["<b", "t", "Wrap", LINES.replace("<b>t</b>", "<w>\n    <b>t</b>\n  </w>"), enter("w")],
           ["<b", "T", "Unwrap", LINES.replace("<b>t</b>", "t")],
           ["<b", "r", "Turn into", LINES.replace("<b>t</b>", "<!--<b>t</b>-->")],
           ["<b", "K", "Move up", "<r>\n  <b>t</b>\n  <a x='1'/>\n  <!--c-->\n</r>\n"],

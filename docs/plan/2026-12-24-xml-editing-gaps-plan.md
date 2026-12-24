@@ -66,7 +66,7 @@ Each ends with its tests, documents and one commit.
 - [x] **1. Other XML files.** The list in the core and on the web page (file window, installed app), the messages in
       both languages. Verify: a test opens each ending in the core; one test keeps both lists the same; an `.svg`
       opens in both hosts.
-- [ ] **2. Tidy lines.** Rules 2 to 5 for one **Node**. Verify: each row of the first table as a test, also with CRLF,
+- [x] **2. Tidy lines.** Rules 2 to 5 for one **Node**. Verify: each row of the first table as a test, also with CRLF,
       tabs, a file on one line, and text around it; the random edit sequences pass; undo gives the same bytes and IDs.
 - [ ] **3. `xml:space="preserve"`.** Rule 7. Verify: tests for rows, for the inner `default`, for adding and removing
       the **Attribute**, and for each edit inside.

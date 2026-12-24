@@ -2012,6 +2012,8 @@ mod tests {
             ("Up, all open", &[End], &[Up]),
             ("delete, all open", &[End, Up], &[Char('d')]),
             ("undo, all open", &[Char('d')], &[Char('z')]),
+            ("wrap", &[Home, Right, Down], &[Char('t'), Char('w'), Enter]),
+            ("unwrap", &[Char('t'), Char('w'), Enter], &[Char('T')]),
         ] {
             let mut times: Vec<_> = (0..11)
                 .map(|_| {

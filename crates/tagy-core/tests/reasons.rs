@@ -85,6 +85,8 @@ fn all() -> Vec<Reason> {
     let filter = [Intent::Search(s("i")), Intent::ToggleFilter];
     let last = Session::load(two, "a.xml").expect("opens");
     let root = last.snapshot(0..99).rows[0].id;
+    let empty = Session::load(xml, "a.xml").expect("opens");
+    let empty = empty.snapshot(0..99).rows[1].id;
     let beside = Session::load("<r/>\n<!--c-->", "a.xml").expect("opens");
     let comment = beside.snapshot(0..99).rows.last().expect("a row").id;
     all.extend([
@@ -109,7 +111,7 @@ fn all() -> Vec<Reason> {
         refused(xml, 1, paste("<zz>")),
         refused(xml, 1, paste("<zz><b></zz>")),
         refused(xml, 0, |id| Intent::MoveTo(id, root, After)),
-        refused(xml, 1, |id| Intent::InsertNode(id, Inside, "<n/>".into())),
+        refused(xml, 2, |id| Intent::MoveTo(id, empty, Inside)),
         refused(xml, 1, |id| Intent::RenameTag(id, String::new())),
         refused(xml, 1, |id| Intent::RenameTag(id, s("z z"))),
         refused(xml, 1, |id| Intent::SetAttribute(id, s("b"), s("'\""))),

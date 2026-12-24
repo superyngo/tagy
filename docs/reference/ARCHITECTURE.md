@@ -61,6 +61,10 @@ No `tagy-tauri` yet — it lands with the plan that first needs it.
   `apply` works out a content edit: the new Nodes get their old ids in document order (`assign_ids`)
   if the caller's shape check passes — otherwise a `Refusal` and the Session is untouched;
   `assert_same_shape_except` checks that only this one Node changed.
+  `apply_kept` is for `Wrap`, `Unwrap` and an insert into a self-closing Element (M29): the caller
+  says where the old Nodes are afterwards, and `carry_over` gives them their ids while the white
+  space between them changes. `moved_lines` moves the lines of a Node sideways, except where white
+  space is content (**CDATA**, declarations, values of **Attributes**, `xml:space="preserve"`).
   `apply_structural` is the M4 counterpart for Intents that change Node count: its run is the
   replaced siblings and the plain Text on either side, `splice` carries the untouched Nodes' old
   ids and assigns fresh ids, recursively, to the range the edit actually touched. `splice` also tolerates special shapes, ahead of that default: a removal, whose
@@ -69,14 +73,7 @@ No `tagy-tauri` yet — it lands with the plan that first needs it.
   the left one's id, or the right one's when nothing of the left is left;
   `trailing_blank_run_len` returns the byte length of the blank-line run in a hidden-whitespace
   Node's own content (0 when it has fewer than two line breaks);
-  a `Wrap`/`Unwrap` of a single Node — `wrap_shape`/`unwrap_shape`
-  (M5) carry the surviving Node(s)' ids across the shape change, `unwrap_shape` additionally
-  tolerating the same kind of boundary text merge at either (or both) edges of the hoisted
-  children, since hoisting them can newly put a plain Text child next to a plain Text Node that
-  used to sit outside the unwrapped Element. `unwrap_shape`'s single-Node-group branch falls back
-  to the default path (`Ok(None)`) instead of a hard error when a Node there doesn't actually
-  match by content (M6) — the same guard `wrap_shape` already had — which is what lets `Remark`'s
-  common one-child-Element shape fall through correctly instead of a spurious `Refusal`; and a
+  and a
   `Move` (`old_range` is two or more Nodes — the moved Node, its swap partner, and anything
   skipped between them) whose two endpoints swap content while everything between them stays the
   same — `move_shape` (M7) carries every one of their ids onto its new position instead of
@@ -173,7 +170,8 @@ No `tagy-tauri` yet — it lands with the plan that first needs it.
   the Snapshot/View row shapes hosts read. Every edit ends in `Session::finish`, which records the
   undo step, moves the selection to a Node with a View row, and opens closed ancestors (M22).
   `placed_insert` and `whole_lines` give an inserted Node its own indented line and take a deleted
-  one's whole lines; `MoveTo` uses neither. The Attribute Intents change only that Attribute's
+  one's whole lines, and `fitted` moves the lines inside an inserted Node to its new depth (M29);
+  `MoveTo` uses none of them (BACKLOG O66). The Attribute Intents change only that Attribute's
   bytes, found by `project::attribute_spans`. The Snapshot carries `can_undo`, `can_redo` and
   `unsaved`. The Snapshot also carries the selection (M21): its index
   among all rows, the Breadcrumb, and the Detail panel content, for every Node kind;

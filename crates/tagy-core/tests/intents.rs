@@ -579,20 +579,6 @@ fn insert_node_inside_appends_as_the_last_child() {
 }
 
 #[test]
-fn insert_node_refuses_inside_a_self_closing_element() {
-    let (text, mut session, a_row) = load_quoting();
-    let err = session
-        .dispatch(Intent::InsertNode(
-            a_row,
-            InsertPosition::Inside,
-            "<c/>".to_string(),
-        ))
-        .unwrap_err();
-    assert!(!err.reason.to_string().is_empty());
-    assert_eq!(session.serialize(), text);
-}
-
-#[test]
 fn insert_node_refuses_markup_that_fails_to_reparse() {
     let text = fixture("basic.xml");
     let mut session = Session::load(&text, "basic.xml").unwrap();
@@ -723,7 +709,8 @@ fn wrap_puts_a_new_element_around_the_target_keeping_its_id() {
         .unwrap();
     let new_text = session.serialize();
 
-    assert!(new_text.contains("<meta><price currency=\"USD\">9.99</price></meta>"));
+    assert!(new_text
+        .contains("\n    <meta>\n      <price currency=\"USD\">9.99</price>\n    </meta>\n"));
     assert_eq!(row_id(&session, "price currency=\"USD\""), price_id);
     let wrapper_id = row_id(&session, "meta");
     assert!(
@@ -780,31 +767,6 @@ fn wrap_refuses_a_tag_that_fails_to_reparse() {
 }
 
 #[test]
-fn unwrap_removes_exactly_the_open_and_close_tags_keeping_children_in_place() {
-    let text = fixture("basic.xml");
-    let mut session = Session::load(&text, "basic.xml").unwrap();
-    let book_id = row_id(&session, "book id=\"b1\" lang=\"en\"");
-
-    session.dispatch(Intent::Unwrap(book_id)).unwrap();
-    let new_text = session.serialize();
-
-    let open_start = text.find("<book").unwrap();
-    let open_end = text[open_start..].find('>').unwrap() + open_start + 1;
-    let close_start = text.find("</book>").unwrap();
-    let close_end = close_start + "</book>".len();
-    let expected = format!(
-        "{}{}{}",
-        &text[..open_start],
-        &text[open_end..close_start],
-        &text[close_end..]
-    );
-    assert_eq!(
-        new_text, expected,
-        "unwrap must remove exactly the open/close tags"
-    );
-}
-
-#[test]
 fn unwrap_keeps_each_childs_id_and_never_reuses_the_unwrapped_elements_id() {
     let text = fixture("basic.xml");
     let mut session = Session::load(&text, "basic.xml").unwrap();
@@ -858,8 +820,6 @@ fn unwrap_refuses_an_id_that_no_longer_exists() {
 
 #[test]
 fn remark_an_element_with_one_child_gets_a_new_comment_id() {
-    // Element with exactly one child: the shape Task 1's `unwrap_shape` fix
-    // guards against being misread as an Unwrap.
     let text = fixture("basic.xml");
     let mut session = Session::load(&text, "basic.xml").unwrap();
     let price_id = row_id(&session, "price currency=\"USD\"");
