@@ -817,25 +817,28 @@ for (const name of Object.keys(BROWSERS) as Name[]) {
         await open(page, await onDisk("one.xml", "<r><a/><b/></r>"));
         await waitStatus(page, "opened");
         await press(page, "End", "d");
+        // Inside the page's own code: a browser hides the errors of any other.
         await page.evaluate(() => {
-          // As code of the page itself: a browser hides the errors of any other.
-          const script = document.createElement("script");
-          script.textContent = 'setTimeout(() => { throw new Error("Out of memory"); })';
-          document.head.append(script);
+          const real = Object.getOwnPropertyDescriptor(Element.prototype, "replaceChildren")!;
+          Object.defineProperty(Element.prototype, "replaceChildren", {
+            configurable: true,
+            get: () => void Object.defineProperty(Element.prototype, "replaceChildren", real),
+          });
         });
+        await press(page, "ArrowUp");
         await page.waitForSelector("dialog");
         // Keys on their way elsewhere do not answer it.
         await press(page, "Enter", "Escape", " ");
-        assert.match((await text(page, "dialog"))!, /tagy has stoppedOut of memory\./);
+        assert.match((await text(page, "dialog"))!, /tagy has stopped.*replaceChildren is not a function/);
         await click(page, "Save a copy");
         assert.deepEqual(await downloaded("one.xml"), encode("<r><a/></r>"));
         await Promise.all([page.waitForNavigation(), click(page, "Reload")]);
         await page.waitForSelector("text/Try an example");
 
-        for (const broken of ["tagy_ffi_bg.wasm", "app.js"]) {
+        for (const broken of [/\/tagy_ffi-\w+\.wasm$/, /\/app-\w+\.js$/]) {
           await page.setRequestInterception(true);
           const refuse = (request: import("puppeteer-core").HTTPRequest) =>
-            request.url().endsWith(broken) ? request.respond({ status: 404, body: "" }) : request.continue();
+            broken.test(request.url()) ? request.respond({ status: 404, body: "" }) : request.continue();
           page.on("request", refuse);
           await page.goto(url);
           await page.waitForFunction(() => {
@@ -846,6 +849,50 @@ for (const name of Object.keys(BROWSERS) as Name[]) {
           page.off("request", refuse);
           await page.setRequestInterception(false);
         }
+        await page.close();
+      });
+
+      await t.step("nothing is sent to another server", async () => {
+        const asked: string[] = [];
+        const other = Deno.serve({ port: 0, hostname: "127.0.0.1", onListen: () => {} }, (request) => {
+          asked.push(new URL(request.url).pathname);
+          return new Response("", { headers: { "access-control-allow-origin": "*" } });
+        });
+        const address = `http://127.0.0.1:${other.addr.port}/`;
+        await (await fetch(`${address}works`)).text();
+        // Firefox tells what it refused as an error.
+        const page = await visit(browser, true);
+        const fetched = await page.evaluate(async (address) => {
+          const image = new Image();
+          const failed = new Promise((resolve) => image.onerror = resolve);
+          image.src = `${address}image`;
+          await failed;
+          navigator.sendBeacon(`${address}beacon`, "x");
+          const answers = (url: string) => fetch(url, { method: "POST", body: "x" }).then(() => true, () => false);
+          return [await answers(`${address}fetch`), await answers(location.href)];
+        }, address);
+        assert.deepEqual(fetched, [false, true]);
+        assert.deepEqual(asked, ["/works"]);
+        await page.close();
+        await other.shutdown();
+      });
+
+      await t.step("which build this is", async () => {
+        const args = ["log", "-1", "--abbrev=7", "--format=%cs · %h"];
+        const { stdout } = await new Deno.Command("git", { args }).output();
+        const page = await visit(browser);
+        await click(page, "Try an example");
+        await waitStatus(page, "opened");
+        for (const [language, source] of [["English", "Source code"], ["中文", "原始碼"]]) {
+          await click(page, "?");
+          await click(page, language);
+          const link = await page.$eval("dialog a", (link) => [link.textContent, (link as HTMLAnchorElement).href]);
+          assert.deepEqual(link, [source, "https://github.com/superyngo/tagy"]);
+          const build = await text(page, "dialog a + div");
+          assert.equal(build!.replace(/\+$/, ""), new TextDecoder().decode(stdout).trim());
+          await press(page, "Escape");
+        }
+        await page.evaluate(() => localStorage.clear());
         await page.close();
       });
 

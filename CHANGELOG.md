@@ -4,6 +4,7 @@
 
 ### 2026-12-24
 
+- feat: the web page reaches only its own server, names its files by content, and says which build it is (public web plan, task 2)
 - docs: draw the app icon and the build line of the Keys window (public web plan, task 1)
 - docs: draft the plan for the public web page, installed and offline (O53)
 - docs: tagy in Traditional Chinese is done (O39)

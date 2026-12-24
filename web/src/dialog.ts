@@ -7,6 +7,9 @@ const BOX =
   "m-auto rounded-panel border border-border bg-surface p-3 font-sans text-text shadow-menu backdrop:bg-panel/70";
 const OUTLINE = "outline-offset-1 outline-accent focus-visible:outline-2";
 
+/** The date and the commit of this build; build.ts puts it here. */
+declare const BUILD: string;
+
 /**
  * Gives the number of the button pressed; `Esc` is the first. The last one has the focus, so that
  * `Enter` presses it. With `unasked`, nobody waits for the dialog: a key meant for something else
@@ -49,7 +52,7 @@ export function ask(
   });
 }
 
-/** The list of all keys, and the choice of the language; `?` or `Esc` closes it. */
+/** The list of all keys, the choice of the language, and which build this is; `?` or `Esc` closes it. */
 export function showKeys(change: (language: Language) => void): void {
   const before = document.activeElement;
   const title = el("span", { class: "text-label font-semibold" });
@@ -60,19 +63,31 @@ export function showKeys(change: (language: Language) => void): void {
     class: "inline-flex shrink-0 overflow-hidden rounded-control border border-border text-label leading-5",
   }, ...languages.map(([, each]) => each));
   const list = el("div", { class: `mt-2 max-h-[70vh] overflow-auto ${OUTLINE}`, tabindex: 0 });
+  const source = el("a", {
+    href: "https://github.com/superyngo/tagy",
+    target: "_blank",
+    rel: "noopener",
+    class: `rounded-control text-accent hover:underline ${OUTLINE}`,
+  });
   const close = button("", "primary");
   const dialog = el(
     "dialog",
     { class: `w-104 max-w-[92vw] ${BOX}` },
     el("div", { class: "flex items-center justify-between gap-2" }, title, choice),
     list,
-    el("div", { class: "mt-3 flex justify-end" }, close),
+    el(
+      "div",
+      { class: "mt-3 flex items-end justify-between gap-2" },
+      el("div", { class: "text-caption" }, source, el("div", { class: "mt-1 font-mono text-muted" }, BUILD)),
+      close,
+    ),
   );
   const write = () => {
     title.textContent = STRINGS.keys;
     dialog.setAttribute("aria-label", STRINGS.keys);
     choice.setAttribute("aria-label", STRINGS.language);
     close.textContent = STRINGS.close;
+    source.textContent = STRINGS.source;
     for (const [name, each] of languages) {
       each.lang = name;
       each.setAttribute("aria-pressed", String(name === language));

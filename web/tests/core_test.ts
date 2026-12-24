@@ -5,7 +5,9 @@ import { isDeepStrictEqual } from "node:util";
 import { open, type Session, start } from "../src/core.ts";
 import type { Intent, NodeId, Refusal, Snapshot, ViewRow } from "../src/types.ts";
 
-await start(await Deno.readFile(new URL("../dist/tagy_ffi_bg.wasm", import.meta.url)));
+const dist = new URL("../dist/", import.meta.url);
+const core = [...Deno.readDirSync(dist)].find(({ name }) => name.endsWith(".wasm"))!;
+await start(await Deno.readFile(new URL(core.name, dist)));
 
 const encode = (text: string) => new TextEncoder().encode(text);
 const load = (text: string) => open(encode(text), "a.xml");

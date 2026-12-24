@@ -63,8 +63,8 @@ the tests and the public address.
 It is registered on every secure address, also by `deno task dev`: what is tested is what is published. A
 browser that refuses it, as some private windows do, runs the page without offline.
 
-**Headers.** One list in `web/headers.ts`: the security policy, `nosniff`, no referrer, no framing. The build
-writes it to `dist/_headers` for Cloudflare, and `serve.ts` sends the same, so the tests run under it.
+**Headers.** One list in `build.ts`: the security policy, `nosniff`, no referrer, no framing. The build
+writes it to `dist/_headers` for Cloudflare, and `serve.ts` reads that file and sends the same, so the tests run under it.
 CodeMirror adds its styles to the page while it runs, so inline styles stay allowed; scripts do not, except the
 one in `index.html`, by its hash.
 
@@ -82,9 +82,10 @@ on the owner's computer before a push, as now.
       180 and 512 pixels, on a dark and a light background and cut to a circle; the build line on page `10`.
       Verify: `deno task build` in `design/`, screenshots. **The owner chooses before any web code.**
       Drawn 2026-12-24 on page `11` and page `10`. The owner chose the letter in a tag, `<t>`.
-- [ ] **2. Names, headers, build line.** `build.ts`, `serve.ts`, `headers.ts`, `index.html`, `dialog.ts`,
+- [x] **2. Names, headers, build line.** `build.ts`, `serve.ts`, `index.html`, `dialog.ts`,
       `strings.ts`. Verify: all web tests pass under the policy; new tests: a request to another server is
-      refused, and the build line shows the commit in both languages.
+      refused, and the build line shows the commit in both languages. The icon of the browser tab came with this
+      task: the policy refuses the empty one that was there.
 - [ ] **3. Offline and installed.** `worker.ts`, the manifest, the icons, `files.ts`. Verify, in Chrome and
       Firefox: with the server stopped, the page opens, edits and saves; a new build is there at the next opening;
       a build with one file missing is not kept; with a server that does not answer, the kept page opens; a new build

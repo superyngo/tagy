@@ -1,14 +1,36 @@
 // The only way to build the page: the core, the script and the styles, into dist/.
 // Run with: deno task build
+//
+// A file that the page asks for has a name made from its content, so files of two builds never mix.
 
 import { build, stop } from "esbuild";
 import { compile } from "tailwindcss";
+import { AppIcon } from "../design/system/components/icon.tsx";
 import { tokens } from "../design/system/tokens.ts";
 
 const here = (path: string) => new URL(path, import.meta.url);
 const read = (specifier: string) => Deno.readTextFile(new URL(import.meta.resolve(specifier)));
 const dist = here("./dist/");
 await Deno.mkdir(dist, { recursive: true });
+
+/** The files of this build. */
+const files = new Set<string>();
+async function write(name: string, content: string | Uint8Array<ArrayBuffer>): Promise<void> {
+  await Deno.writeFile(new URL(name, dist), typeof content === "string" ? new TextEncoder().encode(content) : content);
+  files.add(name);
+}
+async function sha256(content: string | Uint8Array<ArrayBuffer>): Promise<Uint8Array<ArrayBuffer>> {
+  const bytes = typeof content === "string" ? new TextEncoder().encode(content) : content;
+  return new Uint8Array(await crypto.subtle.digest("SHA-256", bytes));
+}
+const named = async (name: string, content: string | Uint8Array<ArrayBuffer>, extension: string) =>
+  `${name}-${(await sha256(content)).toHex().slice(0, 8)}.${extension}`;
+
+function git(...args: string[]): string {
+  const output = new Deno.Command("git", { args, cwd: here("./").pathname }).outputSync();
+  if (!output.success) throw new Error(new TextDecoder().decode(output.stderr));
+  return new TextDecoder().decode(output.stdout).trim();
+}
 
 const pack = await new Deno.Command("wasm-pack", {
   args: ["build", here("../crates/tagy-ffi").pathname, "--target", "web", "--profile", "wasm", "--no-opt", "--no-pack"],
@@ -17,9 +39,21 @@ const pack = await new Deno.Command("wasm-pack", {
 }).output();
 if (!pack.success) Deno.exit(1);
 
-await build({
+const wasm = await Deno.readFile(here("../crates/tagy-ffi/pkg/tagy_ffi_bg.wasm"));
+const core = await named("tagy_ffi", wasm, "wasm");
+await write(core, wasm);
+
+// `+` when there are changes after that commit.
+const commit = git("describe", "--always", "--exclude=*", "--abbrev=7", "--dirty=+");
+const { outputFiles } = await build({
   entryPoints: [here("./src/app.ts").pathname],
-  outfile: new URL("app.js", dist).pathname,
+  outdir: dist.pathname,
+  entryNames: "[name]-[hash]",
+  define: {
+    CORE: JSON.stringify(core),
+    BUILD: JSON.stringify(`${git("log", "-1", "--format=%cs")} · ${commit}`),
+  },
+  write: false,
   bundle: true,
   format: "esm",
   target: "es2022",
@@ -27,6 +61,12 @@ await build({
   sourcemap: true,
 });
 await stop();
+let script = "";
+for (const { path, contents } of outputFiles) {
+  const name = path.split(/[\\/]/).at(-1)!;
+  if (name.endsWith(".js")) script = name;
+  await write(name, new Uint8Array(contents));
+}
 
 // Every word of the sources: Tailwind ignores those that are not a class.
 const sources = [here("./index.html")];
@@ -43,7 +83,46 @@ const styles = await compile(`
 ${await read("../design/system/styles.css")}
 @tailwind utilities;
 `);
-await Deno.writeTextFile(new URL("app.css", dist), styles.build([...words]));
+const css = styles.build([...words]);
+const style = await named("app", css, "css");
+await write(style, css);
 
-await Deno.copyFile(here("./index.html"), new URL("index.html", dist));
-await Deno.copyFile(here("../crates/tagy-ffi/pkg/tagy_ffi_bg.wasm"), new URL("tagy_ffi_bg.wasm", dist));
+const drawn = AppIcon({ size: 512 }).html.replace("<svg", '<svg xmlns="http://www.w3.org/2000/svg"');
+const icon = await named("icon", drawn, "svg");
+await write(icon, drawn);
+
+let page = await Deno.readTextFile(here("./index.html"));
+for (const [from, to] of [['"app.css"', `"${style}"`], ['"app.js"', `"${script}"`], ['"icon.svg"', `"${icon}"`]]) {
+  if (page.split(from).length !== 2) throw new Error(`index.html must name ${from} once`);
+  page = page.replace(from, to);
+}
+await write("index.html", page);
+
+// The browser lets the page reach nothing but its own files. The one script inside index.html is allowed
+// by its content; CodeMirror adds styles while it runs.
+const inline = [...page.matchAll(/<script>(.*?)<\/script>/gs)];
+if (inline.length !== 1) throw new Error("index.html must have one script inside");
+const policy = [
+  "default-src 'none'",
+  `script-src 'self' 'wasm-unsafe-eval' 'sha256-${(await sha256(inline[0][1])).toBase64()}'`,
+  "style-src 'self' 'unsafe-inline'",
+  "connect-src 'self'",
+  "img-src 'self'",
+  "manifest-src 'self'",
+  "worker-src 'self'",
+  "base-uri 'none'",
+  "form-action 'none'",
+  "frame-ancestors 'none'",
+].join("; ");
+// In the form that Cloudflare reads; serve.ts sends the same.
+await write(
+  "_headers",
+  `/*
+  Content-Security-Policy: ${policy}
+  X-Content-Type-Options: nosniff
+  Referrer-Policy: no-referrer
+`,
+);
+
+// Last, so that a server of dist/ always has a whole build.
+for (const { name } of [...Deno.readDirSync(dist)]) if (!files.has(name)) await Deno.remove(new URL(name, dist));

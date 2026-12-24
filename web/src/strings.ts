@@ -129,6 +129,7 @@ const ENGLISH = {
   keys: "Keys",
   language: "Language",
   close: "Close",
+  source: "Source code",
 };
 
 /** What English has and Chinese has not does not compile. */
@@ -259,6 +260,7 @@ const CHINESE: Texts = {
   keys: "按鍵",
   language: "語言",
   close: "關閉",
+  source: "原始碼",
 };
 
 export const TEXTS: Record<Language, Texts> = { en: ENGLISH, "zh-TW": CHINESE };

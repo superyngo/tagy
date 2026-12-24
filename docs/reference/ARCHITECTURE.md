@@ -313,6 +313,12 @@ Uses only the public **Session** interface and keeps no copy of document state.
 
 - `build.ts`: the only way to build. `wasm-pack` (into `crates/tagy-ffi/pkg/`), `esbuild`, and Tailwind
   with the design system's tokens (`design/system/tokens.ts`); output in `web/dist/`.
+  The script, the styles, the core and the icon have a name made from their content, and `index.html` names them,
+  so the files of two builds never mix. The files of older builds are removed last. `CORE` (the name of the core)
+  and `BUILD` (date and commit, `+` for changes after it) are put into the script.
+- `dist/_headers`: what is sent with every file, written by `build.ts` in the form Cloudflare reads. Its policy
+  lets the page load from and send to its own server only. Firefox reports each refusal as an error of the
+  page, so the tests notice when the page needs something that is not allowed.
 - `src/types.ts`: the shapes of **Intent** and **Snapshot**, written by hand.
 - `src/core.ts`: starting the core, opening a file, and the type of a `Session`. Nothing else imports
   `pkg/`.
@@ -335,12 +341,12 @@ Uses only the public **Session** interface and keeps no copy of document state.
 - `src/repair.ts`: a **Repair**. In `app.ts`, `apply` waits for its answer, so that a save goes on
   after it.
 - `src/menu.ts`: the menus. An entry and its key do the same, by one table in `app.ts` (`NODE`).
-- `src/keys.ts` (which key does what), `src/dialog.ts` (questions), `src/detail.ts` (**Detail panel**),
+- `src/keys.ts` (which key does what), `src/dialog.ts` (questions, and the **Keys** window with the build), `src/detail.ts` (**Detail panel**),
   `src/strings.ts` (every text in each language, and which one: chosen in the **Keys** window and kept in
   `localStorage`, then the browser's, then English), `src/dom.ts` (elements and buttons).
 - A text that stays on the page is given to `dom.ts` as a function, and `rewrite` asks it again in a new
   language. `Session.setLanguage` does the same for the reasons of the core. Nothing is loaded again.
-- `serve.ts`: serves `dist/` on all interfaces, port 3380, never cached. All addresses in the page are
+- `serve.ts`: serves `dist/` on all interfaces, port 3380, never cached, with the headers of `dist/_headers`. All addresses in the page are
   relative and any host name is answered, so it works behind a proxy.
 
 ## Testing

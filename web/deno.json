@@ -1,10 +1,13 @@
 {
   "compilerOptions": {
     "strict": true,
+    "jsx": "react-jsx",
+    "jsxImportSource": "@design/jsx",
     "lib": ["deno.ns", "dom", "dom.iterable", "esnext"]
   },
   "nodeModulesDir": "auto",
   "imports": {
+    "@design/jsx/jsx-runtime": "../design/system/jsx/jsx-runtime.ts",
     "@codemirror/state": "npm:@codemirror/state@^6.7.6",
     "@codemirror/view": "npm:@codemirror/view@^6.44.4",
     "puppeteer-core": "npm:puppeteer-core@^24",

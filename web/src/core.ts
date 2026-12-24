@@ -22,9 +22,12 @@ export interface Session {
   free(): void;
 }
 
+/** The name of the core's file; build.ts puts it here. */
+declare const CORE: string;
+
 /** Before anything else. The page finds the core beside itself; a test gives its bytes. */
 export async function start(wasm?: BufferSource): Promise<void> {
-  await init(wasm && { module_or_path: wasm });
+  await init({ module_or_path: wasm ?? new URL(CORE, import.meta.url) });
 }
 
 /** Throws a `LoadError`. */
