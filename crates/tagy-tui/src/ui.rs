@@ -548,8 +548,11 @@ fn draw_field(frame: &mut Frame, app: &App, field: &Field, area: Rect) {
     frame.set_cursor_position(cursor);
 }
 
-/// `<tag>` for an Element, else its Breadcrumb label.
+/// `<tag>` for an Element, else its Breadcrumb label; how many, for several.
 fn selected_name(app: &App) -> String {
+    if let Some(several) = app.several() {
+        return (app.texts.selected)(several.count);
+    }
     let crumbs = app.selection().map(|selection| &selection.breadcrumb);
     let label = crumbs.and_then(|c| c.last()).map_or("", |c| &c.label);
     if app.is_element() {
@@ -570,11 +573,15 @@ fn leaf_name(app: &App) -> Option<&'static str> {
 }
 
 fn draw_tree(frame: &mut Frame, app: &App, area: Rect) {
-    let selected = app.selection().map(|selection| selection.id);
+    let row = app.selection().and_then(|selection| selection.row);
+    let selected = match app.several() {
+        Some(several) => several.rows.clone(),
+        None => row.map_or(0..0, |row| row..row + 1),
+    };
     let width = usize::from(area.width);
     let mut lines = vec![region_title(app, Focus::Tree, area.width)];
-    for row in app.visible_rows() {
-        let style = (Some(row.id) == selected).then(|| match app.shown_focus() {
+    for (number, row) in app.visible_rows() {
+        let style = selected.contains(&number).then(|| match app.shown_focus() {
             Focus::Tree => app.palette.strong(),
             Focus::Detail => app.palette.weak(),
         });
@@ -852,6 +859,14 @@ impl DetailView {
     }
 }
 
+/// In place of the details of one Node.
+pub fn several_view(text: String, palette: &Palette) -> DetailView {
+    DetailView {
+        lines: vec![Line::styled(text, palette.dim())],
+        ..DetailView::default()
+    }
+}
+
 /// `editable` adds the line for a new Attribute.
 pub fn detail_view(detail: &Detail, width: u16, editable: bool, app: &App) -> DetailView {
     let width = usize::from(width);
@@ -980,6 +995,13 @@ fn hints(app: &App, width: usize) -> String {
         return fitting(hints, width);
     }
     match app.focus {
+        Focus::Tree if app.several().is_some() => {
+            hints.push((0, t.select));
+            hints.push((3, t.cut_node));
+            hints.push((4, t.copy_node));
+            hints.push((5, t.wrap_node));
+            hints.push((2, t.delete));
+        }
         Focus::Tree => {
             if app.search().is_some() {
                 hints.push((2, t.matches));
@@ -1465,11 +1487,11 @@ mod tests {
 
     #[test]
     fn the_list_of_keys_fits_any_window() {
-        let rows = after(BOOKS, &[Char('?')], 80, 38);
+        let rows = after(BOOKS, &[Char('?')], 80, 39);
         assert_eq!(rows[2], " KEYS");
         assert!(rows[3].starts_with(" ↑ ↓  k j "), "{rows:#?}");
-        assert!(rows[34].contains("undo"), "{rows:#?}");
-        assert_eq!(rows[37], " esc close");
+        assert!(rows[35].contains("undo"), "{rows:#?}");
+        assert_eq!(rows[38], " esc close");
         let rows = after(BOOKS, &[Char('x'), KeyCode::F(1)], 80, 24);
         assert!(rows[4].starts_with(" ctrl+s "), "{rows:#?}");
         assert!(rows[17].starts_with(" ctrl+c "), "{rows:#?}");
@@ -1726,6 +1748,23 @@ mod tests {
             assert_eq!(style(8, 5), style(7, 5));
             assert_eq!(style(9, 5), Modifier::empty());
         }
+    }
+
+    #[test]
+    fn several_selected_nodes_are_marked_with_what_is_in_them() {
+        let mut app = app("<r><a/><b><c/></b><d/></r>", 80, 10);
+        press(&mut app, &[Down]);
+        app.on_key(KeyEvent::new(Down, KeyModifiers::SHIFT));
+        let rows = screen(&mut app, 80, 10);
+        assert!(rows[3].ends_with("│ 2 selected"), "{rows:#?}");
+        let keys = " shift+↑↓ select  X cut  c copy  t wrap  d delete";
+        assert!(rows[9].starts_with(keys), "{rows:#?}");
+        let buffer = buffer(&mut app, 80, 10);
+        let marked = |y| buffer[(1, y)].modifier.contains(Modifier::REVERSED);
+        assert_eq!(
+            [3, 4, 5, 6, 7].map(marked),
+            [false, true, true, true, false]
+        );
     }
 
     #[test]

@@ -51,6 +51,10 @@ export function onKey(event: KeyboardEvent, on: Actions, snapshot: Snapshot | nu
   if (target.matches("[role=listbox]")) return onDetailKey(event.key, on);
   // Reached by Tab, a button has its own keys.
   if (target !== document.body && !target.matches("[role=tree]")) return false;
+  if (event.shiftKey && (event.key === "ArrowUp" || event.key === "ArrowDown")) {
+    if (snapshot.selection?.row != null) on.send({ ExtendSelection: event.key === "ArrowUp" ? "Up" : "Down" });
+    return true;
+  }
   return onTreeKey(event.key, on, snapshot, page);
 }
 

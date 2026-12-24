@@ -48,6 +48,11 @@ Deno.test("every Intent, with wide characters", () => {
   const b = rowId(session, "b");
   send(session, { SelectNode: a });
   assert.equal(look(session).selection?.id, a);
+  send(session, { ExtendSelection: "Down" });
+  assert.deepEqual(look(session).selection?.several, { count: 2, rows: { start: 2, end: 4 } });
+  assert.equal(session.copy(b), `<a k="1">${ASTRAL}</a><b/>`);
+  send(session, { SelectTo: a });
+  assert.equal(look(session).selection?.several, null);
   assert.equal(session.copy(a), `<a k="1">${ASTRAL}</a>`);
 
   step({ SetAttribute: [a, WIDE, ASTRAL] }, text.replace(`k="1"`, `k="1" ${WIDE}="${ASTRAL}"`));

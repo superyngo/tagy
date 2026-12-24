@@ -17,6 +17,7 @@ Opens an XML file in the terminal to browse and edit. The file changes only when
 | Key | In the tree | In the Detail panel |
 |---|---|---|
 | `↑` `↓` or `k` `j` | previous, next row | choose a line, or scroll |
+| `Shift`+`↑`, `Shift`+`↓` | select several Nodes side by side; `X`, `c`, `v`, `t`, `r` and `d` then act on all | |
 | `PgUp` `PgDn`, `Home` `End` or `g` `G` | page, first, last | same |
 | `→` or `l` | open; if open, go to the first child | |
 | `←` or `h` | close; if closed, go to the parent | |
@@ -68,7 +69,7 @@ chooses one.
 
 Open **<https://tagy.turkeyang.net/>**. The same editor as a web page, with the same keys and also by mouse: two buttons above the tree
 open and close all of it, double-click to open, click a
-value in the Detail panel to edit it, right-click or `⋮` for what can be done with a Node. Drop a file
+value in the Detail panel to edit it, right-click or `⋮` for what can be done with a Node, `Shift` and a click to select several. Drop a file
 on the page or choose **Open**. Files stay on your computer. Chrome saves into the file itself; other
 browsers save a copy as a download.
 

@@ -144,9 +144,21 @@ pub struct Selection {
     /// Index among all View rows, not within the window. `None` while the
     /// Node has no row, e.g. inside a collapsed Element.
     pub row: Option<usize>,
+    /// While more than one Node is selected; what the other fields
+    /// tell is then the end that moves (`Intent::ExtendSelection`).
+    pub several: Option<Several>,
     /// Root first, the selected Node last.
     pub breadcrumb: Vec<Crumb>,
     pub detail: Detail,
+}
+
+/// Several selected Nodes, side by side in one parent.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct Several {
+    /// How many, without those that have no row.
+    pub count: usize,
+    /// Their rows among all View rows, with those inside them.
+    pub rows: Range<usize>,
 }
 
 /// One Breadcrumb segment: the tag for an Element; `text`, `comment` or

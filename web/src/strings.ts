@@ -48,6 +48,8 @@ const ENGLISH = {
     edit: "Edit",
     rename: "Rename",
   },
+  selected: (count: number) => `${count} selected`,
+  oneNodeOnly: "this works with one Node only, and several are selected",
   copied: "copied",
   wasCut: "cut: v inserts it",
   copiedHere: "only v inside this page can insert it: the browser did not allow more",
@@ -184,6 +186,8 @@ const CHINESE: Texts = {
     edit: "編輯",
     rename: "改名",
   },
+  selected: (count) => `已選取 ${count} 個`,
+  oneNodeOnly: "這個動作一次只能用在一個節點，現在選取了多個",
   copied: "已複製",
   wasCut: "已剪下：按 v 貼上",
   copiedHere: "只能在這個頁面裡按 v 貼上：瀏覽器不允許複製到外面",
@@ -276,6 +280,11 @@ export const TEXTS: Record<Language, Texts> = { en: ENGLISH, "zh-TW": CHINESE };
 /** Each key, and what it does in each language. */
 export const KEYS: ({ key: string } & Record<Language, string>)[] = [
   { key: "↑ ↓  k j", en: "move; in the Detail panel, choose a line", "zh-TW": "移動；在詳細資料裡是選擇一行" },
+  {
+    key: "shift+↑  shift+↓  shift+click",
+    en: "select several Nodes side by side",
+    "zh-TW": "選取多個相鄰的節點",
+  },
   { key: "PgUp PgDn  Home End  g G", en: "a page up, down; first, last", "zh-TW": "上一頁、下一頁；第一個、最後一個" },
   { key: "→ l", en: "open; if open, go to the first child", "zh-TW": "展開；已展開時到第一個子節點" },
   { key: "← h", en: "close; if closed, go to the parent", "zh-TW": "收合；已收合時到上一層" },

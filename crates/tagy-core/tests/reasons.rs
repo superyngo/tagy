@@ -86,7 +86,14 @@ fn all() -> Vec<Reason> {
     let last = Session::load(two, "a.xml").expect("opens");
     let root = last.snapshot(0..99).rows[0].id;
     let empty = Session::load(xml, "a.xml").expect("opens");
-    let empty = empty.snapshot(0..99).rows[1].id;
+    let ids: Vec<_> = (empty.snapshot(0..99).rows.iter())
+        .map(|row| row.id)
+        .collect();
+    let (outer, empty, middle) = (ids[0], ids[1], ids[2]);
+    let pair = [
+        Intent::SelectNode(empty),
+        Intent::ExtendSelection(MoveDirection::Down),
+    ];
     let beside = Session::load("<r/>\n<!--c-->", "a.xml").expect("opens");
     let comment = beside.snapshot(0..99).rows.last().expect("a row").id;
     all.extend([
@@ -96,6 +103,8 @@ fn all() -> Vec<Reason> {
             Intent::EditDeclaration(id, s("p?><z/>"))
         }),
         after(two, &filter, Intent::Move(root, MoveDirection::Up)),
+        after(xml, &pair[..1], Intent::SelectTo(outer)),
+        after(xml, &pair, Intent::Unwrap(middle)),
         refused(xml, 0, |_| Intent::Undo),
         refused(xml, 0, |_| Intent::Redo),
         refused(xml, 0, |_| Intent::NextMatch),

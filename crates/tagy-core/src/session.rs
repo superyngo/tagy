@@ -37,8 +37,8 @@ use crate::history::{History, Part};
 use crate::reason::Reason;
 use crate::repair::{self, Repair};
 use crate::snapshot::{
-    Crumb, Detail, DetailBody, RawLine, RawPane, SearchState, Selection, Snapshot, TextError,
-    TrailingComment, ViewRow,
+    Crumb, Detail, DetailBody, RawLine, RawPane, SearchState, Selection, Several, Snapshot,
+    TextError, TrailingComment, ViewRow,
 };
 use crate::syntax::xml;
 use crate::tree::node::{Found, LeafKind, Node, NodeId, NodeKind};
@@ -86,6 +86,15 @@ pub enum LoadError {
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
 pub enum Intent {
     SelectNode(NodeId),
+    /// Selects one more sibling with a row beside the selected Node, or one
+    /// less when it goes back; nothing at the first or last. Several are
+    /// always side by side, with what is between them. `DeleteNode`, `Wrap`,
+    /// `Remark`, an insert beside, `copy` and `cut` with the selected Node
+    /// then act on all. Any other Intent that is done ends it.
+    ExtendSelection(MoveDirection),
+    /// Selects from where the selection began to this Node, or to its
+    /// ancestor on that level. Refused in another parent.
+    SelectTo(NodeId),
     ToggleCollapse(NodeId),
     /// Opens every Element, **Mixed content** too. While the **Filter** is
     /// on, this and the next three act on what it shows, in its own state.
@@ -269,6 +278,9 @@ pub struct Session {
     /// Where `selected` was last found. Only a first guess: `locate` checks
     /// that it is still there, which saves a walk through a large tree.
     selected_path: Vec<usize>,
+    /// With several selected: the one the selection began at, a sibling of
+    /// `selected`, which is the other end.
+    anchor: Option<NodeId>,
     /// Next never-yet-used Node id (§Node identity): seeded from
     /// `project`'s Node count at `load`, only ever incremented — by the
     /// structural-replace mechanism (`InsertNode`/`DeleteNode`/`Wrap`/
@@ -313,6 +325,7 @@ impl Session {
             filter: None,
             selected: None,
             selected_path: Vec::new(),
+            anchor: None,
             next_id: 0,
             history: History::new(),
             raw: None,
@@ -396,6 +409,15 @@ impl Session {
     }
 
     pub fn dispatch(&mut self, intent: Intent) -> Result<(), Refusal> {
+        let extends = matches!(intent, Intent::ExtendSelection(_) | Intent::SelectTo(_));
+        self.perform(intent)?;
+        if !extends {
+            self.anchor = None;
+        }
+        Ok(())
+    }
+
+    fn perform(&mut self, intent: Intent) -> Result<(), Refusal> {
         if self.repair.is_some() {
             let answers = matches!(intent, Intent::AcceptRepair | Intent::DeclineRepair);
             if !answers {
@@ -405,7 +427,19 @@ impl Session {
         if intent.edits_tree() {
             self.check_applied()?;
         }
+        if let Intent::Unwrap(id)
+        | Intent::Unremark(id)
+        | Intent::Move(id, _)
+        | Intent::MoveTo(id, ..)
+        | Intent::InsertNode(id, InsertPosition::Inside, _) = &intent
+        {
+            if self.selected == Some(*id) && self.several().is_some() {
+                return Err(refusal(Reason::OneNodeOnly));
+            }
+        }
         match intent {
+            Intent::ExtendSelection(direction) => self.extend_selection(direction),
+            Intent::SelectTo(id) => self.select_to(id),
             Intent::SelectNode(id) => {
                 self.selected_path = self.locate(id).unwrap_or_default();
                 self.selected = Some(id);
@@ -561,6 +595,83 @@ impl Session {
                 Ok(())
             }
         }
+    }
+
+    /// While several Nodes are selected: the path of their parent, and which
+    /// of its children they are.
+    fn several(&self) -> Option<(&[usize], Range<usize>)> {
+        let anchor = self.anchor?;
+        let (&index, parent_path) = self.selected_path.split_last()?;
+        let siblings = children_at(&self.nodes, parent_path);
+        let began = siblings.iter().position(|node| node.id == anchor)?;
+        Some((parent_path, began.min(index)..began.max(index) + 1))
+    }
+
+    /// What an Intent for `id` acts on: all selected Nodes when it is one of
+    /// several, as [`Self::several`] gives them.
+    fn targets(&self, id: NodeId) -> Result<(Vec<usize>, Range<usize>), Refusal> {
+        if self.selected == Some(id) {
+            if let Some((parent_path, range)) = self.several() {
+                return Ok((parent_path.to_vec(), range));
+            }
+        }
+        let mut path = self.locate(id)?;
+        let index = path.pop().expect("path to a Node is never empty");
+        Ok((path, index..index + 1))
+    }
+
+    fn extend_selection(&mut self, direction: MoveDirection) -> Result<(), Refusal> {
+        let id = self.selected.ok_or_else(|| refusal(Reason::NoSuchNode))?;
+        let mut path = self.locate(id)?;
+        let index = path.pop().expect("path to a Node is never empty");
+        let siblings = children_at(&self.nodes, &path);
+        let next = match direction {
+            MoveDirection::Up => (0..index).rev().find(|&i| self.has_row(siblings, i)),
+            MoveDirection::Down => (index + 1..siblings.len()).find(|&i| self.has_row(siblings, i)),
+        };
+        match next {
+            Some(next) => self.select_up_to(path, index, next),
+            None => Ok(()),
+        }
+    }
+
+    fn select_to(&mut self, id: NodeId) -> Result<(), Refusal> {
+        let selected = self.selected.ok_or_else(|| refusal(Reason::NoSuchNode))?;
+        let mut path = self.locate(selected)?;
+        let index = path.pop().expect("path to a Node is never empty");
+        let to = self.locate(id)?;
+        match to.strip_prefix(path.as_slice()) {
+            Some([next, ..]) => self.select_up_to(path, index, *next),
+            _ => Err(refusal(Reason::OtherParent)),
+        }
+    }
+
+    /// Moves the end of the selection from the child `index` to `next`, but
+    /// not past a sibling that the **Filter** hides: nobody would see that it
+    /// is selected too.
+    fn select_up_to(
+        &mut self,
+        mut parent_path: Vec<usize>,
+        index: usize,
+        next: usize,
+    ) -> Result<(), Refusal> {
+        let siblings = children_at(&self.nodes, &parent_path);
+        if let Some(filter) = self.filter() {
+            let whole = (!parent_path.is_empty())
+                .then(|| node_at(&self.nodes, &parent_path))
+                .is_some_and(|parent| filter.is_whole(parent));
+            let is_hidden =
+                |i: usize| self.has_row(siblings, i) && !whole && !siblings[i].found.in_filter();
+            if (index.min(next)..=index.max(next)).any(is_hidden) {
+                return Err(refusal(Reason::EndFilterFirst));
+            }
+        }
+        let (from, to) = (siblings[index].id, siblings[next].id);
+        self.anchor = self.anchor.or(Some(from)).filter(|&anchor| anchor != to);
+        self.selected = Some(to);
+        parent_path.push(next);
+        self.selected_path = parent_path;
+        Ok(())
     }
 
     /// Refuses while something typed in the **Raw pane** is not applied.
@@ -1360,6 +1471,15 @@ impl Session {
         position: InsertPosition,
         text: String,
     ) -> Result<(), Refusal> {
+        let target = match (position, self.targets(target)?) {
+            (InsertPosition::Inside, _) => target,
+            (InsertPosition::Before, (path, range)) => {
+                children_at(&self.nodes, &path)[range.start].id
+            }
+            (InsertPosition::After, (path, range)) => {
+                children_at(&self.nodes, &path)[range.end - 1].id
+            }
+        };
         if let (InsertPosition::Inside, Some(place)) = (position, self.self_closing(target)?) {
             return self.fill(place, text);
         }
@@ -1537,23 +1657,10 @@ impl Session {
     /// on them (`whole_lines`, M22). Refused when the target doesn't exist, or is a document's
     /// only root Element (an XML document always needs exactly one).
     fn delete_node(&mut self, target: NodeId) -> Result<(), Refusal> {
-        let mut parent_path = self.locate(target)?;
-        let node = node_at(&self.nodes, &parent_path);
-        let is_element = matches!(node.kind, NodeKind::Element { .. });
-        let index = parent_path.pop().expect("path to a Node is never empty");
+        let (parent_path, range) = self.targets(target)?;
+        self.check_root_stays(&parent_path, range.clone(), Reason::DeleteRoot)?;
 
-        if parent_path.is_empty() && is_element {
-            let root_elements = self
-                .nodes
-                .iter()
-                .filter(|n| matches!(n.kind, NodeKind::Element { .. }))
-                .count();
-            if root_elements <= 1 {
-                return Err(refusal(Reason::DeleteRoot));
-            }
-        }
-
-        let Extent { gone, span, .. } = self.extent(&parent_path, index);
+        let Extent { gone, span, .. } = self.extent(&parent_path, range);
         let edit = edit::apply_structural(
             &self.text,
             self.removable(&parent_path, span),
@@ -1568,10 +1675,29 @@ impl Session {
         Ok(())
     }
 
-    /// What goes with the child `index` when it is taken out.
-    fn extent(&self, parent_path: &[usize], index: usize) -> Extent {
+    /// Refuses with `reason` when no root Element would be left outside
+    /// `range`.
+    fn check_root_stays(
+        &self,
+        parent_path: &[usize],
+        range: Range<usize>,
+        reason: Reason,
+    ) -> Result<(), Refusal> {
+        let is_element = |node: &&Node| matches!(node.kind, NodeKind::Element { .. });
+        let taken = |nodes: &[Node]| nodes.iter().filter(is_element).count();
+        if parent_path.is_empty() {
+            let gone = taken(&self.nodes[range]);
+            if gone > 0 && gone == taken(&self.nodes) {
+                return Err(refusal(reason));
+            }
+        }
+        Ok(())
+    }
+
+    /// What goes with the children in `range` when they are taken out.
+    fn extent(&self, parent_path: &[usize], range: Range<usize>) -> Extent {
         let siblings = children_at(&self.nodes, parent_path);
-        let target = &siblings[index].span;
+        let (index, last) = (range.start, range.end - 1);
         let trails = edit::is_trailing_comment(siblings, index, &self.text);
         let leading_start = if trails && edit::is_blank(&siblings[index - 1]) {
             // A Trailing comment takes the blank before it instead.
@@ -1580,7 +1706,7 @@ impl Session {
             edit::widen_for_leading_comments(siblings, &self.text, index)
         };
         let (end, after) =
-            edit::widen_for_trailing_comment(siblings, &self.text, index, target.end);
+            edit::widen_for_trailing_comment(siblings, &self.text, last, siblings[last].span.end);
         // The blank lines after a Trailing comment belong to its owner.
         let span_end = match trails {
             true => end,
@@ -1589,7 +1715,11 @@ impl Session {
         let start = siblings[leading_start].span.start;
         Extent {
             gone: leading_start..after,
-            text: if trails { target.start } else { start }..end,
+            text: if trails {
+                siblings[index].span.start
+            } else {
+                start
+            }..end,
             span: start..span_end,
         }
     }
@@ -1607,10 +1737,9 @@ impl Session {
     /// own moves one level deeper, between the lines of the two tags; text,
     /// and anything inside a line, is wrapped in place.
     fn wrap(&mut self, target: NodeId, tag: String) -> Result<(), Refusal> {
-        let mut parent_path = self.locate(target)?;
+        let (parent_path, old_range) = self.targets(target)?;
         check_name(&tag)?;
-        let index = parent_path.pop().expect("path to a Node is never empty");
-        let old_range = index..index + 1;
+        let index = old_range.start;
         let targets = &children_at(&self.nodes, &parent_path)[old_range.clone()];
         let span = targets[0].span.start..targets[targets.len() - 1].span.end;
 
@@ -1728,82 +1857,20 @@ impl Session {
         Ok(())
     }
 
-    /// `Remark`: replaces the span from the first (lowest-index) target to
-    /// the last (highest-index) target with `<!--` + that slice's own
-    /// source text + `-->`. Runs through the structural-replace mechanism:
-    /// the new Comment gets a fresh id; the replaced Node(s)' own ids are
-    /// not reused (§Node identity, M6). Refused when `targets` is empty,
-    /// any id does not exist, the targets do not all share one parent, or
-    /// their indices (sorted) are not a contiguous run once any unnamed
-    /// hidden-whitespace sibling (W7) between them is tolerated — a host
-    /// can never name one, since it has no View row (M16) — or the range
-    /// is a top-level document's only root Element.
+    /// `Remark`: puts `<!--` and `-->` around the source text of the
+    /// targets. The new Comment gets a fresh id; those of the Nodes are not
+    /// used again (§Node identity). Refused when the targets are not side by
+    /// side, or are a document's only root Element, or hold a comment.
     fn remark(&mut self, targets: Vec<NodeId>) -> Result<(), Refusal> {
-        if targets.is_empty() {
-            return Err(refusal(Reason::Internal(
-                "Remark needs at least one target".into(),
-            )));
-        }
+        let (parent_path, range) = match targets[..] {
+            [target] => self.targets(target)?,
+            _ => self.adjacent(targets)?,
+        };
+        self.check_root_stays(&parent_path, range.clone(), Reason::RemarkRoot)?;
 
-        let mut parent_path: Option<Vec<usize>> = None;
-        let mut entries: Vec<(usize, Range<usize>, bool)> = Vec::with_capacity(targets.len());
-        for id in targets {
-            let mut path = self.locate(id)?;
-            let node = node_at(&self.nodes, &path);
-            let is_element = matches!(node.kind, NodeKind::Element { .. });
-            let span = node.span.clone();
-            let index = path.pop().expect("path to a Node is never empty");
-            match &parent_path {
-                None => parent_path = Some(path),
-                Some(p) if *p == path => {}
-                _ => {
-                    return Err(refusal(Reason::Internal(
-                        "Remark targets must be adjacent siblings".into(),
-                    )))
-                }
-            }
-            entries.push((index, span, is_element));
-        }
-        let parent_path = parent_path.expect("targets is non-empty, so the loop ran at least once");
-
-        entries.sort_by_key(|(index, _, _)| *index);
-        let min_index = entries[0].0;
-        let max_index = entries.last().expect("entries is non-empty").0;
-        // A hidden-whitespace sibling (W7) left unnamed between two named
-        // targets is tolerated, not a gap: View rows cannot show it (M16),
-        // so a host can never name it — it travels along anyway, since
-        // `apply_structural` below is given the whole `min_index..=
-        // max_index` range regardless of which indices in it were named.
-        let siblings = children_at(&self.nodes, &parent_path);
-        let named: std::collections::HashSet<usize> =
-            entries.iter().map(|(index, _, _)| *index).collect();
-        for (index, sibling) in siblings
-            .iter()
-            .enumerate()
-            .take(max_index + 1)
-            .skip(min_index)
-        {
-            if !named.contains(&index) && !edit::is_hidden_whitespace(sibling) {
-                return Err(refusal(Reason::Internal(
-                    "Remark targets must be adjacent siblings".into(),
-                )));
-            }
-        }
-
-        if parent_path.is_empty() && entries.iter().any(|(_, _, is_element)| *is_element) {
-            let root_elements = self
-                .nodes
-                .iter()
-                .filter(|n| matches!(n.kind, NodeKind::Element { .. }))
-                .count();
-            if root_elements <= 1 {
-                return Err(refusal(Reason::RemarkRoot));
-            }
-        }
-
-        let start = entries[0].1.start;
-        let end = entries.last().expect("entries is non-empty").1.end;
-        let inner = self.text[start..end].to_string();
+        let nodes = &children_at(&self.nodes, &parent_path)[range.clone()];
+        let span = nodes[0].span.start..nodes[nodes.len() - 1].span.end;
+        let inner = &self.text[span.clone()];
         if inner.contains("--") {
             return Err(refusal(Reason::RemarkComment));
         }
@@ -1811,16 +1878,44 @@ impl Session {
         let first_new_id = self.next_id;
         let edit = edit::apply_structural(
             &self.text,
-            start..end,
+            span,
             format!("<!--{inner}-->"),
             &self.nodes,
             &parent_path,
-            min_index..max_index + 1,
+            range.clone(),
             &mut self.next_id,
         )?;
-        let comment = first_new(&edit, min_index, first_new_id);
+        let comment = first_new(&edit, range.start, first_new_id);
         self.commit(edit, comment);
         Ok(())
+    }
+
+    /// The path of the parent of `targets` and which of its children they
+    /// are. Refused when there are none, or when they are not side by side
+    /// in one parent; hidden whitespace between them needs no naming, as it
+    /// has no row (M16).
+    fn adjacent(&self, targets: Vec<NodeId>) -> Result<(Vec<usize>, Range<usize>), Refusal> {
+        let refused = |why: &str| refusal(Reason::Internal(why.into()));
+        let apart = || refused("Remark targets must be adjacent siblings");
+        let mut parent_path: Option<Vec<usize>> = None;
+        let mut named = std::collections::BTreeSet::new();
+        for id in targets {
+            let mut path = self.locate(id)?;
+            named.insert(path.pop().expect("path to a Node is never empty"));
+            if *parent_path.get_or_insert_with(|| path.clone()) != path {
+                return Err(apart());
+            }
+        }
+        let (Some(parent_path), Some(&first), Some(&last)) =
+            (parent_path, named.first(), named.last())
+        else {
+            return Err(refused("Remark needs at least one target"));
+        };
+        let siblings = children_at(&self.nodes, &parent_path);
+        if !(first..=last).all(|i| named.contains(&i) || edit::is_hidden_whitespace(&siblings[i])) {
+            return Err(apart());
+        }
+        Ok((parent_path, first..last + 1))
     }
 
     /// `Unremark`: replaces the target Comment's whole span with its own
@@ -2338,11 +2433,27 @@ impl Session {
         Some(Selection {
             id,
             row: rows.iter().position(|row| row.node.id == id),
+            several: self.several_rows(rows),
             breadcrumb,
             detail: Detail {
                 body,
                 trailing_comment: self.trailing_comment_at(siblings, index),
             },
+        })
+    }
+
+    /// For the Snapshot: how many Nodes are selected, and their rows.
+    fn several_rows(&self, rows: &[view::Row]) -> Option<Several> {
+        let (parent_path, range) = self.several()?;
+        let siblings = children_at(&self.nodes, parent_path);
+        let (first, last) = (siblings[range.start].id, siblings[range.end - 1].id);
+        let start = rows.iter().position(|row| row.node.id == first)?;
+        let last = start + rows[start..].iter().position(|row| row.node.id == last)?;
+        let inside = rows[last + 1..].iter();
+        let inside = inside.take_while(|row| row.depth > rows[last].depth);
+        Some(Several {
+            count: range.filter(|&i| self.has_row(siblings, i)).count(),
+            rows: start..last + 1 + inside.count(),
         })
     }
 
@@ -2388,8 +2499,10 @@ impl Session {
     /// the clipboard itself. Not an Intent — `dispatch`'s
     /// `Result<(), Refusal>` has nowhere to carry the returned text.
     pub fn copy(&self, target: NodeId) -> Result<String, Refusal> {
-        let node = find(&self.nodes, target).ok_or_else(|| refusal(Reason::NoSuchNode))?;
-        Ok(self.text[node.span.clone()].to_string())
+        let (parent_path, range) = self.targets(target)?;
+        let targets = &children_at(&self.nodes, &parent_path)[range];
+        let span = targets[0].span.start..targets[targets.len() - 1].span.end;
+        Ok(self.text[span].to_string())
     }
 
     /// `Cut`: `DeleteNode`, and what it took out: the Node with its leading
@@ -2400,10 +2513,10 @@ impl Session {
             return Err(refusal(Reason::AcceptOrDeclineFirst));
         }
         self.check_applied()?;
-        let path = self.locate(target)?;
-        let (&index, parent_path) = path.split_last().expect("path to a Node is never empty");
-        let text = self.text[self.extent(parent_path, index).text].to_string();
+        let (parent_path, range) = self.targets(target)?;
+        let text = self.text[self.extent(&parent_path, range).text].to_string();
         self.delete_node(target)?;
+        self.anchor = None;
         Ok(text)
     }
 

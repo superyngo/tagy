@@ -6,7 +6,8 @@ use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyEventKind, KeyModifiers};
 use ratatui::layout::Size;
 use tagy_core::{DetailBody, Fold, InsertPosition, Intent, MoveDirection, NodeId};
 use tagy_core::{
-    RawPane, Reason, Refusal, RepairPane, SearchState, Selection, Session, Snapshot, ViewRow,
+    RawPane, Reason, Refusal, RepairPane, SearchState, Selection, Session, Several, Snapshot,
+    ViewRow,
 };
 
 use crate::field::{Field, Outcome, Target};
@@ -122,6 +123,11 @@ impl App {
         self.snapshot.selection.as_ref()
     }
 
+    /// While more than one Node is selected.
+    pub fn several(&self) -> Option<&Several> {
+        self.selection()?.several.as_ref()
+    }
+
     /// The selected row's fold state; `None` when it has nothing to open.
     pub fn fold(&self) -> Option<Fold> {
         self.held(self.selection()?.row?)?.fold
@@ -131,8 +137,9 @@ impl App {
         self.snapshot.rows.get(row.checked_sub(self.first)?)
     }
 
-    pub fn visible_rows(&self) -> impl Iterator<Item = &ViewRow> {
-        (self.top..self.top + self.page()).filter_map(|row| self.held(row))
+    /// Each with its number.
+    pub fn visible_rows(&self) -> impl Iterator<Item = (usize, &ViewRow)> {
+        (self.top..self.top + self.page()).filter_map(|row| Some((row, self.held(row)?)))
     }
 
     pub fn parent(&self) -> Option<NodeId> {
@@ -252,12 +259,27 @@ impl App {
             KeyCode::Char('z') => self.edit(Intent::Undo),
             KeyCode::Char('y') => self.edit(Intent::Redo),
             KeyCode::Char('/') => self.open_search(),
+            KeyCode::Char('e' | 'a') | KeyCode::Enter | KeyCode::Tab
+                if self.several().is_some() =>
+            {
+                self.notice = Some(self.tell(&Reason::OneNodeOnly));
+            }
             KeyCode::Char('e') | KeyCode::Enter if self.sees_selection() => {
                 let part = match self.focus {
                     Focus::Tree => 0,
                     Focus::Detail => self.part,
                 };
                 self.open_part(part);
+            }
+            KeyCode::Up | KeyCode::Down
+                if self.focus == Focus::Tree
+                    && self.sees_selection()
+                    && key.modifiers.contains(KeyModifiers::SHIFT) =>
+            {
+                self.edit(Intent::ExtendSelection(match key.code {
+                    KeyCode::Up => MoveDirection::Up,
+                    _ => MoveDirection::Down,
+                }));
             }
             code => match self.focus {
                 Focus::Tree => self.on_tree_key(code),
@@ -529,7 +551,7 @@ impl App {
     }
 
     fn on_field_key(&mut self, key: KeyEvent) {
-        let element = self.is_element();
+        let element = self.is_element() && self.several().is_none();
         let Some(field) = &mut self.field else {
             return;
         };
@@ -733,7 +755,8 @@ impl App {
             return false;
         };
         let id = selection.id;
-        let comment = matches!(selection.detail.body, DetailBody::Comment { .. });
+        let comment = selection.several.is_none()
+            && matches!(selection.detail.body, DetailBody::Comment { .. });
         match code {
             KeyCode::Char('a') => self.open_insert(id, ""),
             KeyCode::Char('d') | KeyCode::Delete => self.edit(Intent::DeleteNode(id)),
@@ -776,7 +799,8 @@ impl App {
     /// After the selected Node; inside the root Element, which can have no
     /// Element beside it.
     fn open_insert(&mut self, id: NodeId, text: &str) {
-        let place = if self.parent().is_none() && self.is_element() {
+        let only_root = self.parent().is_none() && self.several().is_none();
+        let place = if only_root && self.is_element() {
             InsertPosition::Inside
         } else {
             InsertPosition::After
@@ -979,6 +1003,13 @@ impl App {
 
         let width = self.areas.as_ref().and_then(|areas| areas.detail);
         self.detail = match (self.selection(), width) {
+            (
+                Some(Selection {
+                    several: Some(several),
+                    ..
+                }),
+                Some(_),
+            ) => ui::several_view((self.texts.selected)(several.count), &self.palette),
             (Some(selection), Some(area)) => ui::detail_view(
                 &selection.detail,
                 area.width - 1,
@@ -1246,15 +1277,15 @@ pub mod tests {
         let mut app = app(xml, 80, 24);
         let closed = |app: &App| {
             let mut rows = app.visible_rows();
-            let row = rows.find(|row| row.fold == Some(Fold::Collapsed));
-            row.map(|row| row.id)
+            let row = rows.find(|row| row.1.fold == Some(Fold::Collapsed));
+            row.map(|row| row.1.id)
         };
         while let Some(id) = closed(&app) {
             app.select(id);
             app.toggle();
         }
-        let found = app.visible_rows().find(|row| row.text == text);
-        let id = found.unwrap_or_else(|| panic!("no row {text:?}")).id;
+        let found = app.visible_rows().find(|row| row.1.text == text);
+        let id = found.unwrap_or_else(|| panic!("no row {text:?}")).1.id;
         app.select(id);
         app
     }
@@ -1608,6 +1639,55 @@ pub mod tests {
         );
     }
 
+    fn shift(app: &mut App, codes: &[KeyCode]) {
+        for &code in codes {
+            app.on_key(KeyEvent::new(code, KeyModifiers::SHIFT));
+        }
+    }
+
+    #[test]
+    fn several_nodes_are_selected_and_changed_together() {
+        let count = |app: &App| app.several().map(|several| several.count);
+        let mut app = app_at(LINES, "a");
+        shift(&mut app, &[Down, Down, Down, Up]);
+        assert_eq!((count(&app), label(&app)), (Some(2), "b"));
+        for key in [Enter, Tab, Char('e'), Char('a'), Char('K'), Char('T')] {
+            press(&mut app, &[key]);
+            let notice = app.notice.take().unwrap();
+            assert!(notice.contains("one Node only"), "{notice}");
+            assert_eq!((count(&app), app.focus), (Some(2), Focus::Tree));
+            assert!(app.field.is_none());
+        }
+        press(&mut app, &[Char('c')]);
+        assert_eq!(app.to_clipboard.take().as_deref(), Some("<a/>\n  <b/>"));
+        press(&mut app, &[Char('t'), Char('w'), Enter]);
+        let wrapped = LINES.replace("<a/>\n  <b/>", "<w>\n    <a/>\n    <b/>\n  </w>");
+        assert_eq!(app.session.serialize(), wrapped);
+        assert_eq!((count(&app), label(&app)), (None, "w"));
+        press(&mut app, &[Char('z'), Home, Down]);
+        shift(&mut app, &[Down]);
+        // What was copied goes after them; inside is no place.
+        press(&mut app, &[Char('v'), Tab]);
+        let target = &app.field.as_ref().unwrap().target;
+        assert_eq!(target, &Target::Insert(InsertPosition::Before));
+        press(&mut app, &[Tab, Enter]);
+        assert_eq!(
+            app.session.serialize(),
+            LINES.replace("<b/>", "<b/>\n  <a/>\n  <b/>")
+        );
+        press(&mut app, &[Char('z'), Home, Down]);
+        shift(&mut app, &[Down]);
+        press(&mut app, &[Char('d')]);
+        assert_eq!(
+            app.session.serialize(),
+            LINES.replace("  <a/>\n  <b/>\n", "")
+        );
+        press(&mut app, &[Char('z'), Home, Down]);
+        shift(&mut app, &[Down]);
+        press(&mut app, &[Up]);
+        assert_eq!(count(&app), None, "a move ends it");
+    }
+
     #[test]
     fn a_question_mark_opens_the_list_of_keys() {
         let mut app = app(TEN, 80, 14); // 10 rows of content
@@ -1690,8 +1770,9 @@ pub mod tests {
 
     #[test]
     fn the_filter_goes_on_and_off_in_the_bar_and_the_tree() {
-        let texts =
-            |app: &App| -> Vec<String> { app.visible_rows().map(|row| row.text.clone()).collect() };
+        let texts = |app: &App| -> Vec<String> {
+            app.visible_rows().map(|row| row.1.text.clone()).collect()
+        };
         let mut app = app(FRUIT, 80, 24);
         let all = texts(&app);
         press(&mut app, &[Char('f')]);

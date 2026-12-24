@@ -106,6 +106,10 @@ pub struct Texts {
     pub apply_or_drop: &'static str,
     pub check: &'static str,
     pub cut: &'static str,
+    pub select: &'static str,
+    pub cut_node: &'static str,
+    pub copy_node: &'static str,
+    pub wrap_node: &'static str,
     pub copy: &'static str,
     pub raw_apply: &'static str,
     pub raw_save: &'static str,
@@ -115,13 +119,14 @@ pub struct Texts {
 
     // With something in them.
     pub errors: fn(usize) -> String,
+    pub selected: fn(usize) -> String,
     pub not_saved: fn(&str) -> String,
     pub no_folder: fn(&str) -> String,
     pub terminal_error: fn(&str) -> String,
     pub large: fn(&str, u64) -> String,
 
     /// The list of all keys: the key, and what it does.
-    pub tree_keys: [(&'static str, &'static str); 32],
+    pub tree_keys: [(&'static str, &'static str); 33],
     /// Those of the Raw pane, where every letter is typed.
     pub raw_pane_keys: [(&'static str, &'static str); 15],
 }
@@ -221,12 +226,17 @@ static ENGLISH: Texts = Texts {
     apply_or_drop: "esc apply or drop changes",
     check: "ctrl+s check",
     cut: "ctrl+x cut",
+    select: "shift+↑↓ select",
+    cut_node: "X cut",
+    copy_node: "c copy",
+    wrap_node: "t wrap",
     copy: "alt+w copy",
     raw_apply: "ctrl+s apply and save",
     raw_save: "ctrl+s save",
     raw_undo: "ctrl+z undo",
     raw_keys: "f1 keys",
     raw_quit: "ctrl+c quit",
+    selected: |n| format!("{n} selected"),
     errors: |n| format!(" {n} ERRORS AND THE PROPOSED CHANGES"),
     not_saved: |why| format!("not saved: {why}"),
     no_folder: |why| format!("cannot write in its folder: {why}"),
@@ -236,6 +246,7 @@ static ENGLISH: Texts = Texts {
     },
     tree_keys: [
         ("↑ ↓  k j", "move; in the Detail panel, choose a line"),
+        ("shift+↑  shift+↓", "select several Nodes side by side"),
         ("PgUp PgDn  Home End  g G", "a page up, down; first, last"),
         ("→ l", "open; if open, go to the first child"),
         ("← h", "close; if closed, go to the parent"),
@@ -382,12 +393,17 @@ static CHINESE: Texts = Texts {
     apply_or_drop: "esc 套用或捨棄修改",
     check: "ctrl+s 檢查",
     cut: "ctrl+x 剪下",
+    select: "shift+↑↓ 選取",
+    cut_node: "X 剪下",
+    copy_node: "c 複製",
+    wrap_node: "t 包進標籤",
     copy: "alt+w 複製",
     raw_apply: "ctrl+s 套用並存檔",
     raw_save: "ctrl+s 存檔",
     raw_undo: "ctrl+z 復原",
     raw_keys: "f1 按鍵",
     raw_quit: "ctrl+c 離開",
+    selected: |n| format!("已選取 {n} 個"),
     errors: |n| format!(" {n} 個錯誤和建議的修改"),
     not_saved: |why| format!("沒有存檔：{why}"),
     no_folder: |why| format!("無法寫入檔案所在的資料夾：{why}"),
@@ -397,6 +413,7 @@ static CHINESE: Texts = Texts {
     },
     tree_keys: [
         ("↑ ↓  k j", "移動；在詳細資料裡是選擇一行"),
+        ("shift+↑  shift+↓", "選取多個相鄰的節點"),
         (
             "PgUp PgDn  Home End  g G",
             "上一頁、下一頁；第一個、最後一個",

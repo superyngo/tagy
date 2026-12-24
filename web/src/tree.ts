@@ -16,6 +16,7 @@ const LONGEST_TEXT = 1000;
 export class Tree {
   readonly element = el("div", {
     role: "tree",
+    "aria-multiselectable": "true",
     tabindex: 0,
     "aria-label": () => STRINGS.documentTree,
     class: "group/tree relative min-h-0 flex-1 overflow-auto bg-panel outline-none",
@@ -29,7 +30,8 @@ export class Tree {
   private total = 0;
   private first = 0;
   private held: ViewRow[] = [];
-  private selected: { id: NodeId; row: number } | null = null;
+  /** `to`: the row after the last one that is selected; `from` is not `row` only with several. */
+  private selected: { id: NodeId; row: number; from: number; to: number } | null = null;
 
   constructor(private readonly snapshot: (from: number, to: number) => Snapshot) {
     this.space.append(this.layer);
@@ -71,7 +73,8 @@ export class Tree {
         top = this.reach(row);
         follow = true;
       }
-      this.selected = { id: selection.id, row };
+      const { start: from, end: to } = selection.several?.rows ?? { start: row, end: row + 1 };
+      this.selected = { id: selection.id, row, from, to };
     } else {
       this.selected = null;
       follow = false;
@@ -122,7 +125,12 @@ export class Tree {
     const deepest = this.held.reduce((most, row) => Math.max(most, row.depth), 0);
     this.space.style.height = `${Math.min(this.total * ROW, HIGHEST)}px`;
     this.space.style.minWidth = `${deepest * STEP + LEAST_TEXT}px`;
-    this.layer.replaceChildren(...this.held.map((row) => drawRow(row, row.id === this.selected?.id)));
+    this.layer.replaceChildren(...this.held.map((row, index) => {
+      const at = this.first + index;
+      const { selected } = this;
+      const isSelected = selected !== null && selected.from <= at && at < selected.to;
+      return drawRow(row, isSelected, row.id === selected?.id);
+    }));
     if (this.selected && this.held.some((row) => row.id === this.selected!.id)) {
       this.element.setAttribute("aria-activedescendant", `row-${this.selected.id}`);
     } else {
@@ -151,7 +159,8 @@ export class Tree {
   }
 }
 
-function drawRow(row: ViewRow, selected: boolean): HTMLElement {
+/** `current`: the one that the keys move from. */
+function drawRow(row: ViewRow, selected: boolean, current: boolean): HTMLElement {
   const [before, after, color, shows] = frame(row);
   const text = el("span", { class: "truncate font-mono" }, before);
   let at = 0;
@@ -172,8 +181,9 @@ function drawRow(row: ViewRow, selected: boolean): HTMLElement {
       "data-id": row.id,
       "aria-level": row.depth + 1,
       "aria-selected": String(selected),
+      "data-current": current,
       class:
-        `group/row flex h-5 cursor-default items-center gap-1 rounded-control pr-1 text-body select-none hover:bg-hover aria-selected:bg-selected -outline-offset-2 outline-accent group-focus-visible/tree:aria-selected:outline-2 ${color}`,
+        `group/row flex h-5 cursor-default items-center gap-1 rounded-control pr-1 text-body select-none hover:bg-hover aria-selected:bg-selected -outline-offset-2 outline-accent group-focus-visible/tree:data-current:outline-2 ${color}`,
       style: `padding-left:${row.depth * STEP + 4}px`,
     },
     el(
@@ -191,7 +201,7 @@ function drawRow(row: ViewRow, selected: boolean): HTMLElement {
     el("span", {
       "data-menu": "⋮",
       "aria-hidden": "true",
-      class: `sticky right-0 ${MENU} group-hover/row:visible group-aria-selected/row:visible`,
+      class: `sticky right-0 ${MENU} group-hover/row:visible group-data-current/row:visible`,
     }),
   );
   return element;

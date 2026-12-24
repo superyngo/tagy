@@ -1521,6 +1521,26 @@ fn random_intent(session: &Session, random: &mut Random) -> Intent {
     }
 }
 
+/// Selects some Nodes side by side, for an Intent that acts on them all.
+fn several_intent(session: &mut Session, random: &mut Random) -> Intent {
+    let all = rows(session);
+    let start = all[random.below(all.len())].id;
+    session.dispatch(Intent::SelectNode(start)).unwrap();
+    let direction = [MoveDirection::Up, MoveDirection::Down][random.below(2)];
+    for _ in 0..random.below(4) {
+        session
+            .dispatch(Intent::ExtendSelection(direction))
+            .unwrap();
+    }
+    let id = selected(session).unwrap();
+    match random.below(6) {
+        0 => Intent::DeleteNode(id),
+        1 => Intent::Remark(vec![id]),
+        2 => Intent::InsertNode(id, [Before, After][random.below(2)], "<i>\n</i>".into()),
+        _ => Intent::Wrap(id, "several".into()),
+    }
+}
+
 #[test]
 fn a_long_random_sequence_undoes_to_the_start_and_redoes_to_the_end() {
     for seed in 1..=10 {
@@ -1529,8 +1549,11 @@ fn a_long_random_sequence_undoes_to_the_start_and_redoes_to_the_end() {
         let r = id(&session, "r");
         session.dispatch(Intent::SelectNode(r)).unwrap();
         let mut texts = vec![session.serialize()];
-        for _ in 0..300 {
-            let intent = random_intent(&session, &mut random);
+        for _ in 0..400 {
+            let intent = match random.below(4) {
+                0 => several_intent(&mut session, &mut random),
+                _ => random_intent(&session, &mut random),
+            };
             let before = session.serialize();
             let could_undo = session.snapshot(0..0).can_undo;
             if session.dispatch(intent.clone()).is_err() {
@@ -1581,4 +1604,217 @@ fn the_detail_panel_follows_an_undone_edit() {
             attributes: vec![]
         }
     );
+}
+
+// --- Several Nodes ----------------------------------------------------------
+
+const LIST: &str = "<r>\n  <!--one-->\n  <a/> <!--side-->\n  <b>\n    <c/>\n  </b>\n\n  <d/>\n  text\n  <e/>\n</r>\n";
+
+fn load_list() -> Session {
+    let mut session = load(LIST);
+    let r = id(&session, "r");
+    session.dispatch(Intent::ToggleCollapse(r)).unwrap();
+    session
+}
+
+/// Selects from the row `from` to the row `to`.
+fn select_from(session: &mut Session, from: &str, to: &str) -> NodeId {
+    select(session, from);
+    let to = id(session, to);
+    session.dispatch(Intent::SelectTo(to)).unwrap();
+    selected(session).unwrap()
+}
+
+/// How many are selected, and the texts of their rows.
+fn several(session: &Session) -> Option<(usize, Vec<String>)> {
+    let snapshot = session.snapshot(0..usize::MAX);
+    let several = snapshot.selection?.several?;
+    let rows = &snapshot.rows[several.rows];
+    Some((
+        several.count,
+        rows.iter().map(|r| r.text.trim().to_string()).collect(),
+    ))
+}
+
+fn extend(session: &mut Session, direction: MoveDirection, times: usize) {
+    for _ in 0..times {
+        session
+            .dispatch(Intent::ExtendSelection(direction))
+            .unwrap();
+    }
+}
+
+#[test]
+fn a_selection_grows_shrinks_and_turns_over_among_siblings() {
+    use MoveDirection::{Down, Up};
+    let list = |names: &[&str]| names.iter().map(|n| n.to_string()).collect::<Vec<_>>();
+    let mut session = load_list();
+    let r = id(&session, "r");
+    select(&mut session, "b");
+    assert_eq!(several(&session), None);
+    extend(&mut session, Down, 1);
+    assert_eq!(several(&session), Some((2, list(&["b", "c", "d"]))));
+    extend(&mut session, Down, 9);
+    assert_eq!(
+        several(&session),
+        Some((4, list(&["b", "c", "d", "text", "e"]))),
+        "stops at the last"
+    );
+    extend(&mut session, Up, 3);
+    assert_eq!(
+        (several(&session), selected_row(&session)),
+        (None, "b".into())
+    );
+    extend(&mut session, Up, 1);
+    assert_eq!(several(&session), Some((2, list(&["a", "b", "c"]))));
+    extend(&mut session, Up, 5);
+    assert_eq!(several(&session).unwrap().0, 3);
+
+    let d = id(&session, "d");
+    session.dispatch(Intent::SelectTo(d)).unwrap();
+    assert_eq!(several(&session), Some((2, list(&["b", "c", "d"]))));
+    // Something inside a sibling means that sibling.
+    select(&mut session, "d");
+    let c = id(&session, "c");
+    session.dispatch(Intent::SelectTo(c)).unwrap();
+    assert_eq!(several(&session), Some((2, list(&["b", "c", "d"]))));
+    // Another parent: refused, and nothing changes.
+    let refused = session.dispatch(Intent::SelectTo(r)).unwrap_err();
+    assert_eq!(
+        refused.reason.to_string(),
+        "only Nodes side by side in one parent can be selected together"
+    );
+    assert_eq!(several(&session).unwrap().0, 2);
+    // Any other move ends it.
+    session.dispatch(Intent::SelectNode(c)).unwrap();
+    assert_eq!(several(&session), None);
+}
+
+#[test]
+fn an_edit_acts_on_all_selected_nodes() {
+    type Act = fn(&mut Session, NodeId) -> Option<String>;
+    let send = |session: &mut Session, intent: Intent| {
+        session.dispatch(intent).unwrap();
+        None
+    };
+    let check = |act: &dyn Fn(&mut Session, NodeId) -> Option<String>, expected: &str| {
+        let mut texts = Vec::new();
+        for (from, to) in [("a", "b"), ("b", "a")] {
+            let mut session = load_list();
+            let id = select_from(&mut session, from, to);
+            let before = state(&session);
+            texts.push(act(&mut session, id));
+            assert_eq!(session.serialize(), expected);
+            assert_eq!(several(&session), None);
+            selected_row(&session);
+            session.dispatch(Intent::Undo).unwrap();
+            assert_eq!(state(&session), before);
+        }
+        assert_eq!(texts[0], texts[1]);
+        texts.remove(0)
+    };
+    let rest = "<r>\n  <d/>\n  text\n  <e/>\n</r>\n";
+    check(&|s, id| send(s, Intent::DeleteNode(id)), rest);
+    let cut: Act = |s, id| Some(s.cut(id).unwrap());
+    assert_eq!(
+        check(&cut, rest).unwrap(),
+        "<!--one-->\n  <a/> <!--side-->\n  <b>\n    <c/>\n  </b>"
+    );
+    check(
+        &|s, id| send(s, Intent::Wrap(id, "w".into())),
+        "<r>\n  <!--one-->\n  <w>\n    <a/> <!--side-->\n    <b>\n      <c/>\n    </b>\n  </w>\n\n  <d/>\n  text\n  <e/>\n</r>\n",
+    );
+    check(
+        &|s, id| send(s, Intent::InsertNode(id, Before, "<n/>".into())),
+        &LIST.replace("  <!--one-->", "  <n/>\n  <!--one-->"),
+    );
+    check(
+        &|s, id| send(s, Intent::InsertNode(id, After, "<n/>".into())),
+        &LIST.replace("  </b>\n", "  </b>\n  <n/>\n"),
+    );
+
+    let mut session = load_list();
+    let id_b = select_from(&mut session, "a", "b");
+    assert_eq!(
+        session.copy(id_b).unwrap(),
+        "<a/> <!--side-->\n  <b>\n    <c/>\n  </b>"
+    );
+    // A comment is between them.
+    let refused = session.dispatch(Intent::Remark(vec![id_b])).unwrap_err();
+    assert!(refused
+        .reason
+        .to_string()
+        .contains("already holds a comment"));
+    assert_eq!(several(&session).unwrap().0, 2, "a refusal keeps them");
+    let id_e = select_from(&mut session, "b", "e");
+    session.dispatch(Intent::Remark(vec![id_e])).unwrap();
+    assert_eq!(
+        session.serialize(),
+        LIST.replace("<b>", "<!--<b>").replace("<e/>", "<e/>-->")
+    );
+}
+
+#[test]
+fn what_works_on_one_node_is_refused_for_several() {
+    let mut session = load_list();
+    let b = select_from(&mut session, "a", "b");
+    let d = id(&session, "d");
+    for intent in [
+        Intent::Move(b, MoveDirection::Down),
+        Intent::MoveTo(b, d, After),
+        Intent::Unwrap(b),
+        Intent::Unremark(b),
+        Intent::InsertNode(b, Inside, "<n/>".into()),
+    ] {
+        let refused = session.dispatch(intent).unwrap_err();
+        assert!(refused.reason.to_string().contains("one Node only"));
+        assert_eq!(several(&session).unwrap().0, 2);
+    }
+    assert_eq!(session.serialize(), LIST);
+}
+
+#[test]
+fn the_root_element_stays_whatever_is_selected_with_it() {
+    let text = "<!--a-->\n<r/>\n<!--b-->\n";
+    let mut session = load(text);
+    let b = select_from(&mut session, "a", "b");
+    for intent in [Intent::DeleteNode(b), Intent::Remark(vec![b])] {
+        let refused = session.dispatch(intent).unwrap_err();
+        assert!(refused.reason.to_string().contains("only root Element"));
+    }
+    assert!(session.cut(b).is_err());
+    assert_eq!(several(&session).unwrap().0, 3);
+    session.dispatch(Intent::Wrap(b, "w".into())).unwrap();
+    assert_eq!(
+        session.serialize(),
+        "<w>\n  <!--a-->\n  <r/>\n  <!--b-->\n</w>\n"
+    );
+}
+
+#[test]
+fn hidden_nodes_are_not_selected_unseen() {
+    // Hidden comments go along as they do with one Node, but do not count.
+    let mut session = load("<r>\n  <a/>\n  <!--c-->\n  <b/>\n  <d/>\n</r>");
+    session.dispatch(Intent::ToggleComments).unwrap();
+    select(&mut session, "a");
+    extend(&mut session, MoveDirection::Down, 1);
+    assert_eq!(several(&session), Some((2, vec!["a".into(), "b".into()])));
+    let b = selected(&session).unwrap();
+    session.dispatch(Intent::DeleteNode(b)).unwrap();
+    assert_eq!(session.serialize(), "<r>\n  <d/>\n</r>");
+
+    // With the Filter on, `b` cannot be seen between the two.
+    let mut session = load("<r><a k='x'/><b/><c k='x'/><d k='x'/></r>");
+    session.dispatch(Intent::Search("x".into())).unwrap();
+    session.dispatch(Intent::ToggleFilter).unwrap();
+    select(&mut session, "a k=\"x\"");
+    let refused = session.dispatch(Intent::ExtendSelection(MoveDirection::Down));
+    let reason = refused.unwrap_err().reason.to_string();
+    assert!(reason.contains("end the filter first"), "{reason}");
+    select(&mut session, "c k=\"x\"");
+    extend(&mut session, MoveDirection::Down, 1);
+    assert_eq!(several(&session).unwrap().0, 2);
+    let d = selected(&session).unwrap();
+    session.dispatch(Intent::DeleteNode(d)).unwrap();
+    assert_eq!(session.serialize(), "<r><a k='x'/><b/></r>");
 }

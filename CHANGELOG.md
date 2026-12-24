@@ -4,6 +4,7 @@
 
 ### 2026-12-24
 
+- feat: select several Nodes side by side, to cut, copy, delete, wrap or remark them together (XML editing plan, task 6)
 - feat: cut a Node with its comments, by `X`, the menu or `Cmd+X` (XML editing plan, task 5)
 - feat: a text of only white space shows signs instead of an empty row (XML editing plan, task 4)
 - docs: a visit while a new build goes public can fail once (O67)

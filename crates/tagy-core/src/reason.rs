@@ -38,6 +38,8 @@ pub enum Reason {
     NothingToRedo,
     NoMatch,
     EndFilterFirst,
+    OneNodeOnly,
+    OtherParent,
     // What a Node can hold.
     CdataEnd,
     WriteLt,
@@ -139,6 +141,14 @@ impl Reason {
             Self::EndFilterFirst => both(
                 "end the filter first: this could pass Nodes it hides",
                 "請先結束篩選：移動時可能會越過被隱藏的節點",
+            ),
+            Self::OneNodeOnly => both(
+                "this works with one Node only, and several are selected",
+                "這個動作一次只能用在一個節點，現在選取了多個",
+            ),
+            Self::OtherParent => both(
+                "only Nodes side by side in one parent can be selected together",
+                "只能一起選取同一層中相鄰的節點",
             ),
             Self::CdataEnd => both(
                 "a CDATA section's content cannot contain ']]>'",

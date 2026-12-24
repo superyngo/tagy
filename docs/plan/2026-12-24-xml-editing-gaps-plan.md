@@ -78,7 +78,7 @@ Each ends with its tests, documents and one commit.
       *Page `10`, approved 2026-12-24. Rows of only spaces show signs (`↵`, `→`, `·`), in both hosts.*
 - [x] **5. Cut.** Rule 1, `X`, the menu item, the system's keys. Verify: cut and paste to another parent keeps the
       comments and looks hand-written, in both hosts and both browsers.
-- [ ] **6. Several Nodes.** The selection in the **Session** and the **Snapshot**; copy, cut, delete, wrap and
+- [x] **6. Several Nodes.** The selection in the **Session** and the **Snapshot**; copy, cut, delete, wrap and
       **Remark** for it; the keys and the mouse. Verify: tests for each action, with the **Filter** on, with hidden
       **Comments**, and undo; by hand in `tmux`.
 - [ ] **7. An Attribute on a text.** Both hosts. Verify: a test in each.

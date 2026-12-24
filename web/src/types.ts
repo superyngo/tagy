@@ -10,6 +10,8 @@ export type MoveDirection = "Up" | "Down";
 // Typing and moving the caret in the Raw pane are `Session.editBuffer` and `Session.moveCaret`.
 export type Intent =
   | { SelectNode: NodeId }
+  | { ExtendSelection: MoveDirection }
+  | { SelectTo: NodeId }
   | { ToggleCollapse: NodeId }
   | "ExpandAll"
   | "CollapseAll"
@@ -84,8 +86,15 @@ export type ViewRowKind = "Element" | { Text: { cdata: boolean } } | "Comment" |
 export interface Selection {
   id: NodeId;
   row: number | null;
+  several: Several | null;
   breadcrumb: Crumb[];
   detail: Detail;
+}
+
+/** Selected Nodes side by side; `rows` counts all rows, with those inside them. */
+export interface Several {
+  count: number;
+  rows: Range;
 }
 
 export interface Crumb {

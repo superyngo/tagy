@@ -640,6 +640,79 @@ for (const name of Object.keys(BROWSERS) as Name[]) {
         await page.close();
       });
 
+      await t.step("several Nodes, by key and by mouse", async () => {
+        const all = "<r>\n  <a/>\n  <b>\n    <c/>\n  </b>\n  <d/>\n  <e/>\n</r>\n";
+        const page = await visit(browser);
+        await open(page, await onDisk("several.xml", all));
+        await waitStatus(page, "opened");
+        const marked = async () => (await rows(page)).filter((row) => row.startsWith("*")).join("").replace("▾", "");
+        const panel = () => text(page, "[role=listbox]");
+        const isWhole = () => page.$eval("[role=tree]", (tree) => tree.querySelectorAll("[data-current]").length === 1);
+
+        await clickRow(page, "<a>");
+        await chord(page, "Shift", "ArrowDown");
+        assert.equal(await marked(), "*<a>*<b>*<c>");
+        assert.equal(await panel(), "2 selected");
+        assert(await isWhole());
+        await chord(page, "Shift", "ArrowDown");
+        await chord(page, "Shift", "ArrowUp");
+        assert.equal(await marked(), "*<a>*<b>*<c>");
+        // What one Node only can do says so.
+        for (const key of ["K", "a", "Enter"]) {
+          await press(page, key);
+          await waitStatus(page, "one Node only");
+          await press(page, "Shift");
+        }
+        assert.equal(await page.$("textarea"), null);
+
+        const shiftClick = async (label: string) => {
+          await page.keyboard.down("Shift");
+          await clickRow(page, label);
+          await page.keyboard.up("Shift");
+        };
+        await clickRow(page, "<d>");
+        await shiftClick("<a>");
+        assert.equal(await marked(), "*<a>*<b>*<c>*<d>");
+        await shiftClick("<e>");
+        assert.equal(await marked(), "*<d>*<e>", "from where it began");
+        await shiftClick("<c>");
+        assert.equal(await marked(), "*<b>*<c>*<d>", "what holds it");
+        await shiftClick("<r>");
+        await waitStatus(page, "side by side");
+        assert.equal(await marked(), "*<b>*<c>*<d>");
+
+        // A menu on any of them is for all; its Unwrap is off.
+        const row = (await page.$('xpath/.//*[@role="treeitem"][contains(., "<c>")]'))!;
+        await row.click({ button: "right" });
+        assert.equal(await marked(), "*<b>*<c>*<d>");
+        await choose(page, "Unwrap");
+        await waitStatus(page, "one Node only");
+        await (await page.$("[data-current] [data-menu]"))!.click();
+        await choose(page, "Wrap");
+        await type(page, "w");
+        await press(page, "Enter");
+        const wrapped = "<r>\n  <a/>\n  <w>\n    <b>\n      <c/>\n    </b>\n    <d/>\n  </w>\n  <e/>\n</r>\n";
+        assert.equal(await saved(page, "several.xml"), wrapped);
+        assert.equal(await marked(), "*<w>");
+        await press(page, "z");
+
+        await clickRow(page, "<b>");
+        await chord(page, "Shift", "ArrowDown");
+        await press(page, "X");
+        await waitStatus(page, "cut: v inserts it");
+        await clickRow(page, "<e>");
+        await press(page, "v", "Enter");
+        assert.equal(
+          await saved(page, "several.xml"),
+          "<r>\n  <a/>\n  <e/>\n  <b>\n    <c/>\n  </b>\n  <d/>\n</r>\n",
+        );
+        await clickRow(page, "<a>");
+        await chord(page, "Shift", "ArrowDown");
+        await press(page, "ArrowDown");
+        assert.equal(await marked(), "*<b>", "a move ends it");
+        await page.close();
+      });
+
       await t.step("a text of only white space shows signs", async () => {
         const page = await visit(browser);
         await open(page, await onDisk("space.xml", `<r xml:space="preserve">\r\n\t <a/> <b/></r>`));

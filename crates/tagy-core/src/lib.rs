@@ -15,5 +15,6 @@ pub use session::{
 };
 pub use snapshot::{
     Crumb, DeclarationKind, Detail, DetailBody, Fold, NodeId, RawLine, RawPane, RepairPane,
-    RepairRow, SearchState, Selection, Snapshot, TextError, TrailingComment, ViewRow, ViewRowKind,
+    RepairRow, SearchState, Selection, Several, Snapshot, TextError, TrailingComment, ViewRow,
+    ViewRowKind,
 };

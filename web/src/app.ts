@@ -291,7 +291,11 @@ function refresh(follow = false): void {
   if (!field) showDetail();
 }
 
-const parts = () => snapshot?.selection && snapshot.selection.row !== null ? partsOf(snapshot.selection.detail) : [];
+/** Whether the selected Node has a row: not when the Filter found nothing. */
+const isSeen = () => snapshot?.selection != null && snapshot.selection.row !== null;
+const several = () => snapshot?.selection?.several ?? null;
+/** Of one Node; several have none. */
+const parts = () => isSeen() && !several() ? partsOf(snapshot!.selection!.detail) : [];
 
 function showDetail(): void {
   const { scrollTop } = detail;
@@ -301,6 +305,9 @@ function showDetail(): void {
   else {
     const at = field?.part ? { part: field.part, element: field.box.element } : null;
     detail.replaceChildren(...(count ? drawDetail(snapshot!.selection!.detail, chosen, at) : []));
+    if (several()) {
+      detail.append(el("div", { class: "px-1 py-0.5 text-label text-muted" }, STRINGS.selected(several()!.count)));
+    }
   }
   detail.scrollTop = scrollTop;
   if (count && !field) detail.setAttribute("aria-activedescendant", `part-${chosen}`);
@@ -436,8 +443,9 @@ function openField(
   content: string,
   { id = snapshot!.selection!.id, isNew = false } = {},
 ): void {
-  const isElement = "Element" in snapshot!.selection!.detail.body;
-  const { label } = pathOf(snapshot!.selection!).at(-1)!;
+  const all = several();
+  const isElement = "Element" in snapshot!.selection!.detail.body && !all;
+  const label = all ? STRINGS.selected(all.count) : pathOf(snapshot!.selection!).at(-1)!.label;
   const box = new Field({
     target,
     id,
@@ -518,7 +526,8 @@ function editPart(part: Part): void {
 /** After the selected Node; inside the root Element, which can have no Element beside it. */
 function insert(markup: string): void {
   const { breadcrumb, detail: { body } } = snapshot!.selection!;
-  openField({ Insert: breadcrumb.length === 1 && "Element" in body ? "Inside" : "After" }, null, markup);
+  const inside = breadcrumb.length === 1 && "Element" in body && !several();
+  openField({ Insert: inside ? "Inside" : "After" }, null, markup);
 }
 
 /** The Node's text, kept for `v`. `cut`: the Node goes. */
@@ -565,11 +574,14 @@ const NODE: Record<string, (id: NodeId) => void> = {
   v: () => copied === null ? tell(STRINGS.nothingCopied) : insert(copied),
   d: (id) => send({ DeleteNode: id }),
 };
-const isComment = () => "Comment" in snapshot!.selection!.detail.body;
+const isComment = () => !several() && "Comment" in snapshot!.selection!.detail.body;
+/** Those of `NODE` that several Nodes cannot do together. */
+const FOR_ONE = "eaTKJ";
 
 function onNode(key: string): boolean {
-  if (!Object.hasOwn(NODE, key) || !parts().length) return false;
-  NODE[key](snapshot!.selection!.id);
+  if (!Object.hasOwn(NODE, key) || !isSeen()) return false;
+  if (several() && FOR_ONE.includes(key)) tell(STRINGS.oneNodeOnly, true);
+  else NODE[key](snapshot!.selection!.id);
   return true;
 }
 
@@ -600,7 +612,12 @@ type Point = { x: number; y: number };
 
 function nodeMenu(at: Point): void {
   const { menu } = STRINGS;
-  const item = (key: string, label: string, off?: string | null): Item => ({ key, label, off, act: () => onNode(key) });
+  const item = (key: string, label: string, off?: string | null): Item => ({
+    key,
+    label,
+    off: off ?? (several() && FOR_ONE.includes(key) ? STRINGS.oneNodeOnly : null),
+    act: () => onNode(key),
+  });
   showMenu(
     `node ${snapshot!.selection!.id}`,
     [
@@ -961,6 +978,9 @@ addEventListener("click", (event) => {
   event.stopImmediatePropagation();
 }, true);
 
+/** Then its menu is for all of them. */
+const isAmongSeveral = (row: Element) => several() !== null && row.getAttribute("aria-selected") === "true";
+
 let lastClick = { id: -1, time: 0 };
 tree.element.addEventListener("click", (event) => {
   const target = event.target as Element;
@@ -970,7 +990,11 @@ tree.element.addEventListener("click", (event) => {
   const mark = target.closest("[data-menu]");
   if (mark) {
     const at = below(mark);
-    if (select(id)) nodeMenu(at);
+    if (isAmongSeveral(row) || select(id)) nodeMenu(at);
+    return;
+  }
+  if (event.shiftKey && isSeen()) {
+    send({ SelectTo: id });
     return;
   }
   const canFold = row.hasAttribute("aria-expanded");
@@ -990,10 +1014,10 @@ tree.element.addEventListener("contextmenu", (event) => {
   if (busy || !settle()) return;
   const row = (event.target as Element).closest<HTMLElement>("[data-id]");
   if (row) {
-    if (select(Number(row.dataset.id))) nodeMenu({ x: event.clientX, y: event.clientY });
-  } else if (event.button !== 2 && parts().length) {
+    if (isAmongSeveral(row) || select(Number(row.dataset.id))) nodeMenu({ x: event.clientX, y: event.clientY });
+  } else if (event.button !== 2 && isSeen()) {
     // By the keyboard: at the selected row.
-    const mark = tree.element.querySelector("[aria-selected=true] [data-menu]");
+    const mark = tree.element.querySelector("[data-current] [data-menu]");
     if (mark) nodeMenu(below(mark));
   }
 });
@@ -1034,7 +1058,7 @@ function partAt(target: Element): number {
 /** The keys go to the tree, and no text is marked elsewhere. */
 function isOnTree(event: ClipboardEvent): boolean {
   const { activeElement } = document;
-  return !event.defaultPrevented && !busy && view === "tree" && parts().length > 0 &&
+  return !event.defaultPrevented && !busy && view === "tree" && isSeen() &&
     (activeElement === tree.element || activeElement === document.body) && (getSelection()?.isCollapsed ?? true);
 }
 for (const type of ["copy", "cut"] as const) {

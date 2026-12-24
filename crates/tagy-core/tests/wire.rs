@@ -21,6 +21,8 @@ fn every_intent() {
     let s = || "x".to_string();
     let intents = [
         Intent::SelectNode(id),
+        Intent::ExtendSelection(MoveDirection::Up),
+        Intent::SelectTo(id),
         Intent::ToggleCollapse(id),
         Intent::ExpandAll,
         Intent::CollapseAll,
