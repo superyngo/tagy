@@ -12,8 +12,8 @@ Current state only — see [ADR 0001](../adr/0001-tagy-architecture.md) for why.
 - `crates/tagy-tui`: the terminal host, binary `tagy`, `publish = false`. Browses, edits, searches and saves.
 
 - `crates/tagy-ffi`: the **Session** for JavaScript, `publish = false`.
-- `web/`: the browser host, in TypeScript. It opens, shows, searches and saves; fields, the **Raw pane**
-  and **Repair** are not there yet.
+- `web/`: the browser host, in TypeScript. It opens, shows, searches, edits and saves; the **Raw pane** and
+  **Repair** are not there yet.
 
 No `tagy-tauri` yet — it lands with the plan that first needs it.
 
@@ -321,6 +321,11 @@ Uses only the public **Session** interface and keeps no copy of document state.
   stops drawing above 16 million; beyond that the scroll bar is scaled.
 - `src/files.ts`: opening and saving. With a handle (Chromium, and only over https or on the same
   computer) the file itself is written, after comparing its time and size; else Save is a download.
+- `src/field.ts`: the one box that is typed in, in the **Detail panel**. A press elsewhere keeps what
+  is typed; when the core refuses it, the field stays and the press does nothing more. While it is
+  open the panel is not drawn again, or an input method would lose its letters. A text field knows
+  only `\n`, so line ends outside the changed part are taken from the text before.
+- `src/menu.ts`: the menus. An entry and its key do the same, by one table in `app.ts` (`NODE`).
 - `src/keys.ts` (which key does what), `src/dialog.ts` (questions), `src/detail.ts` (**Detail panel**),
   `src/strings.ts` (every text), `src/dom.ts` (elements and buttons).
 - `serve.ts`: serves `dist/` on all interfaces, port 3380, never cached. All addresses in the page are

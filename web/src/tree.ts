@@ -1,6 +1,6 @@
 // The Document tree: only the rows near the window are drawn, inside an element as high as all.
 
-import { el } from "./dom.ts";
+import { el, MENU } from "./dom.ts";
 import { STRINGS } from "./strings.ts";
 import type { NodeId, Snapshot, ViewRow } from "./types.ts";
 
@@ -162,7 +162,7 @@ function drawRow(row: ViewRow, selected: boolean): HTMLElement {
       "aria-level": row.depth + 1,
       "aria-selected": String(selected),
       class:
-        `flex h-5 cursor-default items-center gap-1 rounded-control pr-1 text-body select-none hover:bg-hover aria-selected:bg-selected -outline-offset-2 outline-accent group-focus-visible/tree:aria-selected:outline-2 ${color}`,
+        `group/row flex h-5 cursor-default items-center gap-1 rounded-control pr-1 text-body select-none hover:bg-hover aria-selected:bg-selected -outline-offset-2 outline-accent group-focus-visible/tree:aria-selected:outline-2 ${color}`,
       style: `padding-left:${row.depth * STEP + 4}px`,
     },
     el(
@@ -175,7 +175,14 @@ function drawRow(row: ViewRow, selected: boolean): HTMLElement {
   if (typeof row.kind === "object" && "Text" in row.kind && row.kind.Text.cdata) {
     element.append(el("span", { class: "shrink-0 text-micro text-dim" }, STRINGS.cdata));
   }
-  element.append(text);
+  element.append(
+    text,
+    el("span", {
+      "data-menu": "⋮",
+      "aria-hidden": "true",
+      class: `sticky right-0 ${MENU} group-hover/row:visible group-aria-selected/row:visible`,
+    }),
+  );
   return element;
 }
 

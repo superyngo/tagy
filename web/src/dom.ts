@@ -39,6 +39,10 @@ export function button(label: string, variant: "primary" | "secondary"): HTMLBut
   }, label);
 }
 
+/** The ⋮ of a row, not part of its text. */
+export const MENU =
+  "invisible ml-auto shrink-0 cursor-default rounded-control px-1 text-muted before:content-[attr(data-menu)] hover:bg-hover hover:text-text";
+
 /** A switch of the view. */
 export function chip(label: string): HTMLButtonElement {
   return el("button", {

@@ -9,7 +9,7 @@ last checked against the tree — not when it was opened.
 
 | ID | Opened | Verified | Pri | Finding | Evidence | Effort | Acceptance |
 |---|---|---|---|---|---|---|---|
-| O31 | 2026-12-23 | 2026-12-23 | P2 | UI step 6: `tagy-ffi` and `web/` from the approved design pages; `Intent` and `Snapshot` become serializable | `web/src/` has no fields, **Raw pane** or **Repair** | L | [Plan](2026-12-23-web-plan.md), approved; tasks 1-4 done |
+| O31 | 2026-12-23 | 2026-12-23 | P2 | UI step 6: `tagy-ffi` and `web/` from the approved design pages; `Intent` and `Snapshot` become serializable | `web/src/` has no **Raw pane** or **Repair** | L | [Plan](2026-12-23-web-plan.md), approved; tasks 1-5 done |
 | O32 | 2026-12-23 | 2026-12-23 | P3 | UI step 7: `tagy-tauri` over the web UI | no `tagy-tauri` crate | L | Own plan after O31 |
 | O34 | 2026-12-23 | 2026-12-23 | P2 | The second of two **Comments** on one line is invisible: in `<a/><!--1--><!--2-->` it has no **View row**, and `trailing_comment` returns only the first. Saving still keeps it | `crates/tagy-core/src/edit.rs` `is_trailing_comment` treats the hidden first **Comment** as the second one's owner | S | Diagnosis report and owner approval first; then every **Comment** is reachable from a row or the **Detail panel** |
 | O35 | 2026-12-23 | 2026-12-23 | P3 | The spec index lists the document-tree spec as Draft; the spec itself says Approved | `docs/spec/README.md`; `docs/spec/2026-11-27-document-tree.md` `Status` | S | Both agree |
@@ -34,6 +34,7 @@ Landed, but the check needs a platform or pipeline not available locally.
 | `tagy-tui` search, filter and hidden **Comments** in the owner's own terminal | O29 | The owner searches with an input method, steps with `n`, filters with `f`, and the found letters are easy to see in the terminal's colors | Run in `tmux` 2026-12-23 at 100×20 on 10 MB: search, step, filter, edit, undo, save; the file was the same byte for byte |
 | `tagy-tui` **Raw pane** and **Repair** in the owner's own terminal | O30 | The owner types with an input method, selects with `Shift` + arrows, cuts and pastes, applies and saves; then opens a broken file, and accepts once and declines once | Run in `tmux` 2026-12-23 at 80×14, also on 10 MB: edit, apply, undo, save; accept, decline, fix by hand |
 | The web page writing a file on disk | O31 | The owner opens a copy of a file in Chrome, deletes a **Node**, saves, allows it when the browser asks, and finds the change in the file | Tested in Chrome with a file in the page's own storage; the browser's question cannot be answered by a test |
+| Copy and paste with the system's own keys on the web page | O31 | The owner presses `Cmd+C` on a **Node** in Chrome and pastes it into another program, then `Cmd+V` in the tree with text from there | Tested in both browsers with the same events, sent by the test |
 
 ## Awaiting external
 

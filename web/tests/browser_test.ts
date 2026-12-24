@@ -101,6 +101,32 @@ async function open(page: Page, path: string): Promise<void> {
   await page.evaluate(() => delete (globalThis as { picked?: unknown }).picked);
 }
 
+/** The text of the file as it would be saved. */
+async function saved(page: Page, name: string): Promise<string> {
+  await chord(page, "Control", "s");
+  const bytes = await downloaded(name);
+  // The first time it says that this is a copy.
+  if (await page.$("dialog")) await press(page, "Enter");
+  return new TextDecoder().decode(bytes);
+}
+const type = async (page: Page, text: string) => {
+  await page.waitForFunction(() => document.activeElement?.matches("textarea"));
+  await page.keyboard.type(text);
+};
+/** In place of what is in the field. */
+const retype = async (page: Page, text: string) => {
+  await page.$eval("textarea", (area) => area.select());
+  await type(page, text);
+};
+const choose = (page: Page, label: string) =>
+  page.locator(`xpath/.//*[@role="menuitem"][starts-with(., "${label}")]`).click();
+const part = (page: Page, name: string) => page.waitForSelector(`[data-part="${name}"]`);
+async function dots(row: ElementHandle<Element>): Promise<void> {
+  await row.hover();
+  await (await row.$("[data-menu]"))!.click();
+}
+const selectedRow = async (page: Page) => (await page.$("[role=tree] [aria-selected=true]"))!;
+
 async function downloaded(name: string): Promise<Uint8Array> {
   for (let i = 0; i < 100; i++) {
     try {
@@ -141,7 +167,7 @@ for (const name of Object.keys(BROWSERS) as Name[]) {
         ]);
         await clickRow(page, "b1");
         assert.equal(await text(page, "nav"), "catalog›book");
-        assert.equal(await text(page, "[role=region]"), "tagbookidb1langen<!-- first print -->");
+        assert.equal(await text(page, "[role=listbox]"), "tagbookidb1langen+ Attribute<!-- first print -->");
         await clickRow(page, "b1", 2);
         assert.equal((await rows(page)).length, 7);
         await new Promise((resolve) => setTimeout(resolve, 500));
@@ -260,6 +286,304 @@ for (const name of Object.keys(BROWSERS) as Name[]) {
         await waitStatus(page, "saved as a download");
         assert(await isOff(page, "Save"));
         assert.deepEqual(await downloaded("mixed.xml"), encode(MIXED.replace("  <b/>\t\r\n", "")));
+        await page.close();
+      });
+
+      const LINES = "<r>\n  <a x='1'/>\n  <b>t</b>\n  <!--c-->\n</r>\n";
+      const edited = async (name: string, row: string, edit: (page: Page) => Promise<unknown>) => {
+        const page = await visit(browser);
+        await open(page, await onDisk(name, LINES));
+        await waitStatus(page, "opened");
+        await clickRow(page, row);
+        await edit(page);
+        assert.equal(await page.$("textarea"), null);
+        const result = await saved(page, name);
+        await page.close();
+        return result;
+      };
+      const menu = (label: string) => async (page: Page) => {
+        await dots(await selectedRow(page));
+        await choose(page, label);
+      };
+      await t.step("each action on a Node, by key and by menu", async () => {
+        const enter = (text: string) => async (page: Page) => {
+          await type(page, text);
+          await press(page, "Enter");
+        };
+        const actions: [string, string, string, string, ((page: Page) => Promise<unknown>)?][] = [
+          ["<a", "a", "Insert…", LINES.replace("/>\n", "/>\n  <n/>\n"), enter("<n/>")],
+          ["<b", "t", "Wrap", LINES.replace("<b>t</b>", "<w><b>t</b></w>"), enter("w")],
+          ["<b", "T", "Unwrap", LINES.replace("<b>t</b>", "t")],
+          ["<b", "r", "Turn into", LINES.replace("<b>t</b>", "<!--<b>t</b>-->")],
+          ["<b", "K", "Move up", "<r>\n  <b>t</b>\n  <a x='1'/>\n  <!--c-->\n</r>\n"],
+          ["<a", "J", "Move down", "<r>\n  <b>t</b>\n  <a x='1'/>\n  <!--c-->\n</r>\n"],
+          ["<b", "d", "Delete", LINES.replace("  <b>t</b>\n", "")],
+        ];
+        for (const [row, key, label, expected, then] of actions) {
+          const by = (start: (page: Page) => Promise<unknown>) => async (page: Page) => {
+            await start(page);
+            await then?.(page);
+          };
+          assert.equal(await edited("node.xml", row, by((page) => press(page, key))), expected, key);
+          assert.equal(await edited("node.xml", row, by(menu(label))), expected, label);
+        }
+        const back = "<r><!--<b/>--></r>";
+        const page = await visit(browser);
+        await open(page, await onDisk("back.xml", back));
+        await waitStatus(page, "opened");
+        await clickRow(page, "<b/>");
+        await menu("Turn back")(page);
+        assert.equal(await saved(page, "back.xml"), "<r><b/></r>");
+        // Refused: told below, nothing changed.
+        await clickRow(page, "<r>");
+        await menu("Delete")(page);
+        await waitStatus(page, "only root Element");
+        await page.close();
+      });
+
+      await t.step("each field, by key and by mouse", async () => {
+        const enter = async (page: Page, text: string) => {
+          await retype(page, text);
+          await press(page, "Enter");
+        };
+        const away = async (page: Page, text: string) => {
+          await retype(page, text);
+          await clickRow(page, "<r>");
+          assert.equal(await selected(page), "▾<r>", "the press does what it does");
+        };
+        const value = async (page: Page, name: string) => (await (await part(page, name))!.$("[data-value]"))!.click();
+        const edits: [string, string, string[], string, string][] = [
+          ["<b", "content", ["Enter"], "z", LINES.replace("<b>t</b>", "<z>t</z>")],
+          ["<a", "=x", ["Tab", "ArrowDown", "e"], "2 >", LINES.replace("'1'", "'2 >'")],
+        ];
+        for (const [row, name, keys, typed, expected] of edits) {
+          const byKey = async (page: Page) => {
+            await press(page, ...keys);
+            await enter(page, typed);
+          };
+          const byMouse = async (page: Page) => {
+            await value(page, name);
+            await away(page, typed);
+          };
+          assert.equal(await edited("field.xml", row, byKey), expected);
+          assert.equal(await edited("field.xml", row, byMouse), expected);
+        }
+        const inText = async (page: Page, end: (page: Page, text: string) => Promise<void>) => {
+          const area = (await part(page, "content"))!;
+          await area.click();
+          await end(page, "u");
+        };
+        const comment = LINES.replace("<!--c-->", "<!--u-->");
+        assert.equal(await edited("field.xml", "<!--", (page) => inText(page, enter)), comment);
+        assert.equal(await edited("field.xml", "<!--", (page) => inText(page, away)), comment);
+
+        const added = LINES.replace("x='1'", "x='1' y=\"3\"");
+        const add = async (page: Page) => {
+          await type(page, "y");
+          await press(page, "Enter");
+          await type(page, "3");
+          await press(page, "Enter");
+        };
+        const byKey = async (page: Page) => {
+          await press(page, "Tab", "a");
+          await add(page);
+          // It is the chosen one, and the keys stay in the Detail panel.
+          assert.equal(await text(page, "[role=option][aria-selected=true]"), "y3");
+          assert(await page.$eval("[role=listbox]", (panel) => panel === document.activeElement));
+          await press(page, "Escape");
+        };
+        assert.equal(await edited("field.xml", "<a", byKey), added);
+        const byMouse = async (page: Page) => {
+          await (await part(page, "add"))!.click();
+          await add(page);
+        };
+        assert.equal(await edited("field.xml", "<a", byMouse), added);
+        const without = LINES.replace(" x='1'", "");
+        const renamed = LINES.replace("x=", "q=");
+        assert.equal(await edited("field.xml", "<a", (page) => press(page, "Tab", "j", "d")), without);
+        const attribute = (label: string) => async (page: Page) => {
+          await dots((await part(page, "=x"))!);
+          await choose(page, label);
+        };
+        assert.equal(await edited("field.xml", "<a", attribute("Delete")), without);
+        const rename = async (page: Page) => {
+          await press(page, "Tab", "j", "n");
+          await enter(page, "q");
+        };
+        assert.equal(await edited("field.xml", "<a", rename), renamed);
+        const renameByMenu = async (page: Page) => {
+          await attribute("Rename")(page);
+          await away(page, "q");
+        };
+        assert.equal(await edited("field.xml", "<a", renameByMenu), renamed);
+      });
+
+      await t.step("a refusal keeps what was typed", async () => {
+        const page = await visit(browser);
+        await open(page, await onDisk("refused.xml", LINES));
+        await waitStatus(page, "opened");
+        await clickRow(page, "<b");
+        await press(page, "Enter");
+        await retype(page, "b c");
+        const typed = () => page.$eval("textarea", (area) => area === document.activeElement && area.value);
+        const refused = async () => {
+          assert.match((await text(page, "[role=alert]"))!, /✖.+/);
+          assert.equal(await typed(), "b c");
+          assert.equal(await selected(page), "▸<b>");
+        };
+        await press(page, "Enter");
+        await refused();
+        // Nor does anything else happen by mouse or key.
+        await clickRow(page, "<a");
+        await refused();
+        await chord(page, "Control", "s");
+        await refused();
+        await click(page, "Open");
+        await refused();
+        await press(page, "ArrowLeft", "Backspace", "Enter");
+        assert.equal(await selected(page), "▸<bc>");
+        // Cancelled, nothing is changed; an unchanged field makes no change either.
+        await press(page, "z", "Enter");
+        await retype(page, "gone");
+        await press(page, "Escape");
+        await press(page, "Enter", "Enter");
+        assert.equal(await selected(page), "▸<b>");
+        assert(await isOff(page, "Undo"));
+        // A name that is there already.
+        await clickRow(page, "<a");
+        await press(page, "Tab", "a");
+        await type(page, "x");
+        await press(page, "Enter");
+        assert.match((await text(page, "[role=alert]"))!, /already here/);
+        await press(page, "Escape", "Escape");
+        assert(await page.$eval("[role=tree]", (tree) => tree === document.activeElement));
+
+        // Leaving with an open field asks.
+        await press(page, "Enter");
+        await type(page, "z");
+        const question = new Promise<string>((resolve) =>
+          page.once("dialog", (dialog) => {
+            resolve(dialog.type());
+            dialog.accept();
+          })
+        );
+        await page.close({ runBeforeUnload: true });
+        assert.equal(await question, "beforeunload");
+      });
+
+      await t.step("where an insert goes, and lines in a text", async () => {
+        const page = await visit(browser);
+        const crlf = "<r>\r\n  <a>one\ntwo\r\nthree</a>\r\n</r>\r\n";
+        await open(page, await onDisk("lines.xml", crlf));
+        await waitStatus(page, "opened");
+        await press(page, "ArrowDown", "ArrowRight", "ArrowRight", "Enter");
+        await type(page, "!");
+        await chord(page, "Shift", "Enter");
+        await type(page, "é");
+        // Undo in the field is the field's own.
+        await press(page, "x", "Backspace", "Enter");
+        const typed = crlf.replace("three", "three!\r\né");
+        assert.equal(await saved(page, "lines.xml"), typed);
+
+        await clickRow(page, "<r>");
+        await press(page, "a");
+        const place = () => text(page, "[role=listbox] [aria-pressed=true]");
+        assert.equal(await place(), "inside", "the root has nothing beside it");
+        await press(page, "Tab", "Tab", "Tab");
+        assert.equal(await place(), "inside");
+        await press(page, "Escape");
+        await clickRow(page, "<a>");
+        await press(page, "a");
+        assert.equal(await place(), "after");
+        await click(page, "before");
+        await type(page, "<n/>");
+        await click(page, "Insert");
+        assert.equal(await saved(page, "lines.xml"), typed.replace("<a>", "<n/>\r\n  <a>"));
+
+        // A hidden Detail panel shows while something is typed.
+        const width = () => page.$eval("aside", (side) => side.offsetWidth);
+        await press(page, "i");
+        assert.equal(await width(), 6);
+        await press(page, "Enter");
+        assert(await width() > 200);
+        await press(page, "Escape");
+        assert.equal(await width(), 6);
+        await page.close();
+      });
+
+      await t.step("menus", async () => {
+        const page = await visit(browser);
+        await click(page, "Try an example");
+        await waitStatus(page, "opened");
+        const menus = async () => (await page.$$("[role=menu]")).length;
+        const row = (await page.$('xpath/.//*[@role="treeitem"][contains(., "USD")]'))!;
+        await row.click({ button: "right" });
+        assert.equal(await menus(), 1);
+        assert.match((await selected(page))!, /USD/);
+        await press(page, "ArrowDown", "ArrowUp", "ArrowUp");
+        assert.equal(await page.evaluate(() => document.activeElement!.textContent), "Deleted");
+        await press(page, "Escape");
+        assert.equal(await menus(), 0);
+        // Its button opens and closes it.
+        const mark = async () => (await (await selectedRow(page)).$("[data-menu]"))!;
+        await (await mark()).click();
+        assert.equal(await menus(), 1);
+        await choose(page, "Paste");
+        await waitStatus(page, "nothing copied yet");
+        await (await mark()).click();
+        const box = (await (await mark()).boundingBox())!;
+        await page.mouse.click(box.x + 3, box.y + 5);
+        assert.equal(await menus(), 0);
+        // A key does the same in it.
+        await (await mark()).click();
+        await press(page, "d");
+        assert.equal(await menus(), 0);
+        assert(!(await rows(page)).join().includes("USD"));
+        // It fits in a small window.
+        await page.setViewport({ width: 300, height: 360 });
+        await page.waitForFunction(() => innerWidth === 300);
+        await new Promise((resolve) => setTimeout(resolve, 200));
+        await clickRow(page, "<catalog>");
+        await (await mark()).click();
+        const inside = await page.$eval("[role=menu]", (menu) => {
+          const { left, top, right, bottom } = menu.getBoundingClientRect();
+          return left >= 0 && top >= 0 && right <= innerWidth && bottom <= innerHeight;
+        });
+        assert(inside);
+        await page.close();
+      });
+
+      await t.step("copy and paste", async () => {
+        const page = await visit(browser);
+        await open(page, await onDisk("copy.xml", LINES));
+        await waitStatus(page, "opened");
+        await clickRow(page, "<b");
+        await press(page, "c");
+        await waitStatus(page, "copied");
+        await clickRow(page, "<a");
+        await press(page, "v", "Enter");
+        const pasted = LINES.replace("/>\n", "/>\n  <b>t</b>\n");
+        assert.equal(await saved(page, "copy.xml"), pasted);
+        await press(page, "z");
+        // The browser's own Copy and Paste, as its shortcuts give them.
+        const given = await page.evaluate(() => {
+          const send = (type: string, text?: string) => {
+            const clipboardData = new DataTransfer();
+            if (text) clipboardData.setData("text/plain", text);
+            // It takes the text only so.
+            const firefox = { data: text ?? "", dataType: "text/plain" };
+            const event = new ClipboardEvent(type, { ...firefox, clipboardData, bubbles: true, cancelable: true });
+            document.activeElement!.dispatchEvent(event);
+            return event.clipboardData!.getData("text/plain");
+          };
+          const copied = send("copy");
+          send("paste", "<other/>");
+          return copied;
+        });
+        assert.equal(given, "<a x='1'/>");
+        assert.equal(await page.$eval("textarea", (area) => area.value), "<other/>");
+        await press(page, "Enter");
+        assert.equal(await saved(page, "copy.xml"), LINES.replace("/>\n", "/>\n  <other/>\n"));
         await page.close();
       });
 

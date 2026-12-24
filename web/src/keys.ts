@@ -14,6 +14,12 @@ export interface Actions {
   toggleFilter(): void;
   step(intent: "NextMatch" | "PreviousMatch"): void;
   toggleDetail(): void;
+  focusTree(): void;
+  /** Does what the key means for the selected Node, or for the chosen part of the Detail panel. */
+  node(key: string): boolean;
+  part(key: string): boolean;
+  /** Chooses in the Detail panel; false when there is only one part. */
+  choosePart(to: (at: number, last: number) => number): boolean;
   showKeys(): void;
 }
 
@@ -38,7 +44,8 @@ export function onKey(event: KeyboardEvent, on: Actions, snapshot: Snapshot | nu
       on.editSearch();
       return true;
   }
-  // Reached by Tab, a button or a panel has its own keys.
+  if (target.matches("[role=listbox]")) return onDetailKey(event.key, on);
+  // Reached by Tab, a button has its own keys.
   if (target !== document.body && !target.matches("[role=tree]")) return false;
   return onTreeKey(event.key, on, snapshot, page);
 }
@@ -59,12 +66,8 @@ function onShortcut(event: KeyboardEvent, on: Actions, snapshot: Snapshot | null
   return true;
 }
 
-function onTreeKey(key: string, on: Actions, snapshot: Snapshot, page: () => number): boolean {
-  const { selection, search, total_rows } = snapshot;
-  const row = selection?.row ?? null;
-  const shown = selection && row !== null
-    ? { id: selection.id, row, fold: snapshot.rows.find(({ id }) => id === selection.id)?.fold ?? null }
-    : null;
+/** The same in the Document tree and the Detail panel. */
+function onViewKey(key: string, on: Actions): boolean {
   switch (key) {
     case "i":
       on.toggleDetail();
@@ -78,6 +81,41 @@ function onTreeKey(key: string, on: Actions, snapshot: Snapshot, page: () => num
     case "y":
       on.send("Redo");
       return true;
+  }
+  return false;
+}
+
+const SAME: Record<string, string> = { Enter: "e", Delete: "d" };
+
+function onDetailKey(key: string, on: Actions): boolean {
+  switch (key) {
+    case "Escape":
+      on.focusTree();
+      return true;
+    case "ArrowUp":
+    case "k":
+      return on.choosePart((at) => at - 1);
+    case "ArrowDown":
+    case "j":
+      return on.choosePart((at) => at + 1);
+    case "Home":
+    case "g":
+      return on.choosePart(() => 0);
+    case "End":
+    case "G":
+      return on.choosePart((_, last) => last);
+  }
+  return onViewKey(key, on) || on.part(SAME[key] ?? key);
+}
+
+function onTreeKey(key: string, on: Actions, snapshot: Snapshot, page: () => number): boolean {
+  if (onViewKey(key, on)) return true;
+  const { selection, search, total_rows } = snapshot;
+  const row = selection?.row ?? null;
+  const shown = selection && row !== null
+    ? { id: selection.id, row, fold: snapshot.rows.find(({ id }) => id === selection.id)?.fold ?? null }
+    : null;
+  switch (key) {
     case "n":
       on.step("NextMatch");
       return true;
@@ -143,10 +181,6 @@ function onTreeKey(key: string, on: Actions, snapshot: Snapshot, page: () => num
     case " ":
       if (shown?.fold) on.send({ ToggleCollapse: shown.id });
       return true;
-    case "d":
-    case "Delete":
-      if (shown) on.send({ DeleteNode: shown.id });
-      return true;
   }
-  return false;
+  return shown !== null && on.node(SAME[key] ?? key);
 }

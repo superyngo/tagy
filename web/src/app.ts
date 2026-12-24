@@ -1,11 +1,13 @@
 // The page. It draws the Snapshot and sends Intents; what is allowed, the core decides.
 
 import { open, type Session, start } from "./core.ts";
-import { drawDetail } from "./detail.ts";
+import { drawDetail, type Part, partsOf } from "./detail.ts";
 import { ask, showKeys } from "./dialog.ts";
 import { button, chip, el, setOff, toolButton } from "./dom.ts";
 import { download, dropped, OpenFile, pick, type PickedFile } from "./files.ts";
+import { Field, type Target } from "./field.ts";
 import { onKey } from "./keys.ts";
+import { type Item, showMenu } from "./menu.ts";
 import { EXAMPLE, STRINGS } from "./strings.ts";
 import { Tree } from "./tree.ts";
 import type { Crumb, Intent, LoadError, NodeId, Snapshot } from "./types.ts";
@@ -26,6 +28,11 @@ let snapshot: Snapshot | null = null;
 let busy = false;
 let toldOfDownload = false;
 let hasStopped = false;
+/** What is being typed, where in the Detail panel, and what had the focus before. */
+let field: { box: Field; part: Part | null; from: HTMLElement } | null = null;
+/** Of the parts of the Detail panel. */
+let chosen = 0;
+let copied: string | null = null;
 const ready = start();
 
 // --- The window
@@ -99,8 +106,8 @@ const tree = new Tree((from, to) => session!.snapshot(from, to));
 const detail = el("div", {
   tabindex: 0,
   "aria-label": STRINGS.detailPanel,
-  role: "region",
-  class: "min-h-0 flex-1 overflow-auto bg-panel p-1 -outline-offset-2 outline-accent focus-visible:outline-2",
+  role: "listbox",
+  class: "group/detail min-h-0 flex-1 overflow-auto bg-panel p-1 outline-none",
 });
 const detailPanel = el("div", { class: "flex min-h-0 flex-1 flex-col" }, title(STRINGS.detailPanel), detail);
 const border = el("div", {
@@ -194,9 +201,28 @@ function refresh(follow = false): void {
   filterChip.setAttribute("aria-pressed", String(search?.filter ?? false));
   commentsChip.setAttribute("aria-pressed", String(snapshot.comments_hidden));
 
-  const scrolled = selection?.id === before ? detail.scrollTop : 0;
-  detail.replaceChildren(...(selection && selection.row !== null ? drawDetail(selection.detail) : []));
-  detail.scrollTop = scrolled;
+  if (selection?.id !== before) {
+    chosen = 0;
+    detail.scrollTop = 0;
+  }
+  // Drawn again, a field would lose its focus and the letters of an input method.
+  if (!field) showDetail();
+}
+
+const parts = () => snapshot?.selection && snapshot.selection.row !== null ? partsOf(snapshot.selection.detail) : [];
+
+function showDetail(): void {
+  const { scrollTop } = detail;
+  const count = parts().length;
+  chosen = Math.max(0, Math.min(chosen, count - 1));
+  if (field && !field.part) detail.replaceChildren(field.box.element);
+  else {
+    const at = field?.part ? { part: field.part, element: field.box.element } : null;
+    detail.replaceChildren(...(count ? drawDetail(snapshot!.selection!.detail, chosen, at) : []));
+  }
+  detail.scrollTop = scrollTop;
+  if (count && !field) detail.setAttribute("aria-activedescendant", `part-${chosen}`);
+  else detail.removeAttribute("aria-activedescendant");
 }
 
 function drawBreadcrumb(crumbs: Crumb[]): HTMLElement[] {
@@ -241,6 +267,7 @@ function selectRow(row: number): void {
 }
 
 function editSearch(): void {
+  if (!settle()) return;
   searchInput.focus();
   searchInput.select();
 }
@@ -264,6 +291,207 @@ function toggleFilter(): void {
   if (first) editSearch();
 }
 
+// --- Editing
+
+/** `part` null: the field takes the whole panel. */
+function openField(
+  target: Target,
+  part: Part | null,
+  content: string,
+  { id = snapshot!.selection!.id, isNew = false } = {},
+): void {
+  const { breadcrumb, detail: { body } } = snapshot!.selection!;
+  const isElement = "Element" in body;
+  const label = breadcrumb.at(-1)!.label;
+  const box = new Field({
+    target,
+    id,
+    content,
+    isNew,
+    crlf: session!.usesCrlf(),
+    node: part ? undefined : { name: isElement ? `<${label}>` : label, isElement },
+    submit,
+    cancel: closeField,
+  });
+  const from = field?.from ?? (document.activeElement === detail ? detail : tree.element);
+  field = { box, part, from };
+  drawWidth();
+  showDetail();
+  box.focusAtEnd();
+}
+
+function closeField(): void {
+  if (!field) return;
+  const { box, from } = field;
+  // A press elsewhere has already moved the focus.
+  const focused = box.element.contains(document.activeElement) || document.activeElement === document.body;
+  field = null;
+  drawWidth();
+  refresh();
+  if (focused) (detail.offsetWidth ? from : tree.element).focus();
+}
+
+/** Gives what is typed to the core. False when it is refused: then the field stays. */
+function submit(): boolean {
+  const { box } = field!;
+  const { target, text } = box;
+  if (target === "NewName") {
+    const refusal = session!.checkNewAttribute(box.id, text);
+    if (refusal) box.refuse(refusal.message);
+    else openField({ Value: text }, "add", "", { isNew: true });
+    return refusal === null;
+  }
+  // What was copied is worth inserting as it is.
+  const nothing = box.isInsert ? text.trim() === "" : target !== "Wrap" && !box.changed && !box.isNew;
+  if (!nothing) {
+    const refusal = session!.dispatch(box.intent);
+    if (refusal) {
+      box.refuse(refusal.message);
+      return false;
+    }
+  }
+  closeField();
+  if (box.isNew && typeof target === "object" && "Value" in target) {
+    chosen = parts().indexOf(`=${target.Value}`);
+    showDetail();
+  }
+  return true;
+}
+
+/** Before anything else is done: what is typed is kept. False when it is refused. */
+function settle(): boolean {
+  if (field && !field.box.changed && !field.box.isNew) closeField();
+  while (field) {
+    if (submit()) continue;
+    field.box.focus();
+    return false;
+  }
+  return true;
+}
+
+function editPart(part: Part): void {
+  const { body, trailing_comment } = snapshot!.selection!.detail;
+  if (part === "comment") openField("Comment", part, trailing_comment!.content, { id: trailing_comment!.id });
+  else if (part === "add") openField("NewName", part, "");
+  else if ("Text" in body) openField("Text", part, body.Text.content);
+  else if ("Comment" in body) openField("Comment", part, body.Comment.content);
+  else if ("Declaration" in body) openField("Declaration", part, body.Declaration.body);
+  else if (part === "content") openField("Tag", part, body.Element.tag);
+  else openField({ Value: part.slice(1) }, part, body.Element.attributes.find(([name]) => `=${name}` === part)![1]);
+}
+
+/** After the selected Node; inside the root Element, which can have no Element beside it. */
+function insert(markup: string): void {
+  const { breadcrumb, detail: { body } } = snapshot!.selection!;
+  openField({ Insert: breadcrumb.length === 1 && "Element" in body ? "Inside" : "After" }, null, markup);
+}
+
+/** The Node's text, kept for `v`. */
+function take(id: NodeId): string | null {
+  const text = session!.copy(id);
+  if (typeof text !== "string") {
+    tell(text.message, true);
+    return null;
+  }
+  copied = text;
+  tell(STRINGS.copied);
+  return text;
+}
+
+async function copy(id: NodeId): Promise<void> {
+  const text = take(id);
+  if (text === null) return;
+  try {
+    // Over http there is no `clipboard`; the `copy` event below then gives the text.
+    if (navigator.clipboard) await navigator.clipboard.writeText(text);
+    else if (!document.execCommand("copy")) tell(STRINGS.copiedHere);
+  } catch {
+    tell(STRINGS.copiedHere);
+  }
+}
+
+/** For the keys and the menu: what each key does with the selected Node. */
+const NODE: Record<string, (id: NodeId) => void> = {
+  e: () => editPart("content"),
+  a: () => insert(""),
+  t: () => openField("Wrap", null, ""),
+  T: (id) => send({ Unwrap: id }),
+  r: (id) => send(isComment() ? { Unremark: id } : { Remark: [id] }),
+  K: (id) => send({ Move: [id, "Up"] }),
+  J: (id) => send({ Move: [id, "Down"] }),
+  c: copy,
+  v: () => copied === null ? tell(STRINGS.nothingCopied) : insert(copied),
+  d: (id) => send({ DeleteNode: id }),
+};
+const isComment = () => "Comment" in snapshot!.selection!.detail.body;
+
+function onNode(key: string): boolean {
+  if (!Object.hasOwn(NODE, key) || !parts().length) return false;
+  NODE[key](snapshot!.selection!.id);
+  return true;
+}
+
+function onPart(key: string): boolean {
+  const part = parts()[chosen];
+  if (!part) return false;
+  const { id, detail: { body, trailing_comment } } = snapshot!.selection!;
+  if (key === "e") editPart(part);
+  else if (key === "a" && "Element" in body) editPart("add");
+  else if (key === "n" && part.startsWith("=")) openField({ Name: part.slice(1) }, part, part.slice(1));
+  else if (key === "d" && part.startsWith("=")) send({ RemoveAttribute: [id, part.slice(1)] });
+  else if (key === "d" && part === "comment") send({ DeleteNode: trailing_comment!.id });
+  else return false;
+  return true;
+}
+
+function choosePart(to: (at: number, last: number) => number): boolean {
+  const last = parts().length - 1;
+  // A long text scrolls instead.
+  if (last < 1) return false;
+  chosen = Math.max(0, Math.min(last, to(chosen, last)));
+  showDetail();
+  detail.children[chosen].scrollIntoView({ block: "nearest" });
+  return true;
+}
+
+type Point = { x: number; y: number };
+
+function nodeMenu(at: Point): void {
+  const { menu } = STRINGS;
+  const item = (key: string, label: string, off?: string | null): Item => ({ key, label, off, act: () => onNode(key) });
+  showMenu(
+    `node ${snapshot!.selection!.id}`,
+    [
+      [
+        item("a", menu.insert),
+        item("t", menu.wrap),
+        item("T", menu.unwrap),
+        item("r", isComment() ? menu.unremark : menu.remark),
+      ],
+      [item("K", menu.up), item("J", menu.down)],
+      [item("c", menu.copy), item("v", menu.paste, copied === null ? STRINGS.nothingCopied : null)],
+      [item("d", menu.delete)],
+    ],
+    at,
+    tell,
+  );
+}
+
+/** For an Attribute or the Trailing comment; the other parts have nothing but a click. */
+function partMenu(part: Part, at: Point): void {
+  const { menu } = STRINGS;
+  const item = (key: string, label: string): Item => ({ key, label, act: () => onPart(key) });
+  const edit = { ...item("e", part === "comment" ? menu.edit : menu.editValue), key: "enter" };
+  const rename = part === "comment" ? [] : [item("n", menu.rename)];
+  showMenu(`part ${part}`, [[edit, ...rename, item("d", menu.delete)]], at, tell);
+}
+
+/** Below a `⋮`. Asked for before anything is drawn again. */
+function below(mark: Element): Point {
+  const box = mark.getBoundingClientRect();
+  return { x: box.left, y: box.bottom };
+}
+
 /** One at a time: a second file dropped while a question is open does nothing. */
 async function alone(task: () => Promise<unknown>): Promise<void> {
   if (busy || hasStopped) return;
@@ -275,7 +503,7 @@ async function alone(task: () => Promise<unknown>): Promise<void> {
   }
 }
 
-const openPicked = () => alone(async () => load(await pick()));
+const openPicked = () => settle() && alone(async () => load(await pick()));
 
 const openExample = () =>
   alone(() => {
@@ -340,7 +568,7 @@ function rawError(session: Session): [line: number, reason: string] {
   return [line + 1, lines[line]?.error ?? ""];
 }
 
-const save = () => alone(() => write(false));
+const save = () => settle() && alone(() => write(false));
 
 /** Whether it was saved. */
 async function write(overwrite: boolean): Promise<boolean> {
@@ -404,6 +632,7 @@ async function stopped(error: unknown): Promise<void> {
 
 const WIDTH = "tagy.detail";
 let width = readWidth();
+let widthBefore = width || DETAIL;
 
 function readWidth(): number {
   try {
@@ -428,16 +657,17 @@ function setWidth(wanted: number): void {
 }
 
 function drawWidth(): void {
-  const hidden = width === 0;
+  // What is being typed is always seen.
+  const shown = width || (field ? widthBefore : 0);
+  const hidden = shown === 0;
   const narrow = matchMedia("(max-width: 639px)").matches;
   if (hidden && side.contains(document.activeElement)) tree.element.focus();
   detailPanel.hidden = hidden;
   side.hidden = hidden && narrow;
-  side.style.width = narrow ? "" : hidden ? "6px" : `min(${width}px, max(50%, 100% - ${LEAST_TREE}px))`;
+  side.style.width = narrow ? "" : hidden ? "6px" : `min(${shown}px, max(50%, 100% - ${LEAST_TREE}px))`;
   border.setAttribute("aria-valuenow", String(width));
 }
 
-let widthBefore = width || DETAIL;
 function toggleDetail(): void {
   if (width) widthBefore = width;
   setWidth(width ? 0 : widthBefore);
@@ -488,12 +718,26 @@ breadcrumb.addEventListener("click", (event) => {
   tree.element.focus();
 });
 
+// First of all, a press elsewhere keeps what is typed. When that is refused, it does nothing more.
+addEventListener("click", (event) => {
+  const target = event.target as Node;
+  if (!field || field.box.element.contains(target) || border.contains(target) || settle()) return;
+  event.preventDefault();
+  event.stopImmediatePropagation();
+}, true);
+
 let lastClick = { id: -1, time: 0 };
 tree.element.addEventListener("click", (event) => {
   const target = event.target as Element;
   const row = target.closest<HTMLElement>("[data-id]");
   if (!row) return;
   const id = Number(row.dataset.id);
+  const mark = target.closest("[data-menu]");
+  if (mark) {
+    const at = below(mark);
+    if (select(id)) nodeMenu(at);
+    return;
+  }
   const canFold = row.hasAttribute("aria-expanded");
   if (canFold && target.closest("[data-fold]")) {
     send({ ToggleCollapse: id });
@@ -504,6 +748,73 @@ tree.element.addEventListener("click", (event) => {
   lastClick = { id: double ? -1 : id, time: event.timeStamp };
   if (double && canFold) send({ ToggleCollapse: id });
   else if (!double) select(id);
+});
+
+tree.element.addEventListener("contextmenu", (event) => {
+  event.preventDefault();
+  if (busy || !settle()) return;
+  const row = (event.target as Element).closest<HTMLElement>("[data-id]");
+  if (row) {
+    if (select(Number(row.dataset.id))) nodeMenu({ x: event.clientX, y: event.clientY });
+  } else if (event.button !== 2 && parts().length) {
+    // By the keyboard: at the selected row.
+    const mark = tree.element.querySelector("[aria-selected=true] [data-menu]");
+    if (mark) nodeMenu(below(mark));
+  }
+});
+
+detail.addEventListener("click", (event) => {
+  const target = event.target as Element;
+  const index = partAt(target);
+  // Text that was just marked, to be copied.
+  if (index === -1 || !getSelection()?.isCollapsed) return;
+  const mark = target.closest("[data-menu]");
+  const at = mark && below(mark);
+  chosen = index;
+  showDetail();
+  if (at) partMenu(parts()[index], at);
+  else if (target.closest("[data-value]")) editPart(parts()[index]);
+});
+detail.addEventListener("contextmenu", (event) => {
+  const target = event.target as Element;
+  // The browser's own menu has Copy and Paste.
+  if (busy || field?.box.element.contains(target) || !getSelection()?.isCollapsed) return;
+  event.preventDefault();
+  if (!settle()) return;
+  const index = target === detail ? chosen : partAt(target);
+  const part = parts()[index];
+  if (!part?.startsWith("=") && part !== "comment") return;
+  chosen = index;
+  const at = target === detail ? below(detail.children[index]) : { x: event.clientX, y: event.clientY };
+  showDetail();
+  partMenu(part, at);
+});
+
+/** Its number now: the element may be from before the last change. */
+function partAt(target: Element): number {
+  const part = target.closest<HTMLElement>("[data-part]")?.dataset.part;
+  return part === undefined ? -1 : parts().indexOf(part as Part);
+}
+
+/** The keys go to the tree, and no text is marked elsewhere. */
+function isOnTree(event: ClipboardEvent): boolean {
+  const { activeElement } = document;
+  return !event.defaultPrevented && !busy && parts().length > 0 &&
+    (activeElement === tree.element || activeElement === document.body) && (getSelection()?.isCollapsed ?? true);
+}
+addEventListener("copy", (event) => {
+  if (!isOnTree(event)) return;
+  const text = take(snapshot!.selection!.id);
+  if (text === null) return;
+  event.clipboardData!.setData("text/plain", text);
+  event.preventDefault();
+});
+addEventListener("paste", (event) => {
+  if (!isOnTree(event)) return;
+  const text = event.clipboardData!.getData("text/plain");
+  if (text.trim() === "") return;
+  event.preventDefault();
+  insert(text);
 });
 
 function search(): void {
@@ -543,6 +854,10 @@ addEventListener("keydown", (event) => {
     toggleFilter,
     step,
     toggleDetail,
+    focusTree: () => tree.element.focus(),
+    node: onNode,
+    part: onPart,
+    choosePart,
     showKeys,
   };
   if (busy) {
@@ -574,12 +889,13 @@ addEventListener("drop", (event) => {
   dropPage.hidden = true;
   if (!holdsFile(event)) return;
   event.preventDefault();
+  if (busy || !settle()) return;
   const picked = dropped(event.dataTransfer!);
   alone(async () => load(await picked));
 });
 
 addEventListener("beforeunload", (event) => {
-  if (snapshot?.unsaved && !hasStopped) event.preventDefault();
+  if ((snapshot?.unsaved || field?.box.changed) && !hasStopped) event.preventDefault();
 });
 
 // --- Start
