@@ -4,6 +4,7 @@
 
 ### 2026-12-24
 
+- feat: open and close the whole tree, or one level, with `9` `0` `1` `2` in the terminal (O59)
 - docs: draft plan to open and close the whole tree, or one level (O59)
 - docs: the public web plan is done; close O53
 - docs: how to use, install and publish the web page; close O56, O57 and O58 (public web plan, task 5)

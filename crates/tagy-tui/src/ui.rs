@@ -1442,11 +1442,11 @@ mod tests {
 
     #[test]
     fn the_list_of_keys_fits_any_window() {
-        let rows = after(BOOKS, &[Char('?')], 80, 36);
+        let rows = after(BOOKS, &[Char('?')], 80, 38);
         assert_eq!(rows[2], " KEYS");
         assert!(rows[3].starts_with(" ↑ ↓  k j "), "{rows:#?}");
-        assert!(rows[32].contains("undo"), "{rows:#?}");
-        assert_eq!(rows[35], " esc close");
+        assert!(rows[34].contains("undo"), "{rows:#?}");
+        assert_eq!(rows[37], " esc close");
         let rows = after(BOOKS, &[Char('x'), KeyCode::F(1)], 80, 24);
         assert!(rows[4].starts_with(" ctrl+s "), "{rows:#?}");
         assert!(rows[17].starts_with(" ctrl+c "), "{rows:#?}");
@@ -2000,6 +2000,31 @@ mod tests {
                 );
                 assert!(times[5].as_millis() < 50, "{name}, {place}");
             }
+        }
+        // The whole tree at once, and what follows with every row shown.
+        press(&mut app, &[Char('f'), Esc]);
+        for (name, before, keys) in [
+            ("open all", &[Char('0'), Home][..], &[Char('9')][..]),
+            ("close all", &[Char('9'), End, Up], &[Char('0')]),
+            ("open a level", &[Char('0'), Home], &[Char('1')]),
+            ("close a level", &[Char('9'), End, Up], &[Char('2')]),
+            ("End, all open", &[Char('9'), Home], &[End]),
+            ("Up, all open", &[End], &[Up]),
+            ("delete, all open", &[End, Up], &[Char('d')]),
+            ("undo, all open", &[Char('d')], &[Char('z')]),
+        ] {
+            let mut times: Vec<_> = (0..11)
+                .map(|_| {
+                    press(&mut app, before);
+                    let start = std::time::Instant::now();
+                    press(&mut app, keys);
+                    terminal.draw(|frame| draw(frame, &mut app)).unwrap();
+                    start.elapsed()
+                })
+                .collect();
+            times.sort();
+            println!("{name}: median {:?}, worst {:?}", times[5], times[10]);
+            assert!(times[5].as_millis() < 50, "{name}");
         }
     }
 

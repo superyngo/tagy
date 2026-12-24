@@ -7,6 +7,7 @@ import {
   Chip,
   DetailField,
   GhostRow,
+  OpenCloseAll,
   RawLine,
   Refusal,
   Region,
@@ -52,7 +53,7 @@ function MainWindow(): Markup {
       <Header file="books.xml" unsaved canUndo view="tree" />
       <Breadcrumb path={["catalog", "book"]} />
       <div class="flex min-h-0 flex-1">
-        <Region title="Document tree" grow>
+        <Region title="Document tree" end={<OpenCloseAll />} grow>
           <SearchBar query="" matchIndex={0} matchCount={0} />
           <BookTree />
         </Region>
@@ -69,13 +70,13 @@ function MainWindow(): Markup {
   );
 }
 
-function NarrowWindow(): Markup {
+function NarrowWindow(props: { width: number; inSearchRow?: boolean }): Markup {
   return (
-    <AppWindow width={460} height={440}>
+    <AppWindow width={props.width} height={440}>
       <Header file="books.xml" view="tree" />
       <Breadcrumb path={["catalog", "book"]} />
-      <Region title="Document tree" grow>
-        <SearchBar query="" matchIndex={0} matchCount={0} />
+      <Region title="Document tree" end={props.inSearchRow ? "" : <OpenCloseAll />} grow>
+        <SearchBar query="" matchIndex={0} matchCount={0} end={props.inSearchRow ? <OpenCloseAll /> : ""} />
         <BookTree />
       </Region>
       <div class="h-32 shrink-0 border-t border-border">
@@ -172,13 +173,23 @@ export default function WebWindow(): Markup {
       <Section title="Other forms" description="The same window when there is less room, and with the text shown.">
         <Row columns={2}>
           <Figure title="Narrow window" caption="Below 640 px the Detail panel goes under the tree.">
-            <NarrowWindow />
+            <NarrowWindow width={460} />
           </Figure>
           <Figure
             title="Text of a broken file, after some typing"
             caption="✖ marks a line with an error; the bottom row gives the reason for the caret's line. Tree is off until the text parses. Whitespace shows the spaces at line ends."
           >
             <TextWindow />
+          </Figure>
+        </Row>
+      </Section>
+      <Section title="Open and close all — where?" description="To decide. The rest of this page draws A.">
+        <Row columns={2}>
+          <Figure title="A. In the title row" caption="A phone. The search field keeps its room.">
+            <NarrowWindow width={360} />
+          </Figure>
+          <Figure title="B. In the search row" caption="A phone. The search field has little room left.">
+            <NarrowWindow width={360} inSearchRow />
           </Figure>
         </Row>
       </Section>

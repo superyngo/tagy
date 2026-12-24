@@ -21,6 +21,8 @@ Opens an XML file in the terminal to browse and edit. The file changes only when
 | `→` or `l` | open; if open, go to the first child | |
 | `←` or `h` | close; if closed, go to the parent | |
 | `Space` | open or close | |
+| `9`, `0` | open all; close all, up to the first level | |
+| `1`, `2` | open one more level inside; close, or close the parent | |
 | `Backspace` | go to the parent | |
 | `Tab` | go to the Detail panel | back to the tree |
 | `Enter` or `e` | edit: tag, text, Comment, Declaration | edit the chosen line |

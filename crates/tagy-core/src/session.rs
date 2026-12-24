@@ -44,7 +44,7 @@ use crate::syntax::xml;
 use crate::tree::node::{Found, LeafKind, Node, NodeId, NodeKind};
 use crate::tree::project::{self, AttributeSpans};
 use crate::tree::search::{self, Search};
-use crate::tree::view::{self, CollapseState, Filter, View};
+use crate::tree::view::{self, CollapseState, Filter, Fold, View};
 use std::ops::Range;
 
 const BOM: char = '\u{feff}';
@@ -82,6 +82,17 @@ pub enum LoadError {
 pub enum Intent {
     SelectNode(NodeId),
     ToggleCollapse(NodeId),
+    /// Opens every Element, **Mixed content** too. While the **Filter** is
+    /// on, this and the next three act on what it shows, in its own state.
+    ExpandAll,
+    /// Closes every Element but those at the top, which stay as they are.
+    CollapseAll,
+    /// Opens the closed Elements of the nearest level that has any, counted
+    /// from the target down.
+    ExpandLevel(NodeId),
+    /// Closes the target; when there is nothing to close, closes its parent
+    /// and selects that. An Element at the top stays open.
+    CollapseLevel(NodeId),
     EditText(NodeId, String),
     RenameTag(NodeId, String),
     SetAttribute(NodeId, String, String),
@@ -412,6 +423,22 @@ impl Session {
                 }
                 Ok(())
             }
+            Intent::ExpandAll => {
+                self.set_all_collapsed(false);
+                Ok(())
+            }
+            Intent::CollapseAll => {
+                self.collapse_all();
+                Ok(())
+            }
+            Intent::ExpandLevel(id) => {
+                self.expand_level(id);
+                Ok(())
+            }
+            Intent::CollapseLevel(id) => {
+                self.collapse_level(id);
+                Ok(())
+            }
             Intent::EditText(id, new_content) => self.edit_text(id, new_content),
             Intent::RenameTag(id, new_tag) => self.rename_tag(id, new_tag),
             Intent::SetAttribute(id, name, value) => self.set_attribute(id, name, value),
@@ -732,6 +759,65 @@ impl Session {
             Some(filter) if self.search.is_on() => filter.set(node, collapsed),
             _ => self.collapse.set(node.0, collapsed),
         }
+    }
+
+    fn set_all_collapsed(&mut self, collapsed: bool) {
+        match &mut self.filter {
+            Some(filter) if self.search.is_on() => filter.set_all(collapsed),
+            _ => self.collapse.set_all(collapsed),
+        }
+    }
+
+    fn collapse_all(&mut self) {
+        let view = self.view();
+        let top: Vec<_> = self
+            .nodes
+            .iter()
+            .map(|node| ((node.id, node.found), view.is_collapsed(node)))
+            .collect();
+        self.set_all_collapsed(true);
+        for (node, collapsed) in top {
+            self.set_collapsed(node, collapsed);
+        }
+        // The selection never disappears into a collapsed Element.
+        let path = self.selected.and_then(|id| self.locate(id).ok());
+        if let Some(path) = path.filter(|path| path.len() > 2) {
+            let shown = path[..2].to_vec();
+            self.select(Some(node_at(&self.nodes, &shown).id), Some(shown));
+        }
+    }
+
+    fn expand_level(&mut self, id: NodeId) {
+        let view = self.view();
+        let mut level: Vec<&Node> = find(&self.nodes, id).into_iter().collect();
+        let mut closed = Vec::new();
+        while closed.is_empty() && !level.is_empty() {
+            closed = level
+                .iter()
+                .filter(|node| view.can_open(node))
+                .map(|node| (node.id, node.found))
+                .collect();
+            level = level.iter().flat_map(|node| &node.children).collect();
+        }
+        for node in closed {
+            self.set_collapsed(node, false);
+        }
+    }
+
+    fn collapse_level(&mut self, id: NodeId) {
+        let Ok(mut path) = self.locate(id) else {
+            return;
+        };
+        if view::fold(node_at(&self.nodes, &path), &self.view()) != Some(Fold::Expanded) {
+            path.pop();
+        }
+        if path.len() < 2 {
+            return;
+        }
+        let node = node_at(&self.nodes, &path);
+        let (id, found) = (node.id, node.found);
+        self.set_collapsed((id, found), true);
+        self.select(Some(id), Some(path));
     }
 
     fn toggle_filter(&mut self) {

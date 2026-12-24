@@ -41,6 +41,99 @@ fn labels(selection: &Selection) -> Vec<&str> {
         .collect()
 }
 
+// --- the whole tree, or one level ---------------------------------------
+
+/// `m` holds text, so it is closed at first.
+const DEEP: &str = "<!--top--><r><a><b><c/></b><m>x<i>y</i></m></a><d><e/></d></r>";
+
+fn put(session: &mut Session, intent: Intent) {
+    session.dispatch(intent).unwrap();
+}
+
+/// The rows, and the text of the selected one.
+fn shown(session: &Session) -> (String, String) {
+    let snapshot = session.snapshot(0..usize::MAX);
+    let texts: Vec<_> = snapshot.rows.iter().map(|r| r.text.as_str()).collect();
+    let row = snapshot.selection.and_then(|selection| selection.row);
+    let selected = row.map_or("", |row| texts[row]).to_string();
+    (texts.join(" "), selected)
+}
+
+#[track_caller]
+fn shows(session: &Session, rows: &str, selected: &str) {
+    assert_eq!(shown(session), (rows.to_string(), selected.to_string()));
+}
+
+#[test]
+fn all_opens_with_text_and_closes_to_the_first_level() {
+    let mut session = load(DEEP);
+    put(&mut session, Intent::ExpandAll);
+    shows(&session, "top r a b c m x i y d e", "");
+    let y = row(&session, "y").id;
+    put(&mut session, Intent::SelectNode(y));
+    put(&mut session, Intent::CollapseAll);
+    shows(&session, "top r a d", "a");
+    // What is there already stays selected.
+    put(&mut session, Intent::ExpandAll);
+    shows(&session, "top r a b c m x i y d e", "a");
+    put(&mut session, Intent::CollapseAll);
+    shows(&session, "top r a d", "a");
+
+    // The user can still close the root, and it stays so.
+    let r = row(&session, "r").id;
+    toggle(&mut session, r);
+    put(&mut session, Intent::CollapseAll);
+    shows(&session, "top r", "r");
+
+    assert_eq!(session.serialize(), DEEP);
+    assert!(!session.snapshot(0..0).can_undo);
+}
+
+#[test]
+fn a_level_opens_inside_the_element_only() {
+    let mut session = load(DEEP);
+    put(&mut session, Intent::CollapseAll);
+    let (r, a) = (row(&session, "r").id, row(&session, "a").id);
+    put(&mut session, Intent::SelectNode(a));
+    put(&mut session, Intent::ExpandLevel(a));
+    shows(&session, "top r a b m d", "a");
+    put(&mut session, Intent::ExpandLevel(a));
+    shows(&session, "top r a b c m x i d", "a");
+    // The nearest level with a closed one comes first.
+    put(&mut session, Intent::ExpandLevel(r));
+    shows(&session, "top r a b c m x i d e", "a");
+    put(&mut session, Intent::ExpandLevel(r));
+    shows(&session, "top r a b c m x i y d e", "a");
+    put(&mut session, Intent::ExpandLevel(r));
+    shows(&session, "top r a b c m x i y d e", "a");
+    assert_eq!(session.serialize(), DEEP);
+}
+
+#[test]
+fn a_level_closes_up_to_the_first_one() {
+    let mut session = load(DEEP);
+    put(&mut session, Intent::ExpandAll);
+    let y = row(&session, "y").id;
+    put(&mut session, Intent::SelectNode(y));
+    for (rows, selected) in [
+        ("top r a b c m x i d e", "i"),
+        ("top r a b c m d e", "m"),
+        ("top r a d e", "a"),
+        ("top r a d e", "a"),
+    ] {
+        let id = session.snapshot(0..0).selection.unwrap().id;
+        put(&mut session, Intent::CollapseLevel(id));
+        shows(&session, rows, selected);
+    }
+    // An open one closes itself, but not at the top.
+    let (d, r) = (row(&session, "d").id, row(&session, "r").id);
+    put(&mut session, Intent::CollapseLevel(d));
+    shows(&session, "top r a d", "d");
+    put(&mut session, Intent::CollapseLevel(r));
+    shows(&session, "top r a d", "d");
+    assert_eq!(session.serialize(), DEEP);
+}
+
 // --- fold ---------------------------------------------------------------
 
 #[test]

@@ -1,6 +1,6 @@
 # tagy-core M28: open and close the whole tree, or one level
 
-Status: Draft 2026-12-24, waits for the owner
+Status: Approved 2026-12-24 with the recommended answer to both questions, in progress
 
 **Goal:** open or close the whole **Document tree** at once, or level by level, with the keys that confy has;
 on the web page also with two buttons (BACKLOG O59).
@@ -41,9 +41,12 @@ None of these keys does anything in tagy today. The two buttons stand in the sea
 
 - [ ] **1. Design.** The two buttons in the search row of design page `09`, wide and narrow.
       Verify: screenshots. **The owner approves before any web code.**
-- [ ] **2. Core.** Four **Intents** in `session.rs`, with the state in `tree/view.rs`. Verify: tests for each rule
+      *2026-12-24: drawn. In the search row the field gets too short on a phone. The title row above it has room,
+      as in the **Raw pane**, so the page draws the buttons there. Open: the owner's choice.*
+- [x] **2. Core.** Four **Intents** in `session.rs`, with the state in `tree/view.rs`. Verify: tests for each rule
       above; the text and undo stay the same; under 50 ms with 10 MB, drawing included.
-- [ ] **3. Terminal.** The keys, the list of keys in both languages. Verify: `cargo test`, and by hand in `tmux`.
+      *2026-12-24: done. With 10 MB in the terminal: open all 14 ms, close all 21, open a level 29, close a level 18.*
+- [x] **3. Terminal.** The keys, the list of keys in both languages. Verify: `cargo test`, and by hand in `tmux`.
 - [ ] **4. Web page.** The keys, the buttons, the list of keys in both languages. Verify: `deno task test` in Chrome
       and Firefox, `deno task speed`, a screenshot.
 - [ ] **5. Finish.** `README.md`, `ui-guide.md`, `ARCHITECTURE.md`; close O59; push, and check the public page.

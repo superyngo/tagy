@@ -36,6 +36,9 @@ pub enum ViewRowKind {
 #[derive(Debug, Default)]
 pub struct CollapseState {
     overrides: HashMap<NodeId, bool>,
+    /// What the user last asked for the whole tree; it takes the place of
+    /// the default rule, also for Nodes that come later.
+    all: Option<bool>,
 }
 
 impl CollapseState {
@@ -43,11 +46,14 @@ impl CollapseState {
         self.overrides.insert(id, collapsed);
     }
 
+    pub fn set_all(&mut self, collapsed: bool) {
+        self.overrides.clear();
+        self.all = Some(collapsed);
+    }
+
     pub fn is_collapsed(&self, id: NodeId, default_collapsed: bool) -> bool {
-        self.overrides
-            .get(&id)
-            .copied()
-            .unwrap_or(default_collapsed)
+        let by_id = self.overrides.get(&id).copied();
+        by_id.or(self.all).unwrap_or(default_collapsed)
     }
 }
 
@@ -68,6 +74,10 @@ impl Filter {
         if !collapsed && !found.shows_inside() {
             self.whole.insert(id);
         }
+    }
+
+    pub fn set_all(&mut self, collapsed: bool) {
+        self.collapse.set_all(collapsed);
     }
 
     /// Whether the children of `parent` are all shown.
@@ -113,6 +123,15 @@ impl View<'_> {
             Some(filter) => filter.is_collapsed(node),
             None => self.collapse.is_collapsed(node.id, default_collapsed(node)),
         }
+    }
+
+    /// Whether opening `node` shows more, without a Node that the **Filter**
+    /// hides.
+    pub fn can_open(&self, node: &Node) -> bool {
+        fold(node, self) == Some(Fold::Collapsed)
+            && self
+                .filter
+                .is_none_or(|filter| filter.is_whole(node) || node.found.shows_inside())
     }
 }
 
@@ -186,7 +205,7 @@ pub(crate) fn has_row(siblings: &[Node], index: usize, text: &str, comments_hidd
 /// `None` when `node` has no child row to show. Checking for hidden
 /// whitespace and hidden Comments is enough: the first other child always
 /// has a row, since a **Trailing comment** needs such a sibling before it.
-fn fold(node: &Node, view: &View) -> Option<Fold> {
+pub(crate) fn fold(node: &Node, view: &View) -> Option<Fold> {
     let nothing_to_show = node.children.iter().all(|child| {
         crate::edit::is_hidden_whitespace(child)
             || view.comments_hidden && crate::edit::is_comment(child)

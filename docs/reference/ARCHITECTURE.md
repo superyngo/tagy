@@ -34,7 +34,7 @@ No `tagy-tauri` yet — it lands with the plan that first needs it.
   depth-first in source order, capturing those spans, and returning the next never-yet-used id
   alongside the Nodes so `Session::load` can seed its own id allocator.
   `view.rs` flattens that tree into View rows, applying the default collapse rule (W5, W9) and a
-  session-only collapse-state override; a hidden-whitespace Node (`edit::is_hidden_whitespace`,
+  session-only collapse-state override, for one Node or for all (M28); a hidden-whitespace Node (`edit::is_hidden_whitespace`,
   W7) produces no row at all (M16), neither does a **Trailing comment**
   (`edit::is_trailing_comment`, M17) or the blank before one (M23) — the `<pre>`/`xml:space="preserve"` exception stays later
   work. Its rows borrow their Node and carry a `Fold` (`None` when there is no child row to show);
@@ -177,9 +177,11 @@ No `tagy-tauri` yet — it lands with the plan that first needs it.
   bytes, found by `project::attribute_spans`. The Snapshot carries `can_undo`, `can_redo` and
   `unsaved`. The Snapshot also carries the selection (M21): its index
   among all rows, the Breadcrumb, and the Detail panel content, for every Node kind;
-  `ToggleCollapse` moves the selection to the collapsed Element when it would hide it. Current scope: one Source format (XML, strict parse).
+  `ToggleCollapse` moves the selection to the collapsed Element when it would hide it, and so do
+  `CollapseAll` and `CollapseLevel` (M28). Current scope: one Source format (XML, strict parse).
   Intents: `SelectNode`/
-  `ToggleCollapse` (read-only, M1); `EditText`/`RenameTag`/`SetAttribute`/`RemoveAttribute` (M2);
+  `ToggleCollapse` (read-only, M1); `ExpandAll`/`CollapseAll`/`ExpandLevel`/`CollapseLevel`
+  (read-only, M28); `EditText`/`RenameTag`/`SetAttribute`/`RemoveAttribute` (M2);
   `RenameAttribute`/`EditComment`/`EditDeclaration` (M3) — none of which change the tree's shape;
   the Intents that change Node count or order, Node-only except `DeleteNode`, which M9/M10 gave
   Extent-awareness for **Trailing blank lines** and leading comments, and M18 gives it for

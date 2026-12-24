@@ -249,10 +249,44 @@ export function Chip(props: { label: string; on?: boolean }): Markup {
   );
 }
 
+/// Opens or closes the whole Document tree. Two arrows, as one alone means the previous or next match.
+export function OpenCloseAll(): Markup {
+  return (
+    <span class="flex shrink-0 items-center gap-1 text-muted">
+      <DoubleArrow label="Expand all" path="M7 6l5 5 5-5M7 13l5 5 5-5" />
+      <DoubleArrow label="Collapse all" path="M7 11l5-5 5 5M7 18l5-5 5 5" />
+    </span>
+  );
+}
+
+function DoubleArrow(props: { label: string; path: string }): Markup {
+  return (
+    <span class="-my-1.5 inline-flex h-5 w-6 items-center justify-center rounded-control" title={props.label}>
+      <svg width="14" height="14" viewBox="0 0 24 24" aria-hidden="true">
+        <path
+          d={props.path}
+          fill="none"
+          stroke="currentColor"
+          stroke-width="2"
+          stroke-linecap="round"
+          stroke-linejoin="round"
+        />
+      </svg>
+    </span>
+  );
+}
+
 /// The Document tree's search/filter strip: query, match position, next/previous, filter and
 /// hide-comments toggles. View state only; it never changes the document.
 export function SearchBar(
-  props: { query: string; matchIndex: number; matchCount: number; filterOn?: boolean; commentsHidden?: boolean },
+  props: {
+    query: string;
+    matchIndex: number;
+    matchCount: number;
+    filterOn?: boolean;
+    commentsHidden?: boolean;
+    end?: Child;
+  },
 ): Markup {
   return (
     <div class="flex items-center gap-1 border-b border-border bg-surface px-1 py-1 text-label">
@@ -264,6 +298,7 @@ export function SearchBar(
       <span class="shrink-0 text-dim">▾</span>
       <Chip label="Filter" on={props.filterOn} />
       <Chip label="Hide comments" on={props.commentsHidden} />
+      {props.end ?? ""}
     </div>
   );
 }

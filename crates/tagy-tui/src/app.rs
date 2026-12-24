@@ -712,6 +712,10 @@ impl App {
                 }
             }
             KeyCode::Char('C') => self.edit(Intent::ToggleComments),
+            KeyCode::Char('9') => self.edit(Intent::ExpandAll),
+            KeyCode::Char('0') => self.edit(Intent::CollapseAll),
+            KeyCode::Char('1') => self.level(Intent::ExpandLevel),
+            KeyCode::Char('2') => self.level(Intent::CollapseLevel),
             KeyCode::Esc if self.search().is_some() => self.end_search(),
             _ if self.on_node_key(code) => {}
             _ => {
@@ -846,6 +850,12 @@ impl App {
             let id = selection.id;
             let _ = self.session.dispatch(Intent::ToggleCollapse(id));
             self.refresh();
+        }
+    }
+
+    fn level(&mut self, intent: fn(NodeId) -> Intent) {
+        if let Some(selection) = self.selection().filter(|_| self.sees_selection()) {
+            self.edit(intent(selection.id));
         }
     }
 
@@ -1716,6 +1726,26 @@ pub mod tests {
         assert_eq!((app.comments_hidden(), label(&app)), (true, "b"));
         press(&mut app, &[Char('r')]);
         assert_eq!((app.comments_hidden(), label(&app)), (false, "comment"));
+    }
+
+    #[test]
+    fn digits_open_and_close_the_whole_tree_or_a_level() {
+        let mut app = app("<r><a><b>x</b></a><c/></r>", 80, 24);
+        press(&mut app, &[Char('9'), End, Up]);
+        assert_eq!((label(&app), row(&app)), ("text", 3));
+        press(&mut app, &[Char('2')]);
+        assert_eq!((label(&app), row(&app)), ("b", 2));
+        press(&mut app, &[Char('0')]);
+        assert_eq!((label(&app), row(&app)), ("a", 1));
+        assert_eq!(app.visible_rows().count(), 3);
+        press(&mut app, &[Char('1')]);
+        assert_eq!(app.visible_rows().count(), 4);
+        press(&mut app, &[Char('1')]);
+        assert_eq!(app.visible_rows().count(), 5);
+        assert!(!app.can_undo());
+        // Typed, they are text.
+        press(&mut app, &[Char('/'), Char('9'), Char('0')]);
+        assert_eq!(app.visible_rows().count(), 5);
     }
 
     #[test]

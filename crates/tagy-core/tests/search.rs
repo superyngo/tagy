@@ -326,6 +326,31 @@ fn ending_the_filter_gives_the_tree_back() {
 }
 
 #[test]
+fn opening_and_closing_all_brings_nothing_hidden_into_the_filter() {
+    let mut session = load(LIBRARY);
+    let before = texts(&session);
+    search(&mut session, "price");
+    session.dispatch(Intent::ToggleFilter).unwrap();
+    let shown = texts(&session);
+    session.dispatch(Intent::CollapseAll).unwrap();
+    let closed = texts(&session);
+    assert!(closed.contains(&"book id=\"b1\"".into()), "{closed:?}");
+    assert!(!closed.contains(&PRICES[4].into()), "{closed:?}");
+    session.dispatch(Intent::ExpandAll).unwrap();
+    assert_eq!(texts(&session), shown);
+    let lib = id(&session, "lib");
+    for _ in 0..3 {
+        session.dispatch(Intent::ExpandLevel(lib)).unwrap();
+    }
+    assert_eq!(texts(&session), shown);
+    session.dispatch(Intent::CollapseAll).unwrap();
+    session.dispatch(Intent::ToggleFilter).unwrap();
+    // The selection may open what is around it, nothing else.
+    session.dispatch(Intent::SelectNode(lib)).unwrap();
+    assert_eq!(texts(&session), before);
+}
+
+#[test]
 fn a_match_opens_to_everything_in_it() {
     let mut session = filtered("book");
     let books = ["lib", "book id=\"b1\"", "book id=\"b2\""];

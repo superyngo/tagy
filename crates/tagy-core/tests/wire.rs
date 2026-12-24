@@ -22,6 +22,10 @@ fn every_intent() {
     let intents = [
         Intent::SelectNode(id),
         Intent::ToggleCollapse(id),
+        Intent::ExpandAll,
+        Intent::CollapseAll,
+        Intent::ExpandLevel(id),
+        Intent::CollapseLevel(id),
         Intent::EditText(id, s()),
         Intent::RenameTag(id, s()),
         Intent::SetAttribute(id, s(), s()),

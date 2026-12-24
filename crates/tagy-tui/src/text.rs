@@ -120,7 +120,7 @@ pub struct Texts {
     pub large: fn(&str, u64) -> String,
 
     /// The list of all keys: the key, and what it does.
-    pub tree_keys: [(&'static str, &'static str); 30],
+    pub tree_keys: [(&'static str, &'static str); 32],
     /// Those of the Raw pane, where every letter is typed.
     pub raw_pane_keys: [(&'static str, &'static str); 15],
 }
@@ -238,6 +238,8 @@ static ENGLISH: Texts = Texts {
         ("→ l", "open; if open, go to the first child"),
         ("← h", "close; if closed, go to the parent"),
         ("space", "open or close"),
+        ("9  0", "open all; close all, up to the first level"),
+        ("1  2", "open one more level; close one level"),
         ("backspace", "go to the parent"),
         ("tab", "go to the Detail panel and back"),
         ("i", "hide or show the Detail panel"),
@@ -399,6 +401,8 @@ static CHINESE: Texts = Texts {
         ("→ l", "展開；已展開時到第一個子節點"),
         ("← h", "收合；已收合時到上一層"),
         ("space", "展開或收合"),
+        ("9  0", "全部展開；全部收合，留下第一層"),
+        ("1  2", "多展開一層；收合一層"),
         ("backspace", "到上一層"),
         ("tab", "到詳細資料，再按一次回來"),
         ("i", "隱藏或顯示詳細資料"),
