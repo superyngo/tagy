@@ -60,6 +60,12 @@ const ENGLISH = {
   formatted: "formatted",
   nothingToFormat: "nothing to format",
 
+  problem: "Problem",
+  problems: "Problems",
+  problemCount: (count: number) => `${count} ${count === 1 ? "Problem" : "Problems"} (p)`,
+  noProblems: "no Problems",
+  closeProblems: "Close the list (esc)",
+
   expandAll: "Expand all (9)",
   collapseAll: "Collapse all (0)",
   search: "Search",
@@ -203,6 +209,12 @@ const CHINESE: Texts = {
   formatted: "已整理",
   nothingToFormat: "沒有需要整理的地方",
 
+  problem: "問題",
+  problems: "問題",
+  problemCount: (count) => `${count} 個問題 (p)`,
+  noProblems: "沒有問題",
+  closeProblems: "關閉清單 (esc)",
+
   expandAll: "全部展開 (9)",
   collapseAll: "全部收合 (0)",
   search: "搜尋",
@@ -307,6 +319,7 @@ export const KEYS: ({ key: string } & Record<Language, string>)[] = [
   { key: "enter  e", en: "edit", "zh-TW": "編輯" },
   { key: "a", en: "insert a Node; in the Detail panel, add an Attribute", "zh-TW": "插入節點；在詳細資料裡是新增屬性" },
   { key: "d  del", en: "delete", "zh-TW": "刪除" },
+  { key: "p", en: "go to the list of Problems; there, esc closes it", "zh-TW": "到問題清單；在清單裡按 esc 關閉" },
   { key: "n", en: "in the Detail panel, rename the Attribute", "zh-TW": "在詳細資料裡：把屬性改名" },
   { key: "K  J", en: "move the Node up, down", "zh-TW": "把節點上移、下移" },
   { key: "t  T", en: "wrap in a tag; unwrap", "zh-TW": "包進標籤；拆掉外層標籤" },

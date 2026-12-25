@@ -1,3 +1,6 @@
+import { STRINGS } from "./strings.ts";
+import type { Severity } from "./types.ts";
+
 /** A function gives a text of the page in the language of the moment, and is asked again in the next one. */
 type Words = string | (() => string);
 type Attributes = Record<string, Words | number | boolean>;
@@ -85,6 +88,17 @@ export function button(label: Words, variant: "primary" | "secondary"): HTMLButt
     type: "button",
     class: `h-7 shrink-0 rounded-control px-3 text-label font-semibold ${style} ${FOCUS}`,
   }, label);
+}
+
+const MARKS: Record<Severity, string> = { Warning: "▲" };
+/** The sign says the same without color. */
+export function problemMark(severity: Severity): HTMLElement {
+  const name = STRINGS.problem;
+  return el("span", {
+    role: "img",
+    "aria-label": name,
+    class: "shrink-0 text-caption leading-none text-warning",
+  }, MARKS[severity]);
 }
 
 /** The ⋮ of a row, not part of its text. */

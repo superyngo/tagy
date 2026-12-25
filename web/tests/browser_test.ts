@@ -42,6 +42,8 @@ const waitStatus = (page: Page, text: string) =>
     { timeout: 20_000 },
     text,
   );
+/** Longer than what the page waits for before a check. */
+const waitRest = () => new Promise((resolve) => setTimeout(resolve, 600));
 /** The rows in the window, `*` before the selected one. */
 const rows = (page: Page) =>
   page.$eval("[role=tree]", (tree) => {
@@ -448,6 +450,153 @@ for (const name of Object.keys(BROWSERS) as Name[]) {
         await retype(page, "F=");
         assert.equal(await page.$eval("textarea", (area) => area.value), "F=");
         await press(page, "Escape");
+        await page.close();
+      });
+
+      await t.step("Problems: the marks, the number and the list", async () => {
+        const twice = '<r>\n  <g>\n    <a id="x"/>\n  </g>\n  <b id="x"/>\n  <c id="y"/>\n</r>\n';
+        const page = await visit(browser);
+        const count = () =>
+          page.$eval("button[aria-expanded]", (button) => button.checkVisibility() && button.textContent);
+        const waitCount = (text: string | false) =>
+          page.waitForFunction(
+            (text) => {
+              const button = document.querySelector("button[aria-expanded]")!;
+              return (button.checkVisibility() && button.textContent) === text;
+            },
+            {},
+            text,
+          );
+        const list = () =>
+          page.$eval(
+            "[data-problems]",
+            (list) =>
+              list.checkVisibility() && [...list.querySelectorAll("[role=option]")].map((entry) =>
+                (entry.getAttribute("aria-selected") === "true" ? "*" : "") + entry.textContent
+              ),
+          );
+        const [one, two] = ["▲the ID 'x' is not unique (1 of 2)", "▲the ID 'x' is not unique (2 of 2)"];
+        const isIn = (selector: string) => page.$eval(selector, (element) => element === document.activeElement);
+
+        await open(page, await onDisk("twice.xml", twice));
+        await waitStatus(page, "opened twice.xml");
+        // By itself, a moment after it was opened; the list does not open.
+        await waitCount("▲2");
+        assert.equal(await list(), false);
+        assert(await isOff(page, "Undo") && await isOff(page, "Save"));
+        await press(page, "0");
+        assert.deepEqual(await rows(page), ["*▾<r>", "▸▲<g>", '▲<b id="x">', '<c id="y">']);
+
+        await press(page, "p");
+        assert.deepEqual(await list(), [`*${one}`, two]);
+        assert.equal(await selected(page), '▲<a id="x">', "what is closed around it opens");
+        await press(page, "ArrowDown", "ArrowDown");
+        assert.deepEqual(await list(), [one, `*${two}`]);
+        assert.equal(await selected(page), '▲<b id="x">');
+        // The tree and the list go together, both ways.
+        await press(page, "Enter");
+        assert(await isIn("[role=tree]"));
+        await press(page, "ArrowUp");
+        assert.deepEqual(await list(), [`*${one}`, two]);
+        await press(page, "ArrowDown", "ArrowDown");
+        assert.deepEqual(await list(), [one, two]);
+        await press(page, "p", "Tab");
+        assert(await isIn("[role=tree]"));
+        await press(page, "p", "Escape");
+        assert.equal(await list(), false);
+        assert(await isIn("[role=tree]"));
+
+        await page.locator("button[aria-expanded]").click();
+        await page.locator("[data-problem='1']").click();
+        assert.equal(await selected(page), '▲<b id="x">');
+        // A hidden Node is shown.
+        await press(page, "/");
+        await page.keyboard.type("y");
+        await press(page, "Enter", "f");
+        await page.locator("[data-problem='0']").click();
+        assert.equal(await selected(page), '▲<a id="x">');
+        await press(page, "Enter", "Escape");
+        // The list is of the tree.
+        await press(page, "x");
+        assert.equal(await list(), false);
+        assert.equal(await count(), false);
+        await press(page, "Escape");
+        assert.deepEqual(await list(), [`*${one}`, two]);
+        await page.locator("aria/Close the list (esc)").click();
+        assert.equal(await list(), false);
+
+        // Changed, and asked for at once: the check comes first.
+        await press(page, "p", "Enter", "d", "p");
+        await waitStatus(page, "no Problems");
+        assert.equal(await list(), false);
+        assert.equal(await count(), false);
+        await press(page, "z");
+        await waitCount("▲2");
+        // The last one goes, and the list with it.
+        await press(page, "p", "Enter", "d");
+        await waitCount(false);
+        assert.equal(await list(), false);
+        await press(page, "z");
+        await waitCount("▲2");
+
+        await page.setViewport({ width: 360, height: 640 });
+        await page.waitForFunction(() => innerWidth === 360);
+        const hasDetail = () => page.$eval("aside", (side) => side.checkVisibility());
+        assert(await hasDetail());
+        await page.locator("button[aria-expanded]").click();
+        assert.equal(((await list()) as string[]).length, 2);
+        assert(!await hasDetail());
+        // What is typed is seen; then the list is back.
+        await press(page, "Enter", "Enter");
+        await page.waitForSelector("textarea");
+        assert(await hasDetail());
+        assert.equal(await list(), false);
+        await press(page, "Escape");
+        assert.equal(((await list()) as string[]).length, 2);
+        assert.equal(await page.$eval("body", (body) => body.scrollWidth), 360);
+        await page.locator("button[aria-expanded]").click();
+        assert(await hasDetail());
+        await page.close();
+      });
+
+      await t.step("a press and marked text outlive a check", async () => {
+        const page = await visit(browser);
+        await open(page, await onDisk("press.xml", '<r>\n  <a id="x"/>\n  <b id="x"/>\n</r>\n'));
+        await waitStatus(page, "opened");
+        await waitRest();
+        await clickRow(page, "<b");
+        await press(page, "J", "K", "d", "z");
+        const box = (await (await page.$('xpath/.//*[@role="treeitem"][contains(., "<a")]'))!.boundingBox())!;
+        await page.mouse.move(box.x + 60, box.y + 10);
+        await page.mouse.down();
+        await waitRest();
+        await page.mouse.up();
+        assert.match((await selected(page))!, /<a /);
+        await press(page, "J");
+        await page.evaluate(() => getSelection()!.selectAllChildren(document.querySelector("[data-part]")!));
+        await waitRest();
+        assert.equal(await page.evaluate(() => getSelection()!.toString().includes("a")), true);
+        await page.close();
+      });
+
+      await t.step("100,000 Problems to the end", async () => {
+        const page = await visit(browser);
+        await open(page, await onDisk("much.xml", `<r>${'<a id="x"/>\n'.repeat(100_000)}</r>`));
+        await waitStatus(page, "opened much.xml");
+        await press(page, "p", "End");
+        assert.match((await text(page, "[data-problems] [aria-selected=true]"))!, /100000 of 100000/);
+        assert((await page.$$("[data-problem]")).length < 60);
+        const seen = await page.$eval("[data-problems] [aria-selected=true]", (entry) => {
+          const [box, list] = [
+            entry.getBoundingClientRect(),
+            entry.closest("[data-problems]")!.getBoundingClientRect(),
+          ];
+          return box.top >= list.top - 1 && box.bottom <= list.bottom + 1;
+        });
+        assert(seen);
+        // As long as the user looks elsewhere in the list, it stays there.
+        await page.$eval("[data-problems]", (list) => list.scrollTop = 0);
+        await page.waitForSelector("[data-problem='0']");
         await page.close();
       });
 
@@ -1215,6 +1364,9 @@ async function inChinese(t: Deno.TestContext, browser: Browser): Promise<void> {
     const known = new Set([...inFile.split(" "), "Example", "esc"]);
     assert.deepEqual((await left()).filter((word) => !known.has(word)), []);
 
+    // The words of the list, too.
+    await press(page, "p");
+    await waitStatus(page, "沒有問題");
     await click(page, "整理");
     await waitStatus(page, "沒有需要整理的地方");
     assert.equal(await text(page, "[role=status]"), "沒有需要整理的地方");

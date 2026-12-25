@@ -361,6 +361,11 @@ Uses only the public **Session** interface and keeps no copy of document state.
 - `src/tree.ts`: the **Document tree**. It draws the rows in the window and a page around them, and asks
   for others only when these run out. Its element is at most 15 million pixels high, because Firefox
   stops drawing above 16 million; beyond that the scroll bar is scaled.
+- `src/problems.ts`: the **Problems list** (M31), drawn for its window only and scaled like the tree. `app.ts` counts
+  the 300 ms (`REST`) before `check`, not during a press, and checks at once when the list is opened or an entry is
+  chosen while a check is due. `check` leaves the **Detail panel** as it is, so that marked text stays marked. The list
+  and the number are not shown with the text; on a phone the list takes the place of the **Detail panel**, and a
+  field that is typed in takes that of the list.
 - `src/files.ts`: opening and saving. With a handle (Chromium, and only over https or on the same
   computer) the file itself is written, after comparing its time and size; else Save is a download.
   `launched` gives the file that an installed tagy was started with, from the file manager (Chromium only).
@@ -481,11 +486,11 @@ Uses only the public **Session** interface and keeps no copy of document state.
   starts. Three ignored tests time keys on a 10 MB file, in the tree, in the **Problems list** and in the **Raw pane**.
 - `web/tests/core_test.ts`: drives the built wasm through every **Intent**, with characters of two
   UTF-16 units, and compares random typing with a JavaScript string. It also fails when `types.ts` and
-  the core differ in an **Intent** or in a field of a **Snapshot**.
+  the core differ in an **Intent** or in a field of a **Snapshot** or a **Problem**.
 - `web/tests/browser_test.ts`: the built page in the installed Chrome and Firefox, headless, with real
   keys and clicks. The browser's own windows (choosing a file, allowing to write to it) cannot be
   driven, so writing is tested with a file in Chrome's own storage.
 - `web/tests/strings_test.ts`: every text of the page differs between the languages and names the same things.
-- `web/tests/speed.ts`: `deno task speed`, not part of the tests. It times 31 steps with a 10 MB file
+- `web/tests/speed.ts`: `deno task speed`, not part of the tests. It times each kind of action with a 10 MB file
   in both browsers, from the key or click to the drawn window, and fails when a median is above the
   goals of the spec.

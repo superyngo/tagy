@@ -9,6 +9,7 @@ import {
   el,
   iconButton,
   inEachLanguage,
+  problemMark,
   rewrite,
   setOff,
   titleButton,
@@ -19,6 +20,7 @@ import { download, dropped, launched, OpenFile, pick, type PickedFile } from "./
 import { Field, type Target } from "./field.ts";
 import { onKey } from "./keys.ts";
 import { type Item, showMenu } from "./menu.ts";
+import { ProblemList } from "./problems.ts";
 import { Raw } from "./raw.ts";
 import { RepairView } from "./repair.ts";
 import { EXAMPLE, type Language, language, setLanguage, STRINGS } from "./strings.ts";
@@ -33,6 +35,8 @@ const CRUMBS = 6;
 const LEAST_DETAIL = 160;
 const LEAST_TREE = 240;
 const DETAIL = 288;
+/** The document is checked when nothing was done for so many milliseconds. */
+const REST = 300;
 
 let session: Session | null = null;
 let file: OpenFile | null = null;
@@ -41,6 +45,8 @@ let snapshot: Snapshot | null = null;
 let busy = false;
 let toldOfDownload = false;
 let hasStopped = false;
+/** The Problems list is wanted; the text and, on a phone, a field take its place. */
+let listOpen = false;
 /** What is being typed, where in the Detail panel, and what had the focus before. */
 let field: { box: Field; part: Part | null; from: HTMLElement; attributeNext: boolean } | null = null;
 /** Of the parts of the Detail panel. */
@@ -55,6 +61,8 @@ let raw: Raw | null = null;
 let answered: ((accepted: boolean) => void) | null = null;
 /** The bottom row tells the error of the caret's line. */
 let showsReason = false;
+/** Of the next check. */
+let rest: ReturnType<typeof setTimeout> | undefined;
 const ready = start();
 
 // --- The window
@@ -172,6 +180,8 @@ const panes = el(
   side,
 );
 
+const problems = new ProblemList((from, to) => session!.problems(from, to));
+
 const whitespaceChip = chip(() => STRINGS.whitespace);
 const changedMark = el("span", {}, () => STRINGS.changed);
 const caretPlace = el("span", { class: "font-mono font-normal" });
@@ -230,8 +240,20 @@ const dropPage = el(
 
 const status = el("div", {
   role: "status",
-  class: "flex h-7 shrink-0 items-center gap-2 border-t border-border bg-surface px-2 text-label text-muted",
+  class: "flex min-w-0 flex-1 items-center gap-2",
 });
+const problemsButton = el("button", {
+  type: "button",
+  hidden: true,
+  class:
+    "inline-flex h-5 shrink-0 items-center gap-1 rounded-control px-1.5 text-text outline-offset-1 outline-accent hover:bg-hover focus-visible:outline-2 aria-expanded:bg-selected",
+});
+const bottomRow = el(
+  "div",
+  { class: "flex h-7 shrink-0 items-center gap-2 border-t border-border bg-surface px-2 text-label text-muted" },
+  status,
+  problemsButton,
+);
 
 inEachLanguage(() => {
   document.documentElement.lang = language;
@@ -259,6 +281,8 @@ function refresh(follow = false): void {
   const before = snapshot?.selection?.id;
   snapshot = view === "tree" ? tree.refresh(follow) : session.snapshot(0, 0);
   const { selection, search, unsaved } = snapshot;
+  drawProblems();
+  restart();
 
   name.textContent = file.name;
   document.title = `${unsaved ? "● " : ""}${file.name} — ${STRINGS.app}`;
@@ -301,6 +325,34 @@ function refresh(follow = false): void {
   }
   // Drawn again, a field would lose its focus and the letters of an input method.
   if (!field) showDetail();
+}
+
+/** Their number, and the list when it is open. */
+function drawProblems(): void {
+  const { problems: { total, current }, selection } = snapshot!;
+  problemsButton.hidden = view !== "tree" || total === 0;
+  problemsButton.replaceChildren(problemMark("Warning"), String(total));
+  problemsButton.title = STRINGS.problemCount(total);
+  problemsButton.setAttribute("aria-label", problemsButton.title);
+  if (total === 0) listOpen = false;
+  problemsButton.setAttribute("aria-expanded", String(listOpen));
+  drawWidth();
+  problems.draw(total, current, selection?.id ?? null);
+}
+
+/** Checks the document once nothing is done for a moment. */
+function restart(): void {
+  clearTimeout(rest);
+  if (view === "tree" && snapshot?.problems.check_due) rest = setTimeout(check, REST);
+}
+
+/** Leaves the Detail panel alone: it stays the same, and text may be marked in it. */
+function check(): void {
+  clearTimeout(rest);
+  if (hasStopped || view !== "tree") return;
+  session!.dispatch("Lint");
+  snapshot = tree.refresh();
+  drawProblems();
 }
 
 /** Whether the selected Node has a row: not when the Filter found nothing. */
@@ -420,6 +472,34 @@ function format(intent: Intent = "FormatDocument"): void {
   refresh();
   if (!refusal) tell(STRINGS.formatted);
   else tell(refusal.message, refusal.message !== STRINGS.nothingToFormat);
+}
+
+/** Shows the list and goes to it. */
+function openProblems(): void {
+  if (snapshot!.problems.check_due) check();
+  if (snapshot!.problems.total === 0) {
+    tell(STRINGS.noProblems);
+    return;
+  }
+  listOpen = true;
+  drawProblems();
+  problems.list.focus();
+  chooseProblem((at) => at);
+}
+
+function closeProblems(): void {
+  listOpen = false;
+  drawProblems();
+}
+
+/** The tree goes along. */
+function chooseProblem(to: (at: number, last: number, page: number) => number): void {
+  // An entry could be of a Node that is gone.
+  if (snapshot!.problems.check_due) check();
+  const last = snapshot!.problems.total - 1;
+  if (last < 0) return;
+  problems.chosen = Math.max(0, Math.min(last, to(problems.chosen, last, problems.page)));
+  send({ SelectProblem: problems.chosen }, true);
 }
 
 const select = (id: NodeId) => send({ SelectNode: id }, true);
@@ -811,7 +891,9 @@ async function load(picked: PickedFile | null): Promise<void> {
   toldOfDownload = false;
   selectFirst();
   tree.reset();
-  startPage.replaceWith(header, breadcrumb, panes, rawPane, repair.element);
+  listOpen = false;
+  problems.chosen = 0;
+  startPage.replaceWith(header, breadcrumb, panes, problems.element, rawPane, repair.element);
   show();
   // Then the bottom row has the reason.
   if (!showsReason) tell(STRINGS.opened(file.name));
@@ -932,7 +1014,12 @@ function drawWidth(): void {
   const narrow = matchMedia("(max-width: 639px)").matches;
   if (hidden && side.contains(document.activeElement)) tree.element.focus();
   detailPanel.hidden = hidden;
-  side.hidden = hidden && narrow;
+  const listed = listOpen && view === "tree" && !(narrow && field);
+  if (!listed && problems.element.contains(document.activeElement)) tree.element.focus();
+  problems.show(listed);
+  // On a phone the list takes its place.
+  side.hidden = narrow && (hidden || listed);
+  if (side.hidden && side.contains(document.activeElement)) tree.element.focus();
   side.style.width = narrow ? "" : hidden ? "6px" : `min(${shown}px, max(50%, 100% - ${LEAST_TREE}px))`;
   border.setAttribute("aria-valuenow", String(width));
 }
@@ -987,6 +1074,8 @@ onPress(repair.decline, () => answer(false));
 onPress(formatButton, () => format());
 onPress(expandButton, () => send("ExpandAll"));
 onPress(collapseButton, () => send("CollapseAll"));
+onPress(problemsButton, () => listOpen ? closeProblems() : openProblems());
+onPress(problems.close, closeProblems);
 onPress(filterChip, toggleFilter);
 onPress(commentsChip, () => send("ToggleComments"));
 
@@ -1127,7 +1216,15 @@ searchInput.addEventListener("keydown", (event) => {
   event.preventDefault();
 });
 
+problems.list.addEventListener("click", (event) => {
+  const entry = (event.target as Element).closest<HTMLElement>("[data-problem]");
+  if (entry) chooseProblem(() => Number(entry.dataset.problem));
+});
+
 addEventListener("pointerdown", clearStatus, true);
+// Not in the middle of a press: the row under it would be another one when it ends.
+addEventListener("pointerdown", () => clearTimeout(rest), true);
+for (const type of ["pointerup", "pointercancel", "keydown"]) addEventListener(type, restart, true);
 addEventListener("keydown", (event) => {
   if (hasStopped || event.defaultPrevented) return;
   if (!["Shift", "Control", "Alt", "Meta"].includes(event.key) && (!busy || answered)) clearStatus();
@@ -1154,6 +1251,9 @@ addEventListener("keydown", (event) => {
     node: onNode,
     part: onPart,
     choosePart,
+    openProblems,
+    closeProblems,
+    chooseProblem,
     showKeys: openKeys,
   };
   if (busy) {
@@ -1202,7 +1302,7 @@ addEventListener("error", (event) => {
 });
 addEventListener("unhandledrejection", (event) => stopped(event.reason));
 
-document.body.replaceChildren(startPage, status, dropPage);
+document.body.replaceChildren(startPage, bottomRow, dropPage);
 drawWidth();
 let height = 0;
 const sizes = new ResizeObserver(() => {

@@ -2,7 +2,7 @@
 
 import init, { Session as WasmSession } from "../../crates/tagy-ffi/pkg/tagy_ffi.js";
 import type { Language } from "./strings.ts";
-import type { Intent, NodeId, Refusal, Snapshot } from "./types.ts";
+import type { Intent, NodeId, Problem, Refusal, Snapshot } from "./types.ts";
 
 export interface Session {
   dispatch(intent: Intent): Refusal | null;
@@ -10,6 +10,8 @@ export interface Session {
   moveCaret(line: number, column: number): Refusal | null;
   /** Rows of the tree or the Repair, or lines of the Raw pane. */
   snapshot(from: number, to: number): Snapshot;
+  /** Entries of the Problems list, as the last check found them. */
+  problems(from: number, to: number): Problem[];
   rawText(): string | undefined;
   copy(id: NodeId): string | Refusal;
   /** Takes the Node out, with its comments, and gives their text. */

@@ -126,6 +126,15 @@ Deno.test("two Elements with one ID are Problems", () => {
   const snapshot = look(session);
   assert.deepEqual(snapshot.problems, { total: 2, current: 1, check_due: false });
   assert.deepEqual(snapshot.rows.map((row) => row.problem), [null, "Warning", "Warning"]);
+  const entries = session.problems(0, 9);
+  assert.deepEqual(entries.map(({ node, severity }) => [node, severity]), [
+    [snapshot.rows[1].id, "Warning"],
+    [snapshot.rows[2].id, "Warning"],
+  ]);
+  assert.equal(entries[1].message, `the ID '${WIDE}' is not unique (2 of 2)`);
+  session.setLanguage("zh-TW");
+  assert.equal(session.problems(1, 2)[0].message, `ID「${WIDE}」重複了（第 2 個，共 2 個）`);
+  assert.deepEqual(session.problems(2, 9), []);
 });
 
 Deno.test("a match is where JavaScript finds it", () => {
@@ -267,15 +276,19 @@ Deno.test("types.ts has every Intent, and each was sent", () => {
   assert.deepEqual([...names, "EditBuffer", "MoveCaret"].sort(), known.sort());
 });
 
-Deno.test("types.ts has every field of a Snapshot, and no other", async () => {
+Deno.test("types.ts has every field of a Snapshot and a Problem, and no other", async () => {
   // The real answers, as literals: TypeScript refuses a field it does not know.
   const samples = [...seen.values()].map((snapshot) => JSON.stringify(snapshot));
+  const twice = load('<r><a id="x"/><b id="x"/></r>');
+  send(twice, "Lint");
+  const problems = JSON.stringify(twice.problems(0, 2));
   const source = await Deno.readTextFile(new URL("../src/types.ts", import.meta.url));
   const received = source.indexOf("export interface Range ");
   const directory = await Deno.makeTempDir();
   const write = async (name: string, types: string) => {
     await Deno.writeTextFile(`${directory}/${name}_types.ts`, types);
-    const text = `import type { Snapshot } from "./${name}_types.ts";\n` +
+    const text = `import type { Problem, Snapshot } from "./${name}_types.ts";\n` +
+      `export const problems: Problem[] = ${problems};\n` +
       `export const samples: Snapshot[] = [\n${samples.join(",\n")}\n];\n`;
     await Deno.writeTextFile(`${directory}/${name}.ts`, text);
   };

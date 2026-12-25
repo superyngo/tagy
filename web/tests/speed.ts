@@ -131,6 +131,28 @@ for (const name of Object.keys(BROWSERS) as Name[]) {
   );
   const told = await other.$eval("[role=status]", (status) => status.textContent);
   if (told) throw new Error(`not undone: ${told}`);
+  await other.close();
+  // The same books, each ID there twice.
+  const twice = await browser.newPage();
+  await twice.goto(`http://127.0.0.1:${server.addr.port}/`);
+  await twice.waitForSelector("text/Try an example");
+  await openIn(twice, content.replace(/"b(\d+)"/g, (_, number) => `"b${number >> 1}"`));
+  await act(twice, "p");
+  await act(twice, "Home");
+  await measure(
+    [
+      ["next Problem", "ArrowDown"],
+      ["last Problem", "End"],
+      ["first Problem", "Home"],
+      ["close the list", "Escape"],
+      ["open the list", "p"],
+      ["check first, then open it", "Escape", "J", "p"],
+    ],
+    ACTION,
+    twice,
+  );
+  const listed = await twice.$eval("[data-problems]", (list) => list.textContent);
+  if (!listed?.includes("(1 of 2)")) throw new Error(`no Problems: ${listed}`);
   await browser.close();
 }
 await server.shutdown();

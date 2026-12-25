@@ -11,8 +11,8 @@ use serde::Serialize;
 use serde_wasm_bindgen::{from_value, Serializer};
 use std::ops::Range;
 use tagy_core::{
-    Intent, Language, LoadError, NodeId, Problems, RawPane, Reason, Refusal, RepairPane, RepairRow,
-    SearchState, Selection, Snapshot, ViewRow,
+    Intent, Language, LoadError, NodeId, Problem, Problems, RawPane, Reason, Refusal, RepairPane,
+    RepairRow, SearchState, Selection, Severity, Snapshot, ViewRow,
 };
 use wasm_bindgen::prelude::*;
 
@@ -90,6 +90,21 @@ impl Session {
         send(&self.wire(self.core.snapshot(from..to)))
     }
 
+    /// Entries of the **Problems list**, as the last check found them.
+    pub fn problems(&self, from: usize, to: usize) -> Answer {
+        let problems = self.core.problems(from..to).into_iter();
+        let wire = |Problem {
+                        node,
+                        severity,
+                        message,
+                    }| WireProblem {
+            node,
+            severity,
+            message: message.text(self.language),
+        };
+        send(&problems.map(wire).collect::<Vec<_>>())
+    }
+
     /// The whole text of the **Raw pane**; `undefined` while it is not shown.
     #[wasm_bindgen(js_name = rawText)]
     pub fn raw_text(&self) -> Option<String> {
@@ -134,6 +149,13 @@ impl Session {
 /// `Refusal`, with its reason as a sentence.
 #[derive(Serialize)]
 struct WireRefusal {
+    message: String,
+}
+
+#[derive(Serialize)]
+struct WireProblem {
+    node: NodeId,
+    severity: Severity,
     message: String,
 }
 

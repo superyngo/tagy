@@ -95,6 +95,13 @@ export interface Problems {
   check_due: boolean;
 }
 
+/** An entry of the Problems list. */
+export interface Problem {
+  node: NodeId;
+  severity: Severity;
+  message: string;
+}
+
 export type DeclarationKind = "Generic";
 export type ViewRowKind = "Element" | { Text: { cdata: boolean } } | "Comment" | { Declaration: DeclarationKind };
 

@@ -1,6 +1,6 @@
 // The Document tree: only the rows near the window are drawn, inside an element as high as all.
 
-import { el, MENU } from "./dom.ts";
+import { el, MENU, problemMark } from "./dom.ts";
 import { STRINGS } from "./strings.ts";
 import type { NodeId, Snapshot, ViewRow } from "./types.ts";
 
@@ -193,6 +193,7 @@ function drawRow(row: ViewRow, selected: boolean, current: boolean): HTMLElement
     ),
   );
   if (row.fold !== null) element.setAttribute("aria-expanded", String(row.fold === "Expanded"));
+  if (row.problem) element.append(problemMark(row.problem));
   if (typeof row.kind === "object" && "Text" in row.kind && row.kind.Text.cdata) {
     element.append(el("span", { class: "shrink-0 text-micro text-dim" }, STRINGS.cdata));
   }

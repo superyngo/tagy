@@ -24,6 +24,10 @@ export interface Actions {
   part(key: string): boolean;
   /** Chooses in the Detail panel; false when there is only one part. */
   choosePart(to: (at: number, last: number) => number): boolean;
+  openProblems(): void;
+  closeProblems(): void;
+  /** Chooses in the Problems list. */
+  chooseProblem(to: (at: number, last: number, page: number) => number): void;
   showKeys(): void;
 }
 
@@ -49,6 +53,7 @@ export function onKey(event: KeyboardEvent, on: Actions, snapshot: Snapshot | nu
       on.editSearch();
       return true;
   }
+  if (target.matches("[data-problems]")) return onProblemKey(event, on);
   if (target.matches("[role=listbox]")) return onDetailKey(event.key, on);
   // Reached by Tab, a button has its own keys.
   if (target !== document.body && !target.matches("[role=tree]")) return false;
@@ -96,6 +101,9 @@ function onViewKey(key: string, on: Actions): boolean {
     case "i":
       on.toggleDetail();
       return true;
+    case "p":
+      on.openProblems();
+      return true;
     case "x":
       on.showText();
       return true;
@@ -113,6 +121,45 @@ function onViewKey(key: string, on: Actions): boolean {
       return true;
   }
   return false;
+}
+
+function onProblemKey({ key, shiftKey }: KeyboardEvent, on: Actions): boolean {
+  switch (key) {
+    case "Escape":
+    case "p":
+      on.closeProblems();
+      return true;
+    case "Tab":
+      if (shiftKey) return false;
+      on.focusTree();
+      return true;
+    case "Enter":
+      on.focusTree();
+      return true;
+    case "ArrowUp":
+    case "k":
+      on.chooseProblem((at) => at - 1);
+      return true;
+    case "ArrowDown":
+    case "j":
+      on.chooseProblem((at) => at + 1);
+      return true;
+    case "PageUp":
+      on.chooseProblem((at, _, page) => at - Math.max(1, page - 1));
+      return true;
+    case "PageDown":
+      on.chooseProblem((at, _, page) => at + Math.max(1, page - 1));
+      return true;
+    case "Home":
+    case "g":
+      on.chooseProblem(() => 0);
+      return true;
+    case "End":
+    case "G":
+      on.chooseProblem((_, last) => last);
+      return true;
+  }
+  return onViewKey(key, on);
 }
 
 const SAME: Record<string, string> = { Enter: "e", Delete: "d" };
