@@ -35,11 +35,12 @@ use crate::buffer::Buffer;
 use crate::edit::{self, children_at, node_at, Edit, Kept, Refusal, Run, Splice};
 use crate::format::{self, FormatStyle, Style};
 use crate::history::{History, Part};
+use crate::lint::Lint;
 use crate::reason::Reason;
 use crate::repair::{self, Repair};
 use crate::snapshot::{
-    Crumb, Detail, DetailBody, RawLine, RawPane, SearchState, Selection, Several, Snapshot,
-    TextError, TrailingComment, ViewRow,
+    Crumb, Detail, DetailBody, Problem, Problems, RawLine, RawPane, SearchState, Selection,
+    Several, Snapshot, TextError, TrailingComment, ViewRow,
 };
 use crate::syntax::xml;
 use crate::tree::node::{Found, LeafKind, Node, NodeId, NodeKind};
@@ -221,6 +222,13 @@ pub enum Intent {
     DeclineRepair,
     /// Marks the spaces and tabs at the end of each line, or stops.
     ToggleWhitespace,
+    /// Checks the document as it is now: what is typed but not applied is
+    /// no part of it. Changes only the **Problems**.
+    Lint,
+    /// Selects the Node of the **Problem** with this number, from 0, and
+    /// opens what is closed around it; the **Filter** shows it too. Refused
+    /// when the Node was deleted after the check.
+    SelectProblem(usize),
 }
 
 impl Intent {
@@ -302,6 +310,7 @@ pub struct Session {
     /// While it waits for an answer.
     repair: Option<Repair>,
     format_style: FormatStyle,
+    lint: Lint,
 }
 
 impl Session {
@@ -339,6 +348,7 @@ impl Session {
             whitespace_shown: false,
             repair: None,
             format_style: FormatStyle::default(),
+            lint: Lint::default(),
         };
         if let Err(errors) = session.first_tree(text) {
             // The Raw pane marks them; the reason is no refusal here.
@@ -358,6 +368,7 @@ impl Session {
             self.text = text.to_string();
         }
         self.search.count_all(&mut self.nodes, &self.text);
+        self.lint.due = true;
         Ok(())
     }
 
@@ -416,6 +427,20 @@ impl Session {
         Ok(())
     }
 
+    /// These entries of the **Problems list**, in document order.
+    pub fn problems(&self, range: Range<usize>) -> Vec<Problem> {
+        self.lint.list(range)
+    }
+
+    fn select_problem(&mut self, index: usize) -> Result<(), Refusal> {
+        let id = self.lint.node(index);
+        let id = id.ok_or_else(|| refusal(Reason::NoSuchNode))?;
+        let path = self.locate(id)?;
+        let path = self.kept(path);
+        self.select(Some(id), Some(path));
+        Ok(())
+    }
+
     pub fn dispatch(&mut self, intent: Intent) -> Result<(), Refusal> {
         let keeps_several = matches!(
             intent,
@@ -423,6 +448,7 @@ impl Session {
                 | Intent::SelectTo(_)
                 | Intent::FormatDocument
                 | Intent::Format(_)
+                | Intent::Lint
         );
         self.perform(intent)?;
         if !keeps_several {
@@ -460,6 +486,11 @@ impl Session {
                 self.caret_to_selected();
                 Ok(())
             }
+            Intent::Lint => {
+                self.lint = Lint::run(&self.nodes);
+                Ok(())
+            }
+            Intent::SelectProblem(index) => self.select_problem(index),
             Intent::ToggleCollapse(id) => {
                 if let Some(node) = find(&self.nodes, id) {
                     let collapsed = !self.view().is_collapsed(node);
@@ -531,6 +562,7 @@ impl Session {
                 let path = path.map(|path| self.kept(path));
                 self.select(selected, path);
                 self.document_changed(caret.unwrap_or_default());
+                self.lint.due = true;
                 Ok(())
             }
             Intent::Redo => {
@@ -547,6 +579,7 @@ impl Session {
                 let path = path.map(|path| self.kept(path));
                 self.select(selected, path);
                 self.document_changed(caret.unwrap_or_default());
+                self.lint.due = true;
                 Ok(())
             }
             Intent::Search(text) => {
@@ -1087,6 +1120,7 @@ impl Session {
         });
         let selected = path.as_ref().map(|path| node_at(&self.nodes, path).id);
         if changed {
+            self.lint.due = true;
             self.history.record(parts, self.selected, selected);
         }
         self.select(selected, path);
@@ -2383,9 +2417,11 @@ impl Session {
         let rows = all[start..end]
             .iter()
             .map(|row| {
+                let closed = row.fold == Some(Fold::Collapsed);
                 let row = ViewRow::from(row);
                 ViewRow {
                     matches: self.search.places(&row.text),
+                    problem: self.lint.severity(row.id, closed),
                     ..row
                 }
             })
@@ -2400,6 +2436,11 @@ impl Session {
             unsaved: self.history.unsaved() || self.check_applied().is_err(),
             search: self.search_state(path.as_deref()),
             comments_hidden: self.search.comments_hidden,
+            problems: Problems {
+                // Nothing else is done until the **Repair** is answered.
+                check_due: self.lint.due && self.repair.is_none(),
+                ..self.lint.state(self.selected)
+            },
             repair: (self.repair.as_ref())
                 .map(|repair| repair.pane(range.clone(), !self.has_tree())),
             raw: (self.repair.is_none())

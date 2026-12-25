@@ -64,6 +64,8 @@ fn every_intent() {
         Intent::AcceptRepair,
         Intent::DeclineRepair,
         Intent::ToggleWhitespace,
+        Intent::Lint,
+        Intent::SelectProblem(1),
     ];
     for intent in &intents {
         survives(intent);
@@ -99,6 +101,11 @@ fn every_kind_of_snapshot() {
     session.dispatch(Intent::ShowRaw).expect("shows");
     check(session.snapshot(0..100));
 
+    let mut twice = Session::load("<r><a id='1'/><a id='1'/></r>", "a.xml").expect("loads");
+    twice.dispatch(Intent::Lint).expect("checks");
+    check(twice.snapshot(0..100));
+    survives(&twice.problems(0..1));
+
     let mut broken = Session::load("<a><b></a>", "a.xml").expect("opens");
     check(broken.snapshot(0..100));
     broken.dispatch(Intent::DeclineRepair).expect("declines");
@@ -121,6 +128,7 @@ fn every_kind_of_snapshot() {
         "\"error\":{",
         "\"Expanded\"",
         "\"Collapsed\"",
+        "\"problem\":\"Warning\"",
     ] {
         assert!(all.contains(part), "no {part}");
     }

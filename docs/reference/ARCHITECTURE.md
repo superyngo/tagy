@@ -153,6 +153,11 @@ No `tagy-tauri` yet — it lands with the plan that first needs it.
   `common_unit` is the file's own indentation, the one most children have; two spaces without one. A host
   can give a `FormatStyle` (`Session::set_format_style`), which comes first. Its line ending is for the whole
   document, also in what **Format** leaves as it is, as XML reads every line ending the same.
+- `src/lint.rs`: **Lint** (M31). One walk over the tree finds the IDs, `id` and `xml:id`; those that more than one
+  Element has are the **Problems**. The result names Nodes by ID and stays until the next `Intent::Lint`. The core has no
+  clock: `Problems::check_due` in the **Snapshot** says that the document has changed since the last check, and the host
+  sends the Intent when nothing was done for a moment. The marks are in a list by Node ID, for the Node itself and for
+  what is inside it, so a drawn row only looks one up. `Session::problems` gives the entries of a window.
 - `src/history.rs`: undo and redo (M22). A `Step` is one `Part`, or two for
   `MoveTo`, plus both selections. A `Part` is one edit's `Run`, with the changed stretch of its text
   and of its document-order id list, before and after, so no Intent needs undo code of its own. Undo
@@ -456,6 +461,7 @@ Uses only the public **Session** interface and keeps no copy of document state.
   whitespace, Attributes, and long random edit sequences from fixed seeds.
 - `tests/format.rs`: **Format** — each rule, and generated documents: only white space changes, IDs stay, a
   second time changes nothing.
+- `tests/lint.rs`: **Lint** — the rule, when a check is due, the marks, the entries. An ignored test times 10 MB.
 - `tests/raw.rs`: the **Raw pane** — typing, undo, ids, the caret's Node, and random changes of the
   text, each compared with a new load in a debug build.
 - `tests/repair.rs`: every error with its fix, the rows, accepting and declining, and that every

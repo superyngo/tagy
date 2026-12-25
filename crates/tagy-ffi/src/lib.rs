@@ -11,7 +11,7 @@ use serde::Serialize;
 use serde_wasm_bindgen::{from_value, Serializer};
 use std::ops::Range;
 use tagy_core::{
-    Intent, Language, LoadError, NodeId, RawPane, Reason, Refusal, RepairPane, RepairRow,
+    Intent, Language, LoadError, NodeId, Problems, RawPane, Reason, Refusal, RepairPane, RepairRow,
     SearchState, Selection, Snapshot, ViewRow,
 };
 use wasm_bindgen::prelude::*;
@@ -148,6 +148,7 @@ struct WireSnapshot {
     unsaved: bool,
     search: Option<SearchState>,
     comments_hidden: bool,
+    problems: Problems,
     raw: Option<WireRawPane>,
     repair: Option<WireRepairPane>,
 }
@@ -232,6 +233,7 @@ impl Session {
             unsaved,
             search,
             comments_hidden,
+            problems,
             raw,
             repair,
         } = snapshot;
@@ -247,6 +249,7 @@ impl Session {
             unsaved,
             search,
             comments_hidden,
+            problems,
             raw: raw.map(|raw| self.wire_raw(raw)),
             repair: repair.map(|repair| wire_repair(repair, self.language)),
         }

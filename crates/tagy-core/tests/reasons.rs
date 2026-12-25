@@ -168,6 +168,9 @@ fn all() -> Vec<Reason> {
     session
         .dispatch(Intent::DeleteNode(ids[1]))
         .expect("deletes");
+    let mut twice = Session::load("<r><a id='zz'/><a id='zz'/></r>", "a.xml").expect("opens");
+    twice.dispatch(Intent::Lint).expect("checks");
+    all.push(twice.problems(0..1).remove(0).message);
     let gone = session.copy(ids[1]);
     all.push(gone.expect_err("it is gone").reason);
     all

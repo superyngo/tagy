@@ -2,8 +2,8 @@
 //!
 //! This is a strict subset of the spec's full Snapshot (§The Session seam):
 //! windowed View rows, the total count, and the selection with its
-//! Breadcrumb and Detail panel content. Raw pane, Problems, and
-//! Resource-request fields are later work.
+//! Breadcrumb and Detail panel content. Resource-request fields are later
+//! work.
 
 use crate::reason::Reason;
 pub use crate::tree::node::{DeclarationKind, NodeId};
@@ -29,6 +29,7 @@ pub struct Snapshot {
     /// `None` while nothing is searched for and the **Filter** is off.
     pub search: Option<SearchState>,
     pub comments_hidden: bool,
+    pub problems: Problems,
     /// While the **Raw pane** is shown in the tree's place. There are no
     /// `rows` then, and the asked range is one of its lines.
     pub raw: Option<RawPane>,
@@ -121,6 +122,35 @@ pub struct SearchState {
     pub current: Option<usize>,
 }
 
+/// What the last check found (`Intent::Lint`). `Session::problems` gives the
+/// entries of the **Problems list**.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct Problems {
+    pub total: usize,
+    /// The first one of the selected Node, from 0.
+    pub current: Option<usize>,
+    /// The document has changed since the last check. The host sends
+    /// `Intent::Lint` when nothing was done for a moment.
+    pub check_due: bool,
+}
+
+/// One entry of the **Problems list**.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct Problem {
+    /// Gone when it was deleted after the check.
+    pub node: NodeId,
+    pub severity: Severity,
+    pub message: Reason,
+}
+
+/// The more severe is the greater.
+#[derive(
+    Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, serde::Serialize, serde::Deserialize,
+)]
+pub enum Severity {
+    Warning,
+}
+
 /// One row of the flattened Document tree. An Element row shows the tag and
 /// Attributes on one line; the host truncates to its width (§View rows and
 /// collapse) — `text` here is untruncated.
@@ -135,6 +165,9 @@ pub struct ViewRow {
     pub matches: Vec<Range<usize>>,
     /// `None` when the row has nothing to open.
     pub fold: Option<Fold>,
+    /// The most severe **Problem** of the Node; of a closed one, also of
+    /// all inside it.
+    pub problem: Option<Severity>,
 }
 
 /// The selected Node, independent of the window the host asked for.
@@ -222,6 +255,7 @@ impl From<&Row<'_>> for ViewRow {
             text: search::row_text(row.node),
             matches: Vec::new(),
             fold: row.fold,
+            problem: None,
         }
     }
 }

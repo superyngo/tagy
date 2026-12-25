@@ -47,7 +47,9 @@ export type Intent =
   | "Cancel"
   | "AcceptRepair"
   | "DeclineRepair"
-  | "ToggleWhitespace";
+  | "ToggleWhitespace"
+  | "Lint"
+  | { SelectProblem: number };
 
 export type LoadError = "UnrecognizedExtension" | "NotUtf8";
 
@@ -69,6 +71,7 @@ export interface Snapshot {
   unsaved: boolean;
   search: SearchState | null;
   comments_hidden: boolean;
+  problems: Problems;
   raw: RawPane | null;
   repair: RepairPane | null;
 }
@@ -80,6 +83,16 @@ export interface ViewRow {
   text: string;
   matches: Range[];
   fold: "Expanded" | "Collapsed" | null;
+  problem: Severity | null;
+}
+
+export type Severity = "Warning";
+
+/** `total` of the last check; one is due when nothing was done for a moment. */
+export interface Problems {
+  total: number;
+  current: number | null;
+  check_due: boolean;
 }
 
 export type DeclarationKind = "Generic";

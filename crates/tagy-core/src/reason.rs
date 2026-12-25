@@ -22,7 +22,8 @@ impl Language {
     }
 }
 
-/// Why an edit was refused, or why a text is not well-formed. The core gives
+/// Why an edit was refused, why a text is not well-formed, or what **Lint**
+/// found. The core gives
 /// the reason; the host chooses the language it is told in.
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum Reason {
@@ -104,6 +105,8 @@ pub enum Reason {
     EndMatchesNothing(String),
     UnterminatedEndTag,
     UnterminatedCdata,
+    /// What **Lint** found: the ID, and how many Elements have it.
+    DuplicateId(String, usize),
     /// The reason belongs to this line, from 1.
     AtLine(usize, Box<Reason>),
     /// What only a mistake in a host or in the core can cause: always English.
@@ -333,6 +336,10 @@ impl Reason {
             ),
             Self::UnterminatedEndTag => both("unterminated end tag", "結束標籤沒有結尾"),
             Self::UnterminatedCdata => both("unterminated CDATA section", "CDATA 沒有結尾"),
+            Self::DuplicateId(a, count) => both(
+                &format!("{count} Elements have the ID '{a}'"),
+                &format!("有 {count} 個元素的 ID 都是「{a}」"),
+            ),
             Self::AtLine(line, reason) => {
                 let reason = reason.text(language);
                 both(

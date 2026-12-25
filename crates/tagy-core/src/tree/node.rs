@@ -13,6 +13,11 @@ impl NodeId {
         Self(index)
     }
 
+    /// For a list with a place for each id handed out so far.
+    pub(crate) fn index(self) -> usize {
+        self.0 as usize
+    }
+
     /// Whether this id was handed out at or after `next_id`.
     pub(crate) fn is_since(self, next_id: u32) -> bool {
         self.0 >= next_id

@@ -98,9 +98,8 @@ collapse). The selection is one **Node**, or several side by side in one parent.
 _Avoid_: Editor, buffer, workspace.
 
 **Problem**:
-One finding from **Lint** or **Validate**: a severity, a message, the **Node** it belongs to (by
-ID), and a source span. Shown as a tree marker and in the **Problems list**; never blocks editing
-or saving.
+One finding from **Lint** or **Validate**: a severity, a message, and the **Node** it belongs to (by
+ID). Shown as a tree marker and in the **Problems list**; never blocks editing or saving.
 _Avoid_: Diagnostic, error (only one severity), warning, issue.
 
 **Schema location**:

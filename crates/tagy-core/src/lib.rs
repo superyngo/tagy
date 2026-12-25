@@ -2,6 +2,7 @@ mod buffer;
 mod edit;
 mod format;
 mod history;
+mod lint;
 mod reason;
 mod repair;
 mod session;
@@ -16,7 +17,7 @@ pub use session::{
     check_name, InsertPosition, Intent, LoadError, MoveDirection, Session, XML_FILES,
 };
 pub use snapshot::{
-    Crumb, DeclarationKind, Detail, DetailBody, Fold, NodeId, RawLine, RawPane, RepairPane,
-    RepairRow, SearchState, Selection, Several, Snapshot, TextError, TrailingComment, ViewRow,
-    ViewRowKind,
+    Crumb, DeclarationKind, Detail, DetailBody, Fold, NodeId, Problem, Problems, RawLine, RawPane,
+    RepairPane, RepairRow, SearchState, Selection, Several, Severity, Snapshot, TextError,
+    TrailingComment, ViewRow, ViewRowKind,
 };

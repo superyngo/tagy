@@ -118,6 +118,16 @@ Deno.test("every Intent, with wide characters", () => {
   assert.equal(look(other).unsaved, false);
 });
 
+Deno.test("two Elements with one ID are Problems", () => {
+  const session = load(`<r><a id="${WIDE}"/><b id="${WIDE}"/></r>`);
+  assert.deepEqual(look(session).problems, { total: 0, current: null, check_due: true });
+  send(session, "Lint");
+  send(session, { SelectProblem: 1 });
+  const snapshot = look(session);
+  assert.deepEqual(snapshot.problems, { total: 2, current: 1, check_due: false });
+  assert.deepEqual(snapshot.rows.map((row) => row.problem), [null, "Warning", "Warning"]);
+});
+
 Deno.test("a match is where JavaScript finds it", () => {
   const session = load(`<r><a k="${ASTRAL}${WIDE}key${WIDE}key"/></r>`);
   send(session, { Search: "key" });
