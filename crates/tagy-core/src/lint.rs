@@ -13,12 +13,22 @@ use std::ops::Range;
 pub(crate) struct Lint {
     /// The document has changed since.
     pub due: bool,
-    /// In document order: the Node, and which of `ids` it has.
-    found: Vec<(NodeId, u32)>,
+    /// In document order.
+    found: Vec<Found>,
     /// Each ID that is there more than once, and how often.
     ids: Vec<(String, usize)>,
     /// By the number of the Node; those after the last have none.
     marks: Vec<Mark>,
+}
+
+/// An Element with an ID that others have too.
+#[derive(Debug)]
+struct Found {
+    node: NodeId,
+    /// Which of `Lint::ids`.
+    id: u32,
+    /// Which one of those with this ID, from 1.
+    nth: u32,
 }
 
 #[derive(Debug, Clone, Copy, Default)]
@@ -81,6 +91,7 @@ impl Lint {
         }
 
         let mut lint = Self::default();
+        let mut seen: Vec<u32> = Vec::new();
         for (&(element, id), number) in walk.ids.iter().zip(numbered) {
             let (count, place) = &mut counts[number];
             if *count < 2 {
@@ -88,10 +99,14 @@ impl Lint {
             }
             if *place == 0 {
                 lint.ids.push((id.to_string(), *count));
+                seen.push(0);
                 *place = lint.ids.len() as u32;
             }
             let node = walk.elements[element as usize].0;
-            lint.found.push((node, *place - 1));
+            let id = *place - 1;
+            seen[id as usize] += 1;
+            let nth = seen[id as usize];
+            lint.found.push(Found { node, id, nth });
             lint.mark(&walk.elements, element, Severity::Warning);
         }
         lint
@@ -131,14 +146,15 @@ impl Lint {
 
     /// The Node of the **Problem** with this number.
     pub fn node(&self, index: usize) -> Option<NodeId> {
-        self.found.get(index).map(|&(node, _)| node)
+        self.found.get(index).map(|found| found.node)
     }
 
     pub fn state(&self, selected: Option<NodeId>) -> Problems {
         let of_selected = selected.filter(|&id| self.severity(id, false).is_some());
         Problems {
             total: self.found.len(),
-            current: of_selected.and_then(|id| self.found.iter().position(|&(node, _)| node == id)),
+            current: of_selected
+                .and_then(|id| self.found.iter().position(|found| found.node == id)),
             check_due: self.due,
         }
     }
@@ -148,12 +164,12 @@ impl Lint {
         let start = range.start.min(end);
         let found = self.found[start..end].iter();
         found
-            .map(|&(node, id)| {
+            .map(|&Found { node, id, nth }| {
                 let (id, count) = &self.ids[id as usize];
                 Problem {
                     node,
                     severity: Severity::Warning,
-                    message: Reason::DuplicateId(id.clone(), *count),
+                    message: Reason::DuplicateId(id.clone(), nth as usize, *count),
                 }
             })
             .collect()

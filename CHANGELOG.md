@@ -4,6 +4,7 @@
 
 ### 2026-12-25
 
+- feat: the terminal marks Problems, counts them and lists them by `p` (Lint plan, task 2)
 - feat: Lint in the core: IDs that more than one Element has, as Problems (Lint plan, task 1)
 - docs: draft plan for Lint and the Problems list (O61)
 - docs: Format is complete for XML (O60), with its times in the browsers for a 10 MB file (Format plan, task 6)

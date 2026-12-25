@@ -105,8 +105,9 @@ pub enum Reason {
     EndMatchesNothing(String),
     UnterminatedEndTag,
     UnterminatedCdata,
-    /// What **Lint** found: the ID, and how many Elements have it.
-    DuplicateId(String, usize),
+    /// What **Lint** found: the ID, which of the Elements with it this one
+    /// is, from 1, and how many there are.
+    DuplicateId(String, usize, usize),
     /// The reason belongs to this line, from 1.
     AtLine(usize, Box<Reason>),
     /// What only a mistake in a host or in the core can cause: always English.
@@ -336,9 +337,9 @@ impl Reason {
             ),
             Self::UnterminatedEndTag => both("unterminated end tag", "結束標籤沒有結尾"),
             Self::UnterminatedCdata => both("unterminated CDATA section", "CDATA 沒有結尾"),
-            Self::DuplicateId(a, count) => both(
-                &format!("{count} Elements have the ID '{a}'"),
-                &format!("有 {count} 個元素的 ID 都是「{a}」"),
+            Self::DuplicateId(a, nth, count) => both(
+                &format!("the ID '{a}' is not unique ({nth} of {count})"),
+                &format!("ID「{a}」重複了（第 {nth} 個，共 {count} 個）"),
             ),
             Self::AtLine(line, reason) => {
                 let reason = reason.text(language);

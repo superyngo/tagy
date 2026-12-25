@@ -287,7 +287,8 @@ Uses only the public **Session** interface and keeps no copy of document state.
 - `src/main.rs`: arguments, opening, the event loop. Everything that can fail before the screen
   starts prints to stderr and exits 1; without a terminal that includes the first error of a file
   that is not well-formed. Asks before opening more than 50 MB. Turns bracketed paste
-  on, so that a pasted line break does not act as `Enter`, and off again also after a panic.
+  on, so that a pasted line break does not act as `Enter`, and off again also after a panic. When a check is
+  due and no key comes for `REST` (300 ms), `run` calls `App::check` before it waits on.
 - `src/style.rs`: `style_of` — what `.editorconfig` says about a file, as a `FormatStyle`. `File::load` gives
   it to the **Session**.
 - `src/file.rs`: `File` — reads and writes bytes; what they mean is the core's. `save` writes a temporary
@@ -303,12 +304,14 @@ Uses only the public **Session** interface and keeps no copy of document state.
   `cells` says what each character looks like and in which column; plain ASCII lines skip it.
 - `src/app.rs`: `App` — the **Session**, its last **Snapshot**, scroll offsets, focus, panel shown,
   the chosen line of the **Detail panel**, what was copied, and the open `Field`, `Question` or
-  list of keys — and `on_key`. Every
+  list of keys — and `on_key`. The **Problems list** (M31) is a third focus, `Focus::Problems`, and its entries are taken
+  for the window only; choosing one checks first when a check is due, so an entry never names a Node that is gone. Every
   edit is one **Intent**, then one new **Snapshot**. The held **Snapshot** covers the window and one page on each side, so a move of up
   to a page needs one new **Snapshot**. `Then` is what follows an Apply: the tree or a save. While a
   **Repair** waits (`Snapshot::repair`), `Then` waits too, and a save only sets it: nothing reaches
   the disk before the answer.
-- `src/ui.rs`: `areas` (layout from the window size, `None` when too small), `detail_view` (the
+- `src/ui.rs`: `areas` (layout from the window size, `None` when too small; the **Problems list** takes at most a third
+  of the rows, or all of them in a low window while it has the focus), `detail_view` (the
   **Detail panel** as wrapped lines, and which `Part` each belongs to), drawing, cutting and
   wrapping by display width. `fit_places` also tells where the found
   letters are after cutting. `draw_repair` takes the whole screen; a line of it is scrolled sideways
@@ -475,7 +478,7 @@ Uses only the public **Session** interface and keeps no copy of document state.
   round-tripping and tree/view-layer behavior below the Session seam.
 - `crates/tagy-tui`: unit tests press keys on an `App` and draw on ratatui's in-memory
   `TestBackend`; `tests/cli.rs` runs the built `tagy` for every message printed before the screen
-  starts. Two ignored tests time keys on a 10 MB file, in the tree and in the **Raw pane**.
+  starts. Three ignored tests time keys on a 10 MB file, in the tree, in the **Problems list** and in the **Raw pane**.
 - `web/tests/core_test.ts`: drives the built wasm through every **Intent**, with characters of two
   UTF-16 units, and compares random typing with a JavaScript string. It also fails when `types.ts` and
   the core differ in an **Intent** or in a field of a **Snapshot**.

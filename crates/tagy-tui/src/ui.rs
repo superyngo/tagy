@@ -8,7 +8,7 @@ use ratatui::text::{Line, Span};
 use ratatui::widgets::Paragraph;
 use ratatui::Frame;
 use tagy_core::{Detail, DetailBody, Fold, InsertPosition, RawLine, RawPane};
-use tagy_core::{RepairPane, RepairRow, ViewRow, ViewRowKind};
+use tagy_core::{RepairPane, RepairRow, Severity, ViewRow, ViewRowKind};
 use unicode_width::{UnicodeWidthChar, UnicodeWidthStr};
 
 use crate::app::{App, Focus, Question, Then};
@@ -20,6 +20,9 @@ use crate::text::Texts;
 pub const TWO_REGIONS: u16 = 60;
 const MIN_WIDTH: u16 = 20;
 const MIN_HEIGHT: u16 = 6;
+/// From this many rows on, the **Problems list** shows below the others;
+/// with less it takes their place.
+const TWO_ABOVE: u16 = 9;
 
 /// Colors are the terminal's own, so light and dark themes both work.
 pub struct Palette {
@@ -68,6 +71,17 @@ impl Palette {
         }
     }
 
+    /// The sign of a **Problem** says the same without color.
+    fn severity(&self, severity: Severity) -> (char, Style) {
+        let (sign, color) = match severity {
+            Severity::Warning => ('▲', Color::Yellow),
+        };
+        match self.color {
+            true => (sign, Style::new().fg(color)),
+            false => (sign, Style::new()),
+        }
+    }
+
     fn dim(&self) -> Style {
         Style::new().add_modifier(Modifier::DIM)
     }
@@ -79,8 +93,12 @@ pub struct Areas {
     breadcrumb: Rect,
     tree: Option<Rect>,
     pub detail: Option<Rect>,
+    problems: Option<Rect>,
     hints: Rect,
+    /// Rows of content in the tree and the Detail panel.
     pub page: usize,
+    /// The same without the **Problems list**.
+    pub full: usize,
 }
 
 /// Columns before the text in the Raw pane: a blank, and the mark.
@@ -91,20 +109,38 @@ impl Areas {
     pub fn raw_width(&self) -> usize {
         usize::from(self.tree.map_or(0, |tree| tree.width - MARGIN))
     }
+
+    /// Entries of the **Problems list** that show at once.
+    pub fn problems_page(&self) -> usize {
+        self.problems.map_or(0, |list| usize::from(list.height) - 1)
+    }
 }
 
-/// `None` when the window is too small.
-pub fn areas(size: Size, focus: Focus, show_detail: bool) -> Option<Areas> {
+/// `None` when the window is too small. `problems` is how many entries the
+/// **Problems list** has, 0 when it is closed.
+pub fn areas(size: Size, focus: Focus, show_detail: bool, problems: usize) -> Option<Areas> {
     let Size { width, height } = size;
     if width < MIN_WIDTH || height < MIN_HEIGHT {
         return None;
     }
     let row = |y| Rect::new(0, y, width, 1);
-    let region = |x, width| Some(Rect::new(x, 2, width, height - 3));
-    let (tree, detail) = if width < TWO_REGIONS {
+    let rows = height - 3;
+    let list = match focus {
+        _ if problems == 0 => 0,
+        // As many entries as there are, in at most a third of the rows.
+        _ if rows >= TWO_ABOVE => (problems.min(usize::from(rows / 3) - 1) + 1) as u16,
+        Focus::Problems => rows,
+        _ => 0,
+    };
+    // All of them when the list has taken their place: nothing shows then.
+    let above = if list == rows { rows } else { rows - list };
+    let region = |x, width| Some(Rect::new(x, 2, width, above));
+    let (tree, detail) = if list == rows {
+        (None, None)
+    } else if width < TWO_REGIONS {
         match focus {
-            Focus::Tree => (region(0, width), None),
             Focus::Detail => (None, region(0, width)),
+            _ => (region(0, width), None),
         }
     } else if show_detail {
         let detail = (width / 3).clamp(24, 48);
@@ -121,8 +157,10 @@ pub fn areas(size: Size, focus: Focus, show_detail: bool) -> Option<Areas> {
         breadcrumb: row(1),
         tree,
         detail,
+        problems: (list > 0).then(|| Rect::new(0, height - 1 - list, width, list)),
         hints: row(height - 1),
-        page: usize::from(height - 4),
+        page: usize::from(above - 1),
+        full: usize::from(rows - 1),
     })
 }
 
@@ -143,12 +181,28 @@ pub fn draw(frame: &mut Frame, app: &mut App) {
         return;
     }
     let mut name = app.file.name.clone();
+    // The number of Problems comes before the version.
+    let count = match app.found().total {
+        0 => String::new(),
+        total => format!("{} {total}", app.palette.severity(Severity::Warning).0),
+    };
+    let right = match count.as_str() {
+        "" => version.to_string(),
+        _ if areas.title.width < MIN_WIDTH * 2 => count.clone(),
+        _ => format!("{count}   {version}"),
+    };
     if app.unsaved() {
         // The name is cut before its mark is.
-        let room = usize::from(areas.title.width).saturating_sub(version.width() + 5);
+        let room = usize::from(areas.title.width).saturating_sub(right.width() + 5);
         name = format!("{} *", fit(&name, room));
     }
-    frame.render_widget(ends(&name, version, areas.title.width), areas.title);
+    frame.render_widget(ends(&name, &right, areas.title.width), areas.title);
+    if app.found().total > 0 {
+        let style = app.palette.severity(Severity::Warning).1;
+        let x = areas.title.width - 1 - right.width() as u16;
+        let place = Rect::new(x, 0, count.width() as u16, 1);
+        frame.buffer_mut().set_style(place, style);
+    }
     if let Some(selection) = app.selection() {
         let mut labels: Vec<&str> = selection
             .breadcrumb
@@ -181,6 +235,10 @@ pub fn draw(frame: &mut Frame, app: &mut App) {
             let bars = vec![Line::styled("│", app.palette.dim()); usize::from(area.height)];
             frame.render_widget(Paragraph::new(bars), divider);
         }
+    }
+
+    if let Some(area) = areas.problems {
+        draw_problems(frame, app, area);
     }
 
     let browsing = app.field.is_none() && app.question.is_none() && app.notice.is_none();
@@ -383,15 +441,15 @@ fn draw_keys(frame: &mut Frame, app: &App, top: usize) {
     let width = areas.title.width;
     let lines = key_lines(app.raw_pane().is_some(), width, app.texts);
     // The window may have grown since the last key.
-    let top = top.min(lines.len().saturating_sub(areas.page));
-    let end = lines.len().min(top + areas.page);
+    let top = top.min(lines.len().saturating_sub(areas.full));
+    let end = lines.len().min(top + areas.full);
     let title = filled(&format!(" {}", app.texts.keys_title), usize::from(width));
     let mut shown = vec![Line::styled(title, app.palette.strong())];
     shown.extend(lines[top..end].iter().map(indented));
-    let region = Rect::new(0, 2, width, areas.page as u16 + 1);
+    let region = Rect::new(0, 2, width, areas.full as u16 + 1);
     frame.render_widget(Paragraph::new(shown), region);
     let close = app.texts.close;
-    let (hints, position) = if lines.len() > areas.page {
+    let (hints, position) = if lines.len() > areas.full {
         let position = format!("{}-{end}/{}", top + 1, lines.len());
         (format!("{close}  {}", app.texts.scroll), position)
     } else {
@@ -583,7 +641,7 @@ fn draw_tree(frame: &mut Frame, app: &App, area: Rect) {
     for (number, row) in app.visible_rows() {
         let style = selected.contains(&number).then(|| match app.shown_focus() {
             Focus::Tree => app.palette.strong(),
-            Focus::Detail => app.palette.weak(),
+            _ => app.palette.weak(),
         });
         lines.push(tree_row(row, width, &app.palette, style));
     }
@@ -592,6 +650,40 @@ fn draw_tree(frame: &mut Frame, app: &App, area: Rect) {
         Some(field) if field.target == Target::Search => draw_search(frame, app, field, area),
         _ => {}
     }
+}
+
+/// The **Problems list**, in the order of the document.
+fn draw_problems(frame: &mut Frame, app: &App, area: Rect) {
+    let width = usize::from(area.width);
+    let focused = app.shown_focus() == Focus::Problems;
+    let place = format!("{}/{}", app.problem + 1, app.found().total);
+    let title = ends(app.texts.problems_list, &place, area.width);
+    let title_style = match focused {
+        true => app.palette.strong(),
+        false => app.palette.dim(),
+    };
+    let mut lines = vec![Line::styled(title, title_style)];
+    let selected = app.selection().map(|selection| selection.id);
+    for (index, problem) in app.problems.iter().enumerate() {
+        let (sign, style) = app.palette.severity(problem.severity);
+        let message = problem.message.text(app.texts.language);
+        let message = fit(&message, width.saturating_sub(4));
+        let chosen = app.problems_top + index == app.problem && selected == Some(problem.node);
+        lines.push(if chosen {
+            let text = filled(&format!(" {sign} {message}"), width);
+            let style = match focused {
+                true => app.palette.strong(),
+                false => app.palette.weak(),
+            };
+            Line::styled(text, style)
+        } else {
+            Line::from(vec![
+                Span::styled(format!(" {sign} "), style),
+                Span::raw(message),
+            ])
+        });
+    }
+    frame.render_widget(Paragraph::new(lines), area);
 }
 
 /// The text, one line on a row, scrolled sideways as a whole.
@@ -730,7 +822,7 @@ fn region_title(app: &App, region: Focus, width: u16) -> Line<'static> {
             )
         }
         (Focus::Tree, None) => format!(" {tree}"),
-        (Focus::Detail, _) => format!(" {}", app.texts.detail_panel),
+        (_, _) => format!(" {}", app.texts.detail_panel),
     };
     let style = if app.shown_focus() == region {
         app.palette.strong()
@@ -756,6 +848,10 @@ fn tree_row(
     // Deep rows stop moving right, so their text stays readable.
     let indent = (row.depth as usize * 2).min(width / 2);
     let mut spans = vec![Span::raw(format!(" {:indent$}{marker} ", ""))];
+    if let Some(severity) = row.problem {
+        let (sign, style) = palette.severity(severity);
+        spans.push(Span::styled(format!("{sign} "), style));
+    }
     let blank = match row.kind {
         ViewRowKind::Text { .. } => signs(&row.text),
         _ => None,
@@ -1028,6 +1124,14 @@ fn hints(app: &App, width: usize) -> String {
             if app.search().is_none() {
                 hints.push((8, t.search));
             }
+            if app.found().total > 0 {
+                hints.push((3, t.problems));
+            }
+        }
+        Focus::Problems => {
+            hints.push((2, t.choose));
+            hints.push((1, t.enter_tree));
+            hints.push((0, t.close));
         }
         Focus::Detail => {
             if app.detail.parts.len() > 1 {
@@ -1488,17 +1592,165 @@ mod tests {
 
     #[test]
     fn the_list_of_keys_fits_any_window() {
-        let rows = after(BOOKS, &[Char('?')], 80, 40);
+        let rows = after(BOOKS, &[Char('?')], 80, 41);
         assert_eq!(rows[2], " KEYS");
         assert!(rows[3].starts_with(" ↑ ↓  k j "), "{rows:#?}");
-        assert!(rows[36].contains("undo"), "{rows:#?}");
-        assert_eq!(rows[39], " esc close");
+        assert!(rows[37].contains("undo"), "{rows:#?}");
+        assert_eq!(rows[40], " esc close");
         let rows = after(BOOKS, &[Char('x'), KeyCode::F(1)], 80, 24);
         assert!(rows[4].starts_with(" ctrl+s "), "{rows:#?}");
         assert!(rows[17].starts_with(" ctrl+c "), "{rows:#?}");
         let rows = after(BOOKS, &[Char('?'), End], 30, 10);
         assert_eq!(rows[7..9], [" ctrl+z", "   while typing: undo"]);
         assert!(rows[9].starts_with(" esc close  ↑↓ scr"), "{rows:#?}");
+    }
+
+    const TWICE: &str = "<r><a><b id='x'/></a><c/><d id='x'/><e/></r>";
+
+    fn checked(xml: &str, width: u16, height: u16) -> App {
+        let mut app = app(xml, width, height);
+        app.check();
+        app
+    }
+
+    #[test]
+    fn problems_are_marked_and_counted() {
+        let mut app = app(TWICE, 80, 14);
+        assert!(app.check_due());
+        assert!(!screen(&mut app, 80, 14).concat().contains('▲'));
+        app.check();
+        assert!(!app.check_due());
+        let rows = screen(&mut app, 80, 14);
+        let version = concat!("▲ 2   tagy ", env!("CARGO_PKG_VERSION"));
+        assert!(rows[0].ends_with(version), "{rows:#?}");
+        assert!(rows[5].starts_with("       ▲ <b id=\"x\">"), "{rows:#?}");
+        assert!(rows[7].starts_with("     ▲ <d id=\"x\">"), "{rows:#?}");
+        assert!(rows[13].contains("p problems"), "{rows:#?}");
+        assert!(!rows.concat().contains("PROBLEMS"), "not by itself");
+        let drawn = buffer(&mut app, 80, 14);
+        let at = |x, y| (drawn[(x, y)].symbol().to_string(), drawn[(x, y)].fg);
+        assert_eq!(at(7, 5), ("▲".into(), Color::Yellow));
+        let count = 80 - version.width() as u16 - 1;
+        assert_eq!(at(count, 0), ("▲".into(), Color::Yellow));
+        assert_eq!(at(count + 6, 0), ("t".into(), Color::Reset));
+        // A closed row has the mark of what is inside it.
+        press(&mut app, &[Down, Left]);
+        assert!(screen(&mut app, 80, 14)[4].starts_with("   ▸ ▲ <a>"));
+    }
+
+    #[test]
+    fn the_problems_list_goes_through_the_tree() {
+        let mut app = checked(TWICE, 80, 14);
+        press(&mut app, &[Char('0'), Char('p')]);
+        let rows = screen(&mut app, 80, 14);
+        assert!(rows[10].starts_with(" PROBLEMS ") && rows[10].ends_with(" 1/2"));
+        assert_eq!(rows[11], " ▲ the ID 'x' is not unique (1 of 2)");
+        assert_eq!(rows[12], " ▲ the ID 'x' is not unique (2 of 2)");
+        assert_eq!(
+            rows[13],
+            " ↑↓ choose  enter tree  esc close  i hide detail  ? keys  q quit"
+        );
+        // It is in a closed Element, which opens.
+        assert_eq!(rows[1], " r › a › b");
+        press(&mut app, &[Down, Down]);
+        let rows = screen(&mut app, 80, 14);
+        assert_eq!(rows[1], " r › d");
+        assert!(rows[10].ends_with(" 2/2"));
+        // The keys of the Detail panel are not those of the list.
+        press(&mut app, &[Char('e'), Char('a')]);
+        assert!(app.field.is_none());
+        press(&mut app, &[Enter]);
+        assert_eq!(app.focus, Focus::Tree);
+        press(&mut app, &[Home, Down, Down]);
+        let rows = screen(&mut app, 80, 14);
+        assert!(rows[10].ends_with(" 1/2"), "the list goes along: {rows:#?}");
+        press(&mut app, &[Char('p'), Esc]);
+        assert_eq!(app.focus, Focus::Tree);
+        assert!(!screen(&mut app, 80, 14).concat().contains("PROBLEMS"));
+    }
+
+    #[test]
+    fn the_problems_list_ends_with_the_last_problem() {
+        let mut app = checked(TWICE, 80, 14);
+        press(&mut app, &[Char('p'), Tab, Char('d')]);
+        assert!(app.check_due());
+        assert!(screen(&mut app, 80, 14).concat().contains("PROBLEMS"));
+        app.check();
+        let rows = screen(&mut app, 80, 14).concat();
+        assert!(!rows.contains("PROBLEMS") && !rows.contains('▲'));
+        press(&mut app, &[Char('p')]);
+        assert_eq!(screen(&mut app, 80, 14)[13], " no Problems");
+        assert_eq!(app.focus, Focus::Tree);
+        // `p` does not wait for the check.
+        press(&mut app, &[Char('z')]);
+        assert!(app.check_due());
+        press(&mut app, &[Char('p')]);
+        assert_eq!(app.focus, Focus::Problems);
+    }
+
+    #[test]
+    fn a_node_taken_away_from_the_list_is_no_entry() {
+        let xml = "<r><a id='x'/><b id='x'/><c id='x'/></r>";
+        let mut app = checked(xml, 80, 14);
+        press(
+            &mut app,
+            &[Char('p'), Down, Tab, Char('d'), Char('p'), Down],
+        );
+        assert_eq!((app.found().total, app.problem), (2, 1));
+        assert!(app.notice.is_none(), "{:?}", app.notice);
+        assert_eq!(screen(&mut app, 80, 14)[1], " r › c");
+    }
+
+    #[test]
+    fn a_check_leaves_what_is_typed_alone() {
+        let mut app = app(TWICE, 80, 14);
+        press(&mut app, &[Down, Enter]);
+        type_text(&mut app, "bc");
+        app.check();
+        assert_eq!(app.field.as_ref().map(Field::text), Some("abc".into()));
+        press(&mut app, &[Enter]);
+        assert!(app.check_due());
+        press(&mut app, &[Char('x'), Char('y')]);
+        app.check();
+        assert!(app.raw_pane().is_some_and(|pane| pane.changed));
+    }
+
+    #[test]
+    fn the_problems_list_in_small_windows() {
+        let many: String = (0..30).map(|_| "<a id='x'/>").collect();
+        let xml = format!("<r>{many}</r>");
+        // A third of the rows at most.
+        let mut app = checked(&xml, 80, 24);
+        press(&mut app, &[Char('p'), End]);
+        let rows = screen(&mut app, 80, 24);
+        assert!(rows[16].ends_with(" 30/30"), "{rows:#?}");
+        assert!(rows[22].contains("(30 of 30)") && rows[15].contains("<a id"));
+        for (width, height) in [(80, 10), (40, 10), (20, 6)] {
+            let mut app = checked(&xml, width, height);
+            press(&mut app, &[Char('p'), Down]);
+            let rows = screen(&mut app, width, height);
+            assert!(rows[0].ends_with("▲ 30") || width >= 40, "{rows:#?}");
+            assert!(rows[2].starts_with(" PROBLEMS "), "{rows:#?}");
+            assert!(rows[3].starts_with(" ▲ the ID"), "{rows:#?}");
+            assert!(rows.last().is_some_and(|row| row.contains("esc close")));
+            press(&mut app, &[Enter]);
+            let rows = screen(&mut app, width, height);
+            assert!(rows[2].starts_with(" DOCUMENT TREE"), "{rows:#?}");
+        }
+        // The keys have the whole window.
+        let mut app = checked(&xml, 80, 24);
+        press(&mut app, &[Char('p'), Char('?')]);
+        assert!(screen(&mut app, 80, 24)[22].starts_with(" "));
+        assert_eq!(app.areas.as_ref().map(|areas| areas.full), Some(20));
+        // The Raw pane takes its place, and gives it back.
+        press(&mut app, &[Esc, Char('x')]);
+        assert!(!screen(&mut app, 80, 24).concat().contains("PROBLEMS"));
+        press(&mut app, &[Esc]);
+        assert!(screen(&mut app, 80, 24)[16].starts_with(" PROBLEMS"));
+        app.texts = crate::text::texts(tagy_core::Language::TraditionalChinese);
+        let rows = screen(&mut app, 80, 24);
+        assert!(rows[16].starts_with(" 問題 "), "{rows:#?}");
+        assert!(rows[17].starts_with(" ▲ ID「x」重複了（第"), "{rows:#?}");
     }
 
     const PRICES: &str = "<catalog>\n  <book id=\"b1\">\n    <title>Example</title>\n    \
@@ -2100,6 +2352,57 @@ mod tests {
             times.sort();
             println!("{name}: median {:?}, worst {:?}", times[5], times[10]);
             assert!(times[5].as_millis() < 50, "{name}");
+        }
+    }
+
+    #[test]
+    #[ignore = "speed check: run with --release -- --ignored --nocapture"]
+    fn problems_of_a_10_mb_file_draw_within_50_ms() {
+        let book = |i: usize| {
+            format!("  <book id=\"b{i}\">\n    <title>Example</title>\n    <price currency=\"USD\">9.99</price>\n  </book>\n")
+        };
+        let short = |i: usize| format!("  <b id=\"n{i}\"><t>x</t></b>\n");
+        let kinds: [(&str, &dyn Fn(usize) -> String); 2] = [("books", &book), ("short", &short)];
+        for (file, element) in kinds {
+            let mut xml = String::from("<r>\n");
+            for i in 0.. {
+                if xml.len() > 10_000_000 {
+                    break;
+                }
+                xml += &element(i / 2);
+            }
+            xml += "</r>\n";
+            let mut app = checked(&xml, 80, 24);
+            let mut terminal = Terminal::new(TestBackend::new(80, 24)).unwrap();
+            println!("{file}: {} Problems", app.found().total);
+            press(&mut app, &[Char('/')]);
+            type_text(&mut app, "id=");
+            press(&mut app, &[Enter, Char('p')]);
+            for (name, before, code) in [
+                ("the check", &[Home][..], None),
+                ("down in the list", &[Home], Some(Down)),
+                ("the last one", &[Home], Some(End)),
+                ("the first one", &[End], Some(Home)),
+                ("a last match, to compare", &[Tab, Home], Some(Char('N'))),
+            ] {
+                let mut times: Vec<_> = (0..11)
+                    .map(|_| {
+                        press(&mut app, before);
+                        let start = std::time::Instant::now();
+                        match code {
+                            Some(code) => press(&mut app, &[code]),
+                            None => app.check(),
+                        }
+                        terminal.draw(|frame| draw(frame, &mut app)).unwrap();
+                        start.elapsed()
+                    })
+                    .collect();
+                times.sort();
+                println!("{name}: median {:?}, worst {:?}", times[5], times[10]);
+                // Twice as many rows in the other file.
+                assert!(file == "short" || times[5].as_millis() < 50, "{name}");
+                app.focus = Focus::Problems;
+            }
         }
     }
 

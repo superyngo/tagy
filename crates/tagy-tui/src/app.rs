@@ -6,8 +6,8 @@ use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyEventKind, KeyModifiers};
 use ratatui::layout::Size;
 use tagy_core::{DetailBody, Fold, InsertPosition, Intent, MoveDirection, NodeId};
 use tagy_core::{
-    RawPane, Reason, Refusal, RepairPane, SearchState, Selection, Session, Several, Snapshot,
-    ViewRow,
+    Problem, Problems, RawPane, Reason, Refusal, RepairPane, SearchState, Selection, Session,
+    Several, Snapshot, ViewRow,
 };
 
 use crate::field::{Field, Outcome, Target};
@@ -20,6 +20,7 @@ use crate::ui::{self, Areas, DetailView, Palette, Part};
 pub enum Focus {
     Tree,
     Detail,
+    Problems,
 }
 
 /// Asked on the bottom row; other keys do nothing until it is answered.
@@ -62,6 +63,13 @@ pub struct App {
     pub detail_top: usize,
     /// The chosen one of `detail.parts`.
     pub part: usize,
+    /// The **Problems list** is open, though the **Raw pane** takes its place.
+    show_problems: bool,
+    /// The visible entries of the list.
+    pub problems: Vec<Problem>,
+    pub problems_top: usize,
+    /// The chosen one among all.
+    pub problem: usize,
     pub raw: Raw,
     /// The first visible row of the **Repair**.
     pub repair_top: usize,
@@ -99,6 +107,10 @@ impl App {
             detail: DetailView::default(),
             detail_top: 0,
             part: 0,
+            show_problems: false,
+            problems: Vec::new(),
+            problems_top: 0,
+            problem: 0,
             raw: Raw::default(),
             repair_top: 0,
             then: None,
@@ -168,6 +180,31 @@ impl App {
 
     pub fn unsaved(&self) -> bool {
         self.snapshot.unsaved
+    }
+
+    /// What the last check found.
+    pub fn found(&self) -> &Problems {
+        &self.snapshot.problems
+    }
+
+    /// Whether the document changed since the last check.
+    pub fn check_due(&self) -> bool {
+        self.found().check_due
+    }
+
+    /// Checks the document; the event loop calls it once no key comes.
+    pub fn check(&mut self) {
+        // Refused only while a **Repair** waits, and then none is due.
+        let _ = self.session.dispatch(Intent::Lint);
+        self.refresh();
+    }
+
+    /// Entries that the **Problems list** has a place for on the screen.
+    fn listed(&self) -> usize {
+        match self.show_problems && self.raw_pane().is_none() && self.repair().is_none() {
+            true => self.found().total,
+            false => 0,
+        }
     }
 
     /// `None` while there is neither a search nor a **Filter**.
@@ -244,7 +281,11 @@ impl App {
         if self.areas.is_none() {
             return;
         }
+        if self.focus == Focus::Problems && self.on_problem_key(key.code) {
+            return;
+        }
         match key.code {
+            KeyCode::Char('p') => self.open_problems(),
             KeyCode::Char('i') if self.size.width >= ui::TWO_REGIONS => {
                 self.show_detail = !self.show_detail;
                 self.focus = Focus::Tree;
@@ -267,8 +308,8 @@ impl App {
             }
             KeyCode::Char('e') | KeyCode::Enter if self.sees_selection() => {
                 let part = match self.focus {
-                    Focus::Tree => 0,
                     Focus::Detail => self.part,
+                    _ => 0,
                 };
                 self.open_part(part);
             }
@@ -285,6 +326,7 @@ impl App {
             code => match self.focus {
                 Focus::Tree => self.on_tree_key(code),
                 Focus::Detail => self.on_detail_key(code),
+                Focus::Problems => {}
             },
         }
     }
@@ -455,12 +497,13 @@ impl App {
     }
 
     fn on_keys_key(&mut self, code: KeyCode, top: usize) {
+        let page = self.areas.as_ref().map_or(0, |areas| areas.full);
         let last = ui::key_lines(self.raw_pane().is_some(), self.size.width, self.texts)
             .len()
-            .saturating_sub(self.page());
+            .saturating_sub(page);
         self.keys_top = match code {
             KeyCode::Esc | KeyCode::Enter | KeyCode::Char('?' | 'q') => None,
-            _ => Some(moved(code, top, last, self.page()).unwrap_or(top)),
+            _ => Some(moved(code, top, last, page).unwrap_or(top)),
         };
     }
 
@@ -822,6 +865,56 @@ impl App {
         self.open_field(Target::Insert(place), id, text);
     }
 
+    /// Shows the **Problems list** and goes to it.
+    fn open_problems(&mut self) {
+        if self.check_due() {
+            self.check();
+        }
+        if self.found().total == 0 {
+            self.notice = Some(self.texts.no_problems.into());
+            return;
+        }
+        self.show_problems = true;
+        self.focus = Focus::Problems;
+        self.select_problem(self.problem);
+    }
+
+    /// Whether the key is one of the list. Those that edit a line of the
+    /// Detail panel do nothing here.
+    fn on_problem_key(&mut self, code: KeyCode) -> bool {
+        match code {
+            KeyCode::Enter | KeyCode::Tab => self.focus = Focus::Tree,
+            KeyCode::Esc | KeyCode::Char('p') => {
+                self.show_problems = false;
+                self.focus = Focus::Tree;
+            }
+            KeyCode::Char('e' | 'a') => return true,
+            _ => {
+                let last = self.found().total.saturating_sub(1);
+                let page = self.areas.as_ref().map_or(0, Areas::problems_page);
+                let Some(to) = moved(code, self.problem, last, page) else {
+                    return false;
+                };
+                self.select_problem(to);
+                return true;
+            }
+        }
+        self.refresh();
+        true
+    }
+
+    /// Chooses an entry of the list, and the tree goes along.
+    fn select_problem(&mut self, index: usize) {
+        if self.check_due() {
+            // An entry could be of a Node that is gone.
+            self.check();
+        }
+        if let Some(last) = self.found().total.checked_sub(1) {
+            self.problem = index.min(last);
+            self.edit(Intent::SelectProblem(self.problem));
+        }
+    }
+
     fn on_detail_key(&mut self, code: KeyCode) {
         let Some(id) = self.selection().map(|selection| selection.id) else {
             return;
@@ -993,18 +1086,50 @@ impl App {
         }
     }
 
+    fn lay_out(&mut self) {
+        let shown = self.shown_focus();
+        let detail = self.show_detail || shown == Focus::Detail;
+        self.areas = ui::areas(self.size, shown, detail, self.listed());
+    }
+
+    /// The entries of the **Problems list**, with the one of the selected
+    /// Node, if it has any, in the window.
+    fn take_problems(&mut self) {
+        let of = self.session.problems(self.problem..self.problem + 1);
+        let selected = self.selection().map(|selection| selection.id);
+        if of.first().map(|problem| problem.node) != selected {
+            self.problem = self.found().current.unwrap_or(self.problem);
+        }
+        let total = self.found().total;
+        self.problem = self.problem.min(total.saturating_sub(1));
+        let page = self.areas.as_ref().map_or(0, Areas::problems_page);
+        self.problems_top = keep_visible(self.problems_top, self.problem, page, total);
+        self.problems = (self.session).problems(self.problems_top..self.problems_top + page);
+    }
+
     /// Takes a new Snapshot with the selected row in it, and wraps the Detail
     /// panel's lines again.
     fn refresh(&mut self) {
-        let shown = self.shown_focus();
-        let detail = self.show_detail || shown == Focus::Detail;
-        self.areas = ui::areas(self.size, shown, detail);
+        self.lay_out();
         let before = self.selection().map(|selection| selection.id);
         let page = self.page();
         self.take_snapshot();
+        if self.found().total == 0 && self.show_problems {
+            self.show_problems = false;
+            if self.focus == Focus::Problems {
+                self.focus = Focus::Tree;
+            }
+        }
+        // The list may have come, gone or changed its size.
+        self.lay_out();
+        if self.page() != page {
+            self.take_snapshot();
+        }
+        let (page, shown) = (self.page(), self.shown_focus());
+        self.take_problems();
         if !self.has_tree() {
             // Known only now; the page is as long as before.
-            self.areas = ui::areas(self.size, Focus::Tree, false);
+            self.areas = ui::areas(self.size, Focus::Tree, false, 0);
         }
         self.keep_caret_visible();
         if let Some(pane) = self.repair() {

@@ -41,6 +41,7 @@ Opens an XML file in the terminal to browse and edit. The file changes only when
 | `=` | format the selected Node | |
 | `X`, `c`, `v` | cut, copy, also to the system clipboard; insert what was cut or copied. A cut Node takes its comments along | |
 | `z`, `y` | undo, redo | same |
+| `p` | go to the list of Problems, below the tree; there, `↑` `↓` choose, `Enter` goes to the tree and `Esc` closes it | same |
 | `x` | show the text of the file (Raw pane) | same |
 | `w` or `Ctrl+S` | save | same |
 | `?` | list of all keys | same |
@@ -50,6 +51,10 @@ Opens an XML file in the terminal to browse and edit. The file changes only when
 
 In the search bar, `Enter` goes to a match, `Tab` turns the filter on or off and `Esc` ends the
 search. Searching and hiding never change the file.
+
+A document is checked by itself, when it opens and when you stop for a moment. `▲` marks an Element whose `id` or
+`xml:id` another one has too, also on the closed row around it; the title row says how many there are. This changes
+nothing and never stops you from saving.
 
 In the Raw pane every letter is typed into the text. The tree follows once the changes are applied:
 `Ctrl+S` applies and saves, `Esc` goes back to the tree and asks about changes, `F1` lists the keys.

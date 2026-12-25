@@ -27,6 +27,9 @@ use text::{texts, Texts};
 /// Files above this size are opened only after a question.
 const LARGE_FILE: u64 = 50_000_000;
 
+/// The document is checked when no key came for this long.
+const REST: Duration = Duration::from_millis(300);
+
 /// Browse and edit an XML file as a tree.
 #[derive(Parser)]
 #[command(name = "tagy", version, arg_required_else_help = true)]
@@ -115,6 +118,10 @@ fn confirm_large(shown: &str, size: u64, texts: &Texts) -> bool {
 fn run(terminal: &mut DefaultTerminal, app: &mut App) -> io::Result<()> {
     while !app.quit {
         terminal.draw(|frame| ui::draw(frame, app))?;
+        if app.check_due() && !event::poll(REST)? {
+            app.check();
+            continue;
+        }
         // Every waiting key before the next draw, so a held key does not lag.
         // A resize needs no handling: `draw` reads the size.
         loop {

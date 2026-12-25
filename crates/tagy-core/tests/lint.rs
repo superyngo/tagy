@@ -48,13 +48,21 @@ fn marked(session: &Session) -> Vec<String> {
 #[test]
 fn an_id_that_others_have_too() {
     let session = checked("<r id='x'><a id='y'/><b><c id='x'/></b><d xml:id='x'/><e id='y'/></r>");
-    let (x, y) = ("3 Elements have the ID 'x'", "2 Elements have the ID 'y'");
-    assert_eq!(messages(&session), [x, y, x, x, y]);
+    let expected = [
+        ("x", 1, 3),
+        ("y", 1, 2),
+        ("x", 2, 3),
+        ("x", 3, 3),
+        ("y", 2, 2),
+    ];
+    let expected =
+        expected.map(|(id, nth, of)| format!("the ID '{id}' is not unique ({nth} of {of})"));
+    assert_eq!(messages(&session), expected);
     let list = session.problems(1..3);
     assert_eq!(list.len(), 2);
     assert_eq!(list[0].node, node(&session, "a"));
     assert_eq!(list[0].severity, Severity::Warning);
-    assert_eq!(list[0].message, Reason::DuplicateId("y".into(), 2));
+    assert_eq!(list[0].message, Reason::DuplicateId("y".into(), 1, 2));
     assert_eq!(marked(&session).len(), 5);
     assert_eq!(session.problems(5..9), []);
     #[allow(clippy::reversed_empty_ranges)]
