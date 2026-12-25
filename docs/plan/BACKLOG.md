@@ -36,7 +36,6 @@ Landed, but the check needs a platform or pipeline not available locally.
 | `UPPER.XML` in the browser's own file window | O36 | The owner presses **Open** in Chrome and can choose a file with its extension in upper case | The web page opens one that is dropped on it |
 | The installed web app opens `.html` files from the file manager | O63 | The owner opens one from Finder with **Open With** tagy, after the installed app has taken the new build | The manifest names both endings; the test reads it in Chrome |
 | The installed web app opens `.md` files from the file manager | O64 | The owner opens one from Finder with **Open With** tagy, after the installed app has taken the new build | The manifest names both endings; the test reads it in Chrome |
-| A phone can choose a `.md` file with **Open** | O64 | On the public page, after the deploy of 2026-12-26, the owner's phone chooses and opens a `.md` file | Until that deploy the page did not know `.md`. Not tried on a real phone |
 | Several **Nodes** and Cut with the system's own keys | O44, O65 | In the owner's own terminal `Shift+↑` and `Shift+↓` select, as some terminals keep them for themselves; on the web page `Cmd+X` cuts a **Node** that can be pasted into another program | `Shift+↓` seen in `tmux` 2026-12-24; `Cmd+X` tested in both browsers with the same event, sent by the test |
 
 ## Awaiting external

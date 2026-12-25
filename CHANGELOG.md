@@ -4,6 +4,7 @@
 
 ### 2026-12-26
 
+- docs: the owner's phone opens `.md` files on the public page (O64)
 - docs: record the accepted times of Markdown, and the check on a phone that is left (O64)
 
 ### 2026-12-25
