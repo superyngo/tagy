@@ -8,7 +8,9 @@ Older Done rows archive to [BACKLOG-done.md](BACKLOG-done.md).
 
 ## In progress
 
-None.
+| Date | Document | Status |
+|---|---|---|
+| 2026-12-25 | [tagy-core M32: Validate against a DTD](2026-12-25-validate-dtd-plan.md) | Draft |
 
 ## Landed
 
