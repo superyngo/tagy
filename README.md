@@ -56,6 +56,10 @@ A document is checked by itself, when it opens and when you stop for a moment. `
 `xml:id` another one has too, also on the closed row around it; the title row says how many there are. This changes
 nothing and never stops you from saving.
 
+A file with a DOCTYPE is also checked against its DTD: `✖` marks what the DTD does not allow. The DTD can be inside the
+file, or be Apple's for `.plist` or that of SVG 1.1, which are built in; the terminal also reads one on your computer.
+tagy never downloads a DTD: with any other one, `▲` at the root Element says that nothing was compared.
+
 In the Raw pane every letter is typed into the text. The tree follows once the changes are applied:
 `Ctrl+S` applies and saves, `Esc` goes back to the tree and asks about changes, `F1` lists the keys.
 Text that is not well-formed is never saved.

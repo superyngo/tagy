@@ -240,18 +240,28 @@ const dropPage = el(
 
 const status = el("div", {
   role: "status",
-  class: "flex min-w-0 flex-1 items-center gap-2",
+  class: "peer flex min-w-0 flex-1 items-center gap-2 empty:flex-none",
+});
+/** The message of a Problem that its list cuts. What `status` says goes before it. */
+const wholeProblem = el("div", {
+  "data-whole": true,
+  "aria-hidden": "true",
+  class: "min-w-0 flex-1 wrap-anywhere empty:hidden peer-[:not(:empty)]:hidden",
 });
 const problemsButton = el("button", {
   type: "button",
   hidden: true,
   class:
-    "inline-flex h-5 shrink-0 items-center gap-1 rounded-control px-1.5 text-text outline-offset-1 outline-accent hover:bg-hover focus-visible:outline-2 aria-expanded:bg-selected",
+    "ml-auto inline-flex h-5 shrink-0 items-center gap-1 rounded-control px-1.5 text-text outline-offset-1 outline-accent hover:bg-hover focus-visible:outline-2 aria-expanded:bg-selected",
 });
 const bottomRow = el(
   "div",
-  { class: "flex h-7 shrink-0 items-center gap-2 border-t border-border bg-surface px-2 text-label text-muted" },
+  {
+    class:
+      "flex min-h-7 shrink-0 items-center gap-2 border-t border-border bg-surface px-2 py-0.5 text-label text-muted",
+  },
   status,
+  wholeProblem,
   problemsButton,
 );
 
@@ -329,15 +339,16 @@ function refresh(follow = false): void {
 
 /** Their number, and the list when it is open. */
 function drawProblems(): void {
-  const { problems: { total, current }, selection } = snapshot!;
+  const { problems: { total, worst, current }, selection } = snapshot!;
   problemsButton.hidden = view !== "tree" || total === 0;
-  problemsButton.replaceChildren(problemMark("Warning"), String(total));
+  problemsButton.replaceChildren(problemMark(worst ?? "Warning"), String(total));
   problemsButton.title = STRINGS.problemCount(total);
   problemsButton.setAttribute("aria-label", problemsButton.title);
   if (total === 0) listOpen = false;
   problemsButton.setAttribute("aria-expanded", String(listOpen));
   drawWidth();
   problems.draw(total, current, selection?.id ?? null);
+  wholeProblem.textContent = problems.cut;
 }
 
 /** Checks the document once nothing is done for a moment. */
@@ -351,7 +362,10 @@ function check(): void {
   clearTimeout(rest);
   if (hasStopped || view !== "tree") return;
   session!.dispatch("Lint");
-  snapshot = tree.refresh();
+  // The page has only the file that was opened, not the DTD beside it.
+  while ((snapshot = tree.refresh()).resource_request !== null) {
+    session!.dispatch({ ResourceLoaded: [snapshot.resource_request, { Err: "NoFiles" }] });
+  }
   drawProblems();
 }
 
@@ -499,7 +513,10 @@ function chooseProblem(to: (at: number, last: number, page: number) => number): 
   const last = snapshot!.problems.total - 1;
   if (last < 0) return;
   problems.chosen = Math.max(0, Math.min(last, to(problems.chosen, last, problems.page)));
+  const { clientHeight } = tree.element;
   send({ SelectProblem: problems.chosen }, true);
+  // A long message takes a row from the tree.
+  if (tree.element.clientHeight !== clientHeight) snapshot = tree.refresh(true);
 }
 
 const select = (id: NodeId) => send({ SelectNode: id }, true);
@@ -1307,6 +1324,7 @@ drawWidth();
 let height = 0;
 const sizes = new ResizeObserver(() => {
   if (view === "repair" && session) repair.draw();
+  wholeProblem.textContent = problems.cut;
   if (view !== "tree" || tree.element.clientHeight === height) return;
   height = tree.element.clientHeight;
   refresh();

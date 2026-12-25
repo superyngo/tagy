@@ -20,6 +20,26 @@ while (content.length < 10_000_000) {
 content += "</catalog>\n";
 const middle = `"b${Math.floor(books / 2)}"`;
 
+/** 10 MB with one mistake: without any, there is no list to open. */
+function valid(before: string, entry: string, after: string): string {
+  let text = `${before}<wrong/>\n`;
+  for (let at = 0; text.length < 10_000_000; at++) text += entry.replace("NNN", String(at));
+  return text + after;
+}
+const VALIDATED = {
+  plist: valid(
+    '<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">\n' +
+      "<plist><array>",
+    "<dict><key>name</key><string>text</string><key>n</key><integer>1</integer></dict>\n",
+    "</array></plist>",
+  ),
+  SVG: valid(
+    '<!DOCTYPE svg PUBLIC "-//W3C//DTD SVG 1.1//EN" "http://www.w3.org/Graphics/SVG/1.1/DTD/svg11.dtd">\n<svg>',
+    "<g><rect id='nNNN' x='1' y='2' width='3' height='4' fill='red'/><path d='M0 0L1 1'/></g>\n",
+    "</svg>",
+  ),
+};
+
 const server = serve(0, "127.0.0.1");
 const downloads = await Deno.makeTempDir({ prefix: "tagy-web-speed-" });
 let missed = false;
@@ -153,6 +173,19 @@ for (const name of Object.keys(BROWSERS) as Name[]) {
   );
   const listed = await twice.$eval("[data-problems]", (list) => list.textContent);
   if (!listed?.includes("(1 of 2)")) throw new Error(`no Problems: ${listed}`);
+  await twice.close();
+  // The check against a DTD comes before the list opens.
+  for (const [kind, content] of Object.entries(VALIDATED)) {
+    const on = await browser.newPage();
+    await on.goto(`http://127.0.0.1:${server.addr.port}/`);
+    await on.waitForSelector("text/Try an example");
+    await openIn(on, content);
+    await act(on, "p");
+    const first = await on.$eval("[data-problems]", (list) => list.textContent);
+    if (first !== "✖<wrong> is not declared in the DTD") throw new Error(`${kind}: ${first}`);
+    await measure([[`${kind}: check, then open`, "Escape", "J", "p"]], ACTION, on);
+    await on.close();
+  }
   await browser.close();
 }
 await server.shutdown();

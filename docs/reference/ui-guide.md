@@ -34,7 +34,8 @@ its trigger comes up. The table was built from each skill's index, not from read
 - **Format** of the whole document is a word in that title row, not an icon and not only in the menu; for the
   selected **Nodes** it is in their menu (`12`, `10`; owner, 2026-12-25).
 - The number of **Problems** is at the end of the web page's bottom row; on a phone the open **Problems list** takes
-  the place of the **Detail panel** (`13`; owner, 2026-12-25).
+  the place of the **Detail panel** (`13`; owner, 2026-12-25). It has the sign of the most severe one. When the list cuts
+  the message of the chosen entry, the bottom row has all of it, on more lines if needed (`13`, B; owner, 2026-12-25).
 - The web page is public at `https://tagy.turkeyang.net/`, from each push to `main` (owner, 2026-12-24). An open
   page is never replaced by a newer build; that comes at the next opening.
 

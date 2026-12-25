@@ -377,7 +377,8 @@ Uses only the public **Session** interface and keeps no copy of document state.
   the 300 ms (`REST`) before `check`, not during a press, and checks at once when the list is opened or an entry is
   chosen while a check is due. `check` leaves the **Detail panel** as it is, so that marked text stays marked. The list
   and the number are not shown with the text; on a phone the list takes the place of the **Detail panel**, and a
-  field that is typed in takes that of the list.
+  field that is typed in takes that of the list. A message that the list cuts is whole in the bottom row, unless that
+  says something else. `check` answers each **Resource request** with `NoFiles`: a page has only the opened file.
 - `src/files.ts`: opening and saving. With a handle (Chromium, and only over https or on the same
   computer) the file itself is written, after comparing its time and size; else Save is a download.
   `launched` gives the file that an installed tagy was started with, from the file manager (Chromium only).

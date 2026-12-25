@@ -559,6 +559,68 @@ for (const name of Object.keys(BROWSERS) as Name[]) {
         await page.close();
       });
 
+      await t.step("Validate: errors, a DTD that cannot be read, and a long message", async () => {
+        const page = await visit(browser);
+        const count = () => page.$eval("button[aria-expanded]", (button) => button.textContent);
+        const color = (selector: string) => page.$eval(selector, (mark) => getComputedStyle(mark).color);
+        const whole = () => page.$eval("[data-whole]", (whole) => whole.checkVisibility() && whole.textContent);
+        const doctype =
+          '<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">';
+        await open(
+          page,
+          await onDisk("app.plist", `${doctype}\n<plist version="1.0"><dict><string>a</string></dict></plist>`),
+        );
+        await waitStatus(page, "opened app.plist");
+        await press(page, "p");
+        assert.equal(await count(), "✖1");
+        const error = await text(page, "[data-problems] [aria-selected=true]");
+        assert.equal(error, "✖<string> is not allowed here in <dict>; expected <key>");
+        assert.match((await selected(page))!, /✖<string>/);
+        assert.equal(await page.$eval("[data-problem] [role=img]", (mark) => mark.ariaLabel), "Error");
+        const red = await color("[data-problem] [role=img]");
+        assert.equal(await color("button[aria-expanded] [role=img]"), red);
+        assert.equal(await whole(), false);
+        // Mended, it goes.
+        await press(page, "Escape", "d");
+        await page.waitForFunction(() => !document.querySelector("button[aria-expanded]")!.checkVisibility());
+        await press(page, "z");
+
+        await open(
+          page,
+          await onDisk(
+            "catalog.xml",
+            '<!DOCTYPE catalog SYSTEM "catalog.dtd">\n<catalog><a id="x"/><a id="x"/></catalog>',
+          ),
+        );
+        await waitStatus(page, "opened catalog.xml");
+        await press(page, "p");
+        assert.equal(await count(), "▲3");
+        assert.notEqual(await color("[data-problem] [role=img]"), red);
+        const message = "not validated: a web page cannot read the DTD beside the file: catalog.dtd";
+        await press(page, "Home");
+        assert.equal(await text(page, "[data-problems] [aria-selected=true]"), `▲${message}`);
+        assert.equal(await whole(), false);
+
+        // A phone cuts it: the bottom row has all of it.
+        await page.setViewport({ width: 360, height: 640 });
+        await page.waitForFunction(() => document.querySelector("[data-whole]")!.checkVisibility());
+        assert.equal(await whole(), message);
+        const fits = await page.$eval("[data-whole]", (whole) => {
+          const [row, button] = [whole.parentElement!, document.querySelector("button[aria-expanded]")!];
+          return row.scrollWidth <= innerWidth && whole.scrollHeight <= row.clientHeight &&
+            innerWidth - button.getBoundingClientRect().right < 10 &&
+            row.getBoundingClientRect().bottom <= innerHeight;
+        });
+        assert(fits);
+        await press(page, "ArrowDown");
+        assert.equal(await whole(), false);
+        await press(page, "Home");
+        assert.equal(await whole(), message);
+        await press(page, "Escape");
+        assert.equal(await whole(), false);
+        await page.close();
+      });
+
       await t.step("a press and marked text outlive a check", async () => {
         const page = await visit(browser);
         await open(page, await onDisk("press.xml", '<r>\n  <a id="x"/>\n  <b id="x"/>\n</r>\n'));
@@ -1509,6 +1571,11 @@ async function withoutNetwork(t: Deno.TestContext, browser: Browser): Promise<vo
     await waitStatus(page, "opened offline.xml");
     await press(page, "End", "d");
     assert.equal(await saved(page, "offline.xml"), "<r><a/></r>");
+    const svg = '<!DOCTYPE svg PUBLIC "-//W3C//DTD SVG 1.1//EN" "http://www.w3.org/Graphics/SVG/1.1/DTD/svg11.dtd">';
+    await open(page, await onDisk("offline.svg", `${svg}\n<svg xmlns="http://www.w3.org/2000/svg"><center/></svg>`));
+    await waitStatus(page, "opened offline.svg");
+    await press(page, "p");
+    assert.equal(await text(page, "[data-problems] [aria-selected=true]"), "✖<center> is not declared in the DTD");
     await page.close();
     server = serve(port, "127.0.0.1");
   });

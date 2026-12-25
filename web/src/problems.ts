@@ -41,6 +41,12 @@ export class ProblemList {
     this.list.addEventListener("scroll", () => this.element.offsetHeight && this.drawWindow());
   }
 
+  /** The message of the chosen entry when its end is not seen, else nothing. */
+  get cut(): string {
+    const message = this.list.querySelector("[aria-selected=true] > .truncate");
+    return message && message.scrollWidth > message.clientWidth ? message.textContent! : "";
+  }
+
   /** Whole entries in the window. */
   get page(): number {
     return Math.max(1, Math.floor(this.list.clientHeight / ROW));

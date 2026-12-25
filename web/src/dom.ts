@@ -93,11 +93,10 @@ export function button(label: Words, variant: "primary" | "secondary"): HTMLButt
 const MARKS: Record<Severity, string> = { Warning: "▲", Error: "✖" };
 /** The sign says the same without color. */
 export function problemMark(severity: Severity): HTMLElement {
-  const name = STRINGS.problem;
   return el("span", {
     role: "img",
-    "aria-label": name,
-    class: "shrink-0 text-caption leading-none text-warning",
+    "aria-label": STRINGS.severity[severity],
+    class: `shrink-0 text-caption leading-none ${severity === "Error" ? "text-error" : "text-warning"}`,
   }, MARKS[severity]);
 }
 

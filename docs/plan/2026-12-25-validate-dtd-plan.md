@@ -88,8 +88,8 @@ Each ends with its tests, documents and one commit.
       files of the owner are looked at for false alarms; 10 MB measured, also as wasm.
 - [x] **3. The terminal.** The ✖ in the tree, the number and the list; DTDs on the computer. Both languages. Verify:
       tests, and by hand in `tmux`.
-- [ ] **4. Design.** Errors beside warnings on page `13`. Verify: screenshots. **The owner approves before task 5.**
-- [ ] **5. The web page.** Verify: tests in both browsers, also without a network.
+- [x] **4. Design.** Errors beside warnings on page `13`. Verify: screenshots. **The owner approves before task 5.**
+- [x] **5. The web page.** Verify: tests in both browsers, also without a network.
 - [ ] **6. Finish.** 10 MB in both browsers; what changed against the spec noted in the documents; XSD as a new item in the
       BACKLOG with the times above; close O62; push, and check the public page.
 
@@ -117,9 +117,12 @@ declared. Of the owner's 173 files 167 have no **Problem**, and what is found in
 with the address of W3C, and a `.plist` file, in both languages. What is wrong comes first in a message and the path last, as
 the list cuts what is too long.
 
-**Task 4, 2026-12-25.** Drawn on page `13`, in two new sections; waits for the owner. One question came up: the messages
+**Task 4, 2026-12-25.** Drawn on page `13`, in two new sections. One question came up: the messages
 are longer than those of **Lint**, and a phone cuts them. A: they stay cut. B, recommended: the bottom row has the
-message of the chosen entry whole when the list cuts it.
+message of the chosen entry whole when the list cuts it. The owner approved, with B.
+
+**Task 5, 2026-12-25.** In Chrome and Firefox: an error and its color, a DTD beside the file, the cut message at 360 px,
+and the DTD of SVG 1.1 without a network.
 
 ## Risks
 
