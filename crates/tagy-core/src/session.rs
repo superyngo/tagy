@@ -44,7 +44,7 @@ use crate::snapshot::{
     Several, Snapshot, TextError, TrailingComment, ViewRow,
 };
 use crate::syntax::{html, xml, SourceFormat};
-use crate::tree::node::{Found, LeafKind, Node, NodeId, NodeKind};
+use crate::tree::node::{DeclarationKind, Found, LeafKind, Node, NodeId, NodeKind};
 use crate::tree::project::{self, AttributeSpans};
 use crate::tree::search::{self, Search};
 use crate::tree::view::{self, CollapseState, Filter, Fold, View};
@@ -62,6 +62,9 @@ pub const XML_FILES: [&str; 14] = [
 /// Those that open as HTML.
 pub const HTML_FILES: [&str; 2] = [".html", ".htm"];
 
+/// Those that open as Markdown.
+pub const MARKDOWN_FILES: [&str; 2] = [".md", ".markdown"];
+
 /// What an edit is worked out on. Not a method, as that would borrow the
 /// whole Session.
 macro_rules! doc {
@@ -74,10 +77,14 @@ macro_rules! doc {
     };
 }
 
+// After the macro, which it uses.
+mod markdown;
+
 /// Why `Session::load` refused a file.
 #[derive(Debug, Clone)]
 pub enum LoadError {
-    /// `file_name` ends with none of `XML_FILES` and `HTML_FILES`.
+    /// `file_name` ends with none of `XML_FILES`, `HTML_FILES` and
+    /// `MARKDOWN_FILES`.
     UnrecognizedExtension,
     /// The bytes given to `Session::open` are not UTF-8 text.
     NotUtf8,
@@ -367,6 +374,8 @@ impl Session {
             SourceFormat::Xml
         } else if is_one_of(&HTML_FILES) {
             SourceFormat::Html
+        } else if is_one_of(&MARKDOWN_FILES) {
+            SourceFormat::Markdown
         } else {
             return Err(LoadError::UnrecognizedExtension);
         };
@@ -396,7 +405,7 @@ impl Session {
             // The Raw pane marks them; the reason is no refusal here.
             let _ = session.propose(text, errors);
         } else if !session.has_tree() {
-            // HTML without anything in it: only as text can it get some.
+            // Without anything in it: only as text can it get some.
             session.raw = Some(Buffer::new(text));
         }
         Ok(session)
@@ -444,7 +453,7 @@ impl Session {
     /// Why the opened text has no tree, in source order; empty when it has
     /// one. For a host that cannot ask about a **Repair**.
     pub fn errors(&self) -> Vec<TextError> {
-        if self.has_tree() || self.format == SourceFormat::Html {
+        if self.has_tree() || self.format != SourceFormat::Xml {
             return Vec::new();
         }
         let list = repair::find(&self.text).list.into_iter();
@@ -534,6 +543,9 @@ impl Session {
                 return Err(refusal(Reason::OneNodeOnly));
             }
         }
+        if self.format == SourceFormat::Markdown && intent.edits_tree() {
+            return self.edit_markdown(intent);
+        }
         match intent {
             Intent::ExtendSelection(direction) => self.extend_selection(direction),
             Intent::SelectTo(id) => self.select_to(id),
@@ -546,7 +558,7 @@ impl Session {
             Intent::Lint => {
                 let doctype = match self.format {
                     SourceFormat::Xml => doctype(&self.nodes, &self.text),
-                    SourceFormat::Html => None,
+                    _ => None,
                 };
                 self.schema.update(doctype, &self.place);
                 self.lint = Lint::run(doc!(self), &self.schema);
@@ -993,6 +1005,7 @@ impl Session {
     fn view(&self) -> View<'_> {
         View {
             text: &self.text,
+            format: self.format,
             collapse: &self.collapse,
             comments_hidden: self.search.comments_hidden,
             filter: self.filter(),
@@ -1697,6 +1710,7 @@ impl Session {
         match self.format {
             SourceFormat::Xml => xml::content_error(text, depth),
             SourceFormat::Html => html::stray_end_tag(text).map(Reason::ClosesNothingHere),
+            SourceFormat::Markdown => None,
         }
     }
 
@@ -1704,7 +1718,7 @@ impl Session {
     /// `parent_path`; `refused` says it in general.
     fn cannot_stand(&self, parent_path: &[usize], refused: Refusal) -> Refusal {
         match self.format {
-            SourceFormat::Html => refused,
+            SourceFormat::Html | SourceFormat::Markdown => refused,
             SourceFormat::Xml if parent_path.is_empty() => refusal(Reason::OnlyMiscBesideRoot),
             SourceFormat::Xml => refusal(Reason::TextBesideText),
         }
@@ -1727,6 +1741,7 @@ impl Session {
         match self.format {
             SourceFormat::Xml => a == b,
             SourceFormat::Html => a.eq_ignore_ascii_case(b),
+            SourceFormat::Markdown => a == b,
         }
     }
 
@@ -1736,6 +1751,7 @@ impl Session {
             SourceFormat::Html => {
                 name.starts_with(|c: char| c.is_ascii_alphabetic()) && html::is_name(name)
             }
+            SourceFormat::Markdown => unreachable!("`edit_markdown` does all with tags"),
         })
     }
 
@@ -1743,6 +1759,7 @@ impl Session {
         check_name(name, |name| match self.format {
             SourceFormat::Xml => xml::is_name(name),
             SourceFormat::Html => html::is_name(name),
+            SourceFormat::Markdown => unreachable!("`edit_markdown` does all with Attributes"),
         })
     }
 
@@ -1751,6 +1768,7 @@ impl Session {
         match self.format {
             SourceFormat::Xml => "",
             SourceFormat::Html => "span",
+            SourceFormat::Markdown => "",
         }
     }
 
@@ -2741,9 +2759,17 @@ impl Session {
             NodeKind::Leaf(LeafKind::Comment { content, .. }) => DetailBody::Comment {
                 content: content.clone(),
             },
-            NodeKind::Leaf(LeafKind::Declaration { kind, span, .. }) => DetailBody::Declaration {
+            NodeKind::Leaf(LeafKind::Declaration {
+                kind,
+                content,
+                span,
+            }) => DetailBody::Declaration {
                 kind: *kind,
-                body: self.text[span.clone()].to_string(),
+                body: match kind {
+                    // Its lines can have the marks of a quote before them.
+                    DeclarationKind::LinkDefinition => content.clone(),
+                    _ => self.text[span.clone()].to_string(),
+                },
             },
         };
         Some(Selection {
@@ -2804,6 +2830,9 @@ impl Session {
     /// Whether `name` can be a new **Attribute** of `element`: a valid name
     /// that is not there yet. `SetAttribute` would change an existing one.
     pub fn check_new_attribute(&self, element: NodeId, name: &str) -> Result<(), Refusal> {
+        if self.format == SourceFormat::Markdown {
+            return Err(refusal(Reason::NoNewAttribute));
+        }
         let (_, attributes, ..) = self.attributes_of(element, "SetAttribute")?;
         self.check_attribute(name)?;
         if attributes.iter().any(|(n, _)| self.is_same(n, name)) {

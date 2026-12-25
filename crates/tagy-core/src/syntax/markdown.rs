@@ -6,7 +6,7 @@
 //! (`docs/plan/2026-12-25-markdown-plan.md`, Behavior). Every text parses.
 
 use crate::tree::node::{DeclarationKind, LeafKind, Node, NodeId, NodeKind};
-use pulldown_cmark::{CodeBlockKind, Event, LinkType, Options, Parser, Tag};
+use pulldown_cmark::{BrokenLink, CodeBlockKind, Event, LinkType, Options, Parser, Tag};
 use std::ops::Range;
 
 /// How many Elements can be inside each other: the walks over the tree call
@@ -37,16 +37,136 @@ const BLOCKS: &[&str] = &[
 
 /// The Nodes of `text`, and the next never-yet-used id.
 pub fn parse(text: &str) -> (Vec<Node>, u32) {
-    let front = front_matter(text);
-    let start = front.as_ref().map_or(0, |node| node.span.end);
-    let mut nodes = blocks(&text[start..]);
-    if start > 0 {
-        nodes.iter_mut().for_each(|node| node.shift(start as isize));
-    }
-    nodes.splice(0..0, front);
+    let mut nodes = parse_at(
+        text,
+        &Place {
+            is_start: true,
+            link: &|_| None,
+            footnotes: Vec::new(),
+        },
+    );
     let mut next_id = 0;
     number(&mut nodes, &mut next_id);
     (nodes, next_id)
+}
+
+/// Where a part of a document stands, which is whole blocks at the top level.
+pub struct Place<'a> {
+    /// Whether it is the start: **Front matter** can be there.
+    pub is_start: bool,
+    /// The address and the title that the rest of the document gives this
+    /// name.
+    pub link: &'a dyn Fn(&str) -> Option<Link>,
+    /// The footnotes that are defined in the rest of the document.
+    pub footnotes: Vec<&'a str>,
+}
+
+type Link = (String, String);
+
+/// Like [`parse`], for a part; the ids are only placeholders.
+pub fn parse_at(text: &str, place: &Place) -> Vec<Node> {
+    let front = front_matter(text).filter(|_| place.is_start);
+    let start = front.as_ref().map_or(0, |node| node.span.end);
+    // Without its definition a footnote is a text. The comment keeps what
+    // comes after from being a part of the last definition.
+    let mut before: String = (place.footnotes.iter())
+        .map(|label| format!("[^{label}]: a\n\n"))
+        .collect();
+    let mut nodes = if before.is_empty() {
+        blocks(&text[start..], place.link)
+    } else {
+        before.push_str("<!---->\n\n");
+        let mut nodes = blocks(&format!("{before}{}", &text[start..]), place.link);
+        nodes.drain(..nodes.partition_point(|node| node.span.end <= before.len()));
+        nodes
+    };
+    let by = start as isize - before.len() as isize;
+    if by != 0 {
+        nodes.iter_mut().for_each(|node| node.shift(by));
+    }
+    nodes.splice(0..0, front);
+    nodes
+}
+
+/// The name in a link definition, as [`folded`], and what it stands for.
+pub fn definition_of(text: &str) -> Option<(String, Link)> {
+    let parser = Parser::new_ext(text, OPTIONS);
+    let mut found = parser.reference_definitions().iter();
+    let found = found.next().map(|(label, found)| {
+        let title = found.title.as_deref().unwrap_or_default();
+        (folded(label), (found.dest.to_string(), title.to_string()))
+    });
+    found
+}
+
+/// Names that are the same for Markdown are the same text.
+pub fn folded(label: &str) -> String {
+    let words: Vec<_> = label.split_whitespace().collect();
+    words.join(" ").to_lowercase()
+}
+
+/// `text` with a `\` before each mark in it.
+pub fn escaped(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    for c in text.chars() {
+        if c.is_ascii_punctuation() && !matches!(c, '/' | ':' | '.' | ',' | '-' | '?' | '=' | '%') {
+            out.push('\\');
+        }
+        out.push(c);
+    }
+    out
+}
+
+/// The lines of `text`, with their ends: `\n`, `\r\n` or `\r`.
+fn lines(text: &str) -> impl Iterator<Item = &str> {
+    let mut rest = text;
+    std::iter::from_fn(move || {
+        let end = rest.find(['\n', '\r']).map_or(rest.len(), |at| {
+            at + if rest[at..].starts_with("\r\n") { 2 } else { 1 }
+        });
+        let (line, after) = rest.split_at(end);
+        rest = after;
+        (!line.is_empty()).then_some(line)
+    })
+}
+
+/// Where the line starts that `at` is on.
+pub fn line_start(text: &str, at: usize) -> usize {
+    text[..at].rfind(['\n', '\r']).map_or(0, |at| at + 1)
+}
+
+/// What the lines after the one of `at` start with in the same block: the
+/// marks of quotes, and spaces in place of all others.
+pub fn prefix_at(text: &str, at: usize) -> String {
+    let start = line_start(text, at);
+    let marks = text[start..at].chars();
+    marks
+        .map(|c| {
+            if matches!(c, '>' | ' ' | '\t') {
+                c
+            } else {
+                ' '
+            }
+        })
+        .collect()
+}
+
+/// Whether it is the tag of an Element on its own lines.
+pub fn is_block(tag: &str) -> bool {
+    BLOCKS.contains(&tag)
+}
+
+/// Whether blocks stand in it.
+pub fn is_container(tag: &str) -> bool {
+    matches!(tag, "block_quote" | "footnote_definition" | "item" | "list")
+}
+
+/// Whether `node` stands in a line. A **Comment** can stand in both ways.
+pub fn is_inline(node: &Node) -> bool {
+    match &node.kind {
+        NodeKind::Element { tag, .. } => !is_block(tag),
+        NodeKind::Leaf(kind) => !matches!(kind, LeafKind::Declaration { .. }),
+    }
 }
 
 /// Whether `node` holds only text and marks inside a line.
@@ -64,6 +184,12 @@ fn number(nodes: &mut [Node], next_id: &mut u32) {
         *next_id += 1;
         number(&mut node.children, next_id);
     }
+}
+
+/// Whether the first line can start **Front matter**.
+pub fn opens_front_matter(text: &str) -> bool {
+    let line = text.lines().next().unwrap_or_default();
+    matches!(line.trim_end(), "---" | "+++")
 }
 
 /// The **Front matter** at the very start, if its closing line is there.
@@ -94,8 +220,12 @@ fn front_matter(text: &str) -> Option<Node> {
     ))
 }
 
-fn blocks(src: &str) -> Vec<Node> {
-    let parser = Parser::new_ext(src, OPTIONS);
+fn blocks(src: &str, link: &dyn Fn(&str) -> Option<Link>) -> Vec<Node> {
+    let mut link = |broken: BrokenLink| {
+        let (address, title) = link(&broken.reference)?;
+        Some((address.into(), title.into()))
+    };
+    let parser = Parser::new_with_broken_link_callback(src, OPTIONS, Some(&mut link));
     let found = parser.reference_definitions().iter();
     let mut definitions: Vec<_> = found.map(|(_, found)| found.span.clone()).collect();
     definitions.sort_by_key(|span| span.start);
@@ -149,7 +279,8 @@ impl Builder<'_> {
                 let mut span = span;
                 if let Tag::Link { link_type, .. } | Tag::Image { link_type, .. } = &tag {
                     // The parser leaves out the end of `[a][]`.
-                    let is_short = matches!(link_type, LinkType::Collapsed);
+                    let is_short =
+                        matches!(link_type, LinkType::Collapsed | LinkType::CollapsedUnknown);
                     if is_short && self.src[span.end..].starts_with("[]") {
                         span.end += 2;
                     }
@@ -234,11 +365,12 @@ impl Builder<'_> {
         };
         let is_in_line = match &last.kind {
             NodeKind::Element { tag, .. } => tag == "linebreak",
-            NodeKind::Leaf(LeafKind::Text { .. }) => src[last.span.clone()].ends_with('\n'),
+            NodeKind::Leaf(LeafKind::Text { .. }) => src[last.span.clone()].ends_with(['\n', '\r']),
             NodeKind::Leaf(_) => false,
         };
         // Below a text right in an item, a block can come.
-        if is_in_line && last.span.end < start && !src[last.span.end..start].contains('\n') {
+        if is_in_line && last.span.end < start && !src[last.span.end..start].contains(['\n', '\r'])
+        {
             last.span.end = start;
         }
     }
@@ -285,7 +417,7 @@ impl Builder<'_> {
 
     fn close(&mut self) {
         let Open { mut node, lines } = self.open.pop().expect("each end has its start");
-        if BLOCKS.contains(&node.tag()) {
+        if is_block(node.tag()) {
             // A code block can end in blank lines.
             let inside = node.children.last().map_or(0, |child| child.span.end);
             node.span = self.src_block(node.span);
@@ -326,6 +458,10 @@ impl Builder<'_> {
             node.children.retain(|cell| cell.span.start < end);
         }
         if node.tag() == "list" {
+            // It is said to go on to the next block, over definitions.
+            if let Some(last) = node.children.last() {
+                node.span.end = last.span.end;
+            }
             let has_paragraph = |item: &Node| item.children.iter().any(|c| c.tag() == "paragraph");
             let is_tight = !node.children.iter().any(has_paragraph);
             if let NodeKind::Element { attributes, .. } = &mut node.kind {
@@ -340,7 +476,7 @@ impl Builder<'_> {
     /// indentation put before each. A quote can leave out its marks.
     fn written(&self, span: Range<usize>) -> String {
         let text = &self.src[span];
-        let mut lines = text.split_inclusive('\n');
+        let mut lines = lines(text);
         let mut out = String::with_capacity(text.len());
         out.push_str(lines.next().unwrap_or_default());
         for line in lines {
@@ -368,7 +504,7 @@ impl Builder<'_> {
 
 impl Node {
     /// Empty for a **Leaf node**.
-    fn tag(&self) -> &str {
+    pub(crate) fn tag(&self) -> &str {
         match &self.kind {
             NodeKind::Element { tag, .. } => tag,
             NodeKind::Leaf(_) => "",
@@ -558,15 +694,21 @@ fn with_definitions(
     for mut node in nodes {
         before(&mut out, at..node.span.start, &mut left);
         at = node.span.end;
-        if matches!(
-            node.tag(),
-            "block_quote" | "footnote_definition" | "item" | "list"
-        ) {
+        if is_container(node.tag()) {
             let count = left.partition_point(|span| span.start < at);
             let (inside, rest) = left.split_at(count);
             left = rest;
             let children = std::mem::take(&mut node.children);
-            node.children = with_definitions(src, node.span.clone(), children, inside, depth + 1);
+            // The mark of an item or a footnote is no part of what is in it.
+            let mark = match node.tag() {
+                "item" => Some(['-', '+', '*', '.', ')'].as_slice()),
+                "footnote_definition" => Some([':'].as_slice()),
+                _ => None,
+            };
+            let mut inner = node.span.clone();
+            let mark = mark.and_then(|mark| src[inner.clone()].find(mark));
+            inner.start += mark.map_or(0, |at| at + 1);
+            node.children = with_definitions(src, inner, children, inside, depth + 1);
             finish(&mut node);
         }
         out.push(node);
@@ -579,7 +721,13 @@ fn definition(src: &str, span: Range<usize>) -> Node {
     let span = trimmed(src, span);
     let kind = LeafKind::Declaration {
         kind: DeclarationKind::LinkDefinition,
-        content: src[span.clone()].to_string(),
+        content: lines(&src[span.clone()])
+            .enumerate()
+            .map(|(line, text)| match line {
+                0 => text,
+                _ => text.trim_start_matches([' ', '\t', '>']),
+            })
+            .collect(),
         span: span.clone(),
     };
     leaf(kind, span)
@@ -590,7 +738,7 @@ fn second_definitions(src: &str, gap: Range<usize>, out: &mut Vec<Node>) {
     // Where each line starts and ends, without the marks before it.
     let mut lines = Vec::new();
     let mut at = gap.start;
-    for line in src[gap].split_inclusive('\n') {
+    for line in self::lines(&src[gap]) {
         let start = line.trim_start_matches([' ', '\t', '>']);
         lines.push(at + line.len() - start.len()..at + line.len());
         at += line.len();
@@ -780,6 +928,7 @@ footnote_definition label=1
 
     #[test]
     fn link_definitions_and_comments_have_a_row() {
+        assert!(tree("[a]: b\n\n- [a]: c\n").ends_with("  item\n    LinkDefinition \"[a]: c\"\n"));
         let src = "[a]: b\n[A]: c\n\n> [d]: e\n> [a][] \n\n<!-- f\ng -->\nh <!--i-->\n\n<p>j</p>\n";
         let expected = r##"LinkDefinition "[a]: b"
 LinkDefinition "[A]: c"
@@ -837,6 +986,7 @@ html_block
         for src in [
             "- ```\n\n",
             "> [x]: y\n> [X]:\n> z\n>\n> a\n",
+            "1.\n[s]:'\n=",
             "- ",
             "-\n\n\n# a",
             "```",
@@ -847,6 +997,7 @@ html_block
             "<!--",
             "|",
             "\r",
+            "[s]: q\n>\r>\r[s]: q",
             "a\r\nb\r\n",
         ] {
             tree(src);

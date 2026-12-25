@@ -25,15 +25,16 @@ No `tagy-tauri` yet — it lands with the plan that first needs it.
   fix, for a **Repair**. More than
   `MAX_DEPTH` (1,000) Elements inside each other is an error: the parser and the walks over the
   tree recurse, and a part parsed for an edit counts the levels around it.
-  `html.rs` (M34) parses HTML, any text without an error. `SourceFormat` says which of the two reads a document; the
+  `html.rs` (M34) parses HTML, any text without an error. `SourceFormat` says which of the three reads a document; the
   end of the file name decides. `html5gum` finds the tags, comments and
   declarations, and what is between them is text. Its own rules build the tree: end tags HTML lets out, tags without
   content, SVG and MathML. An end tag that closes nothing is one `STRAY_END_TAG` token, which `project` leaves out.
   Elements deeper than `MAX_DEPTH` stand beside each other.
-  `markdown.rs` (M35) parses Markdown, any text without an error; the **Session** does not use it yet. `pulldown-cmark`
+  `markdown.rs` (M35) parses Markdown, any text without an error. `pulldown-cmark`
   finds what is where, and the Nodes are made straight from that, without a syntax tree. Marks and blank lines are in no
   Node. A text in a quote or an item has its lines without the marks before them, so there its `content` is not the same as
   the source at its span.
+  `parse_at` parses some of the blocks at the top level, told of the definitions in the others.
 - `src/tree/`: the Document tree. `node.rs` defines `Node`/`NodeId`/`NodeKind` (W8, §Document
   tree), plus a source span per editable span (a Leaf's content span — a Declaration's is its body
   only, delimiters excluded — an Element's open/close tag-name spans and whole open-tag span), and
@@ -210,6 +211,11 @@ No `tagy-tauri` yet — it lands with the plan that first needs it.
   empty) either `Session::repair` waits for `AcceptRepair` or `DeclineRepair`, or the **Raw pane** has
   the errors marked. The first tree has no undo step before it. `Session::errors` is for a host that
   cannot ask.
+- `src/edit/markdown.rs` / `src/session/markdown.rs` (M35): the same for Markdown. An edit parses the blocks at the top
+  level that it touches and one on either side; when one of these is another one after it, or a definition of a link or a
+  footnote changed, the whole text. A tag or an Attribute is written nowhere as such, so `session/markdown.rs` writes
+  the marks for each kind of edit, sometimes in more than one way; what comes out has to parse to what was asked for, with
+  every other Node as it was.
 - `src/session.rs` / `src/snapshot.rs`: the Session seam — the only public surface (`Session::
   load`, `dispatch`, `snapshot`, `serialize`, `mark_saved`, `copy`, `cut`, `trailing_comment`) and
   the Snapshot/View row shapes hosts read. Every edit ends in `Session::finish`, which records the
@@ -508,6 +514,8 @@ Uses only the public **Session** interface and keeps no copy of document state.
   whitespace, Attributes, and long random edit sequences from fixed seeds.
 - `tests/html.rs`: HTML — the tree, what is refused and why, and random edits and typing from fixed seeds, on a page and
   on pieces that hardly fit together. More seeds were run once by hand (M34 plan, Results).
+- `tests/markdown.rs`: Markdown — each kind of edit, refused ones too, and random edits and typing from fixed seeds;
+  `SEEDS=20000` runs more of them.
 - `tests/format.rs`: **Format** — each rule, and generated documents: only white space changes, IDs stay, a
   second time changes nothing.
 - `tests/lint.rs`: **Lint** — the rule, when a check is due, the marks, the entries. An ignored test times 10 MB.

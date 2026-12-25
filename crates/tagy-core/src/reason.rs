@@ -55,6 +55,17 @@ pub enum Reason {
     OtherNodes,
     ChangesAround,
     EndsText(String),
+    /// Like `ChangesAround`, in Markdown.
+    OtherMarkdown,
+    MoreThanText,
+    FixedTag,
+    FixedAttribute(String),
+    NoNewAttribute,
+    BadLevel,
+    LongHeading,
+    TrueOrFalse,
+    InDefinition,
+    NoMarkdownFormat,
     EndsComment,
     EmptyName,
     BadName(String),
@@ -234,6 +245,46 @@ impl Reason {
             Self::EndsText(a) => both(
                 &format!("this would end <{a}> too early"),
                 &format!("這會讓 <{a}> 提早結束"),
+            ),
+            Self::OtherMarkdown => both(
+                "in Markdown this would change another Node",
+                "在 Markdown 裡，這會改變其他節點",
+            ),
+            Self::MoreThanText => both(
+                "in Markdown this is more than a text; write \\ before a mark, or change it in the text view",
+                "在 Markdown 裡，這樣寫不只是文字；請在符號前面加 \\，或在原始文字裡修改",
+            ),
+            Self::FixedTag => both(
+                "a tag of Markdown cannot be renamed",
+                "Markdown 的標籤不能改名",
+            ),
+            Self::FixedAttribute(a) => both(
+                &format!("in Markdown, '{a}' cannot be changed this way"),
+                &format!("在 Markdown 裡，「{a}」不能這樣改"),
+            ),
+            Self::NoNewAttribute => both(
+                "Markdown has no place for a new Attribute",
+                "Markdown 沒有地方可以加上新屬性",
+            ),
+            Self::BadLevel => both(
+                "the level of a heading is a number from 1 to 6",
+                "標題的層級是 1 到 6 的數字",
+            ),
+            Self::LongHeading => both(
+                "a heading over several lines can only have level 1 or 2",
+                "寫成多行的標題只能是第 1 或第 2 級",
+            ),
+            Self::TrueOrFalse => both(
+                "a task is completed or not: write true or false",
+                "工作只有完成或未完成：請寫 true 或 false",
+            ),
+            Self::InDefinition => both(
+                "this is written in the link definition; change it there",
+                "這寫在連結定義裡；請到那裡修改",
+            ),
+            Self::NoMarkdownFormat => both(
+                "Markdown is not formatted: its line breaks and spaces have a meaning",
+                "Markdown 不能整理格式：它的換行和空格都有意義",
             ),
             Self::EndsComment => both("this would end the comment too early", "這會讓註解提早結束"),
             Self::EmptyName => both("a name cannot be empty", "名稱不能是空的"),

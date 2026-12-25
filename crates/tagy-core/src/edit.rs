@@ -15,6 +15,8 @@
 //! builds its own replacement(s) and shape check and calls [`apply`] or
 //! [`apply_structural`].
 
+pub(crate) mod markdown;
+
 use crate::format::with_line_ends;
 use crate::history::{text_change, Change};
 use crate::reason::Reason;
@@ -47,6 +49,9 @@ impl Doc<'_> {
             SourceFormat::Xml => joins_texts(),
             SourceFormat::Html => Refusal {
                 reason: Reason::ChangesAround,
+            },
+            SourceFormat::Markdown => Refusal {
+                reason: Reason::OtherMarkdown,
             },
         }
     }
@@ -135,6 +140,9 @@ pub(crate) fn apply(
 /// What `run` parses to with `splices` made: spans as they are after the
 /// edit, ids only placeholders (except for `tags_only`).
 pub(crate) fn parse_run(doc: Doc, run: &Run, splices: &[Splice]) -> Result<Vec<Node>, Refusal> {
+    if doc.format == SourceFormat::Markdown {
+        return Ok(markdown::parse_run(doc, run, splices));
+    }
     let whole = || reparse(&spliced(doc.text, 0..doc.text.len(), splices), doc.format);
     if run.parent_path.is_empty() && !run.tags_only {
         return whole();
@@ -142,7 +150,7 @@ pub(crate) fn parse_run(doc: Doc, run: &Run, splices: &[Splice]) -> Result<Vec<N
     parse_part(doc, run, splices).ok_or_else(|| {
         let error = match doc.format {
             SourceFormat::Xml => whole().err(),
-            SourceFormat::Html => None,
+            _ => None,
         };
         error.unwrap_or_else(|| doc.others_changed())
     })
@@ -202,6 +210,7 @@ fn parse_part(doc: Doc, run: &Run, splices: &[Splice]) -> Option<Vec<Node>> {
             };
             project::project(&SyntaxNode::new_root(green), doc.format).0
         }
+        SourceFormat::Markdown => unreachable!("it has its own way: `markdown::parse_run`"),
     };
     for node in &mut new {
         node.shift(first.start as isize);
@@ -332,6 +341,16 @@ pub(crate) fn apply_text(
         range: changed.clone(),
         text: change.new,
     }];
+    if doc.format == SourceFormat::Markdown {
+        let (run, mut new) = markdown::edit_run(doc, &splices);
+        let old = &nodes[run.range.clone()];
+        match_ids((text, old), (new_text, &mut new), next_id);
+        return Ok(Some(Edit {
+            run,
+            splices,
+            nodes: new,
+        }));
+    }
     let (parent_path, around) = run_around(nodes, &changed);
     if let [node] = &children_at(nodes, &parent_path)[around.clone()] {
         if let Some((run, new)) = parse_open_tag(doc, (&parent_path, around.start), &splices) {
@@ -473,12 +492,14 @@ fn match_ids(
     for (node, pair) in new.iter_mut().zip(pairs) {
         match pair {
             None => give_new_ids(node, next_id),
-            Some(Pair { index, same: true }) => {
-                let ids = document_order_ids(std::slice::from_ref(&old[index]));
-                let assigned = assign_ids(std::slice::from_mut(node), &ids);
-                debug_assert!(assigned, "the same text gives the same number of Nodes");
-            }
-            Some(Pair { index, same: false }) => {
+            // In Markdown the same text can be another Node, as `[a]` without
+            // its definition.
+            Some(Pair { index, same: true })
+                if assign_ids(
+                    std::slice::from_mut(node),
+                    &document_order_ids(std::slice::from_ref(&old[index])),
+                ) => {}
+            Some(Pair { index, .. }) => {
                 node.id = old[index].id;
                 let old = &old[index].children;
                 match_ids((old_text, old), (new_text, &mut node.children), next_id);
@@ -555,7 +576,8 @@ impl By {
         match (self, &node.kind) {
             (By::Text, _) => Some(&text[node.span.clone()]),
             (By::OpenTag, NodeKind::Element { open_tag_span, .. }) => {
-                Some(&text[open_tag_span.clone()])
+                // Many tags of Markdown are written nowhere.
+                Some(&text[open_tag_span.clone()]).filter(|tag| !tag.is_empty())
             }
             (By::Tag, NodeKind::Element { tag, .. }) => Some(tag),
             (_, NodeKind::Leaf(_)) => None,
@@ -1193,7 +1215,7 @@ fn add_fixed(text: &str, node: &Node, format: SourceFormat, fixed: &mut Vec<Rang
 pub(crate) fn parse_content(text: &str, format: SourceFormat) -> Option<Vec<Node>> {
     match format {
         SourceFormat::Xml => parse_xml_content(text, xml::MAX_DEPTH + 1),
-        SourceFormat::Html => reparse(text, format).ok(),
+        SourceFormat::Html | SourceFormat::Markdown => reparse(text, format).ok(),
     }
 }
 
@@ -2225,7 +2247,9 @@ fn same_line_neighbor(siblings: &[Node], index: usize, text: &str) -> Option<usi
     if is_blank(&siblings[neighbor]) {
         neighbor = neighbor.checked_sub(1)?;
     }
-    (!starts_line(text, siblings[index].span.start)).then_some(neighbor)
+    // In Markdown the `>` of a quote is before it.
+    let before = &text[siblings[index - 1].span.end..siblings[index].span.start];
+    (!before.contains('\n') && !starts_line(text, siblings[index].span.start)).then_some(neighbor)
 }
 
 /// Confirms `old` and `new` match by content — recursively, every

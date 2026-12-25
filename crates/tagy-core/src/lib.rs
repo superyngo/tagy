@@ -17,7 +17,8 @@ pub use edit::Refusal;
 pub use format::FormatStyle;
 pub use reason::{Language, Reason};
 pub use session::{
-    InsertPosition, Intent, LoadError, MoveDirection, Session, HTML_FILES, XML_FILES,
+    InsertPosition, Intent, LoadError, MoveDirection, Session, HTML_FILES, MARKDOWN_FILES,
+    XML_FILES,
 };
 pub use snapshot::{
     Crumb, DeclarationKind, Detail, DetailBody, Fold, NodeId, Problem, Problems, RawLine, RawPane,

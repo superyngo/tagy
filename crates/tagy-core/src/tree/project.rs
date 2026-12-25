@@ -1,13 +1,14 @@
 //! Projects a parsed rowan `DOCUMENT` syntax node into the Document tree.
 
 use super::node::{DeclarationKind, LeafKind, Node, NodeId, NodeKind};
-use crate::syntax::{html, xml, SourceFormat, SyntaxKind::*, SyntaxNode};
+use crate::syntax::{html, markdown, xml, SourceFormat, SyntaxKind::*, SyntaxNode};
 use rowan::{NodeOrToken, TextRange};
 use std::ops::Range;
 
 /// The Nodes of `text`, and the next never-yet-used id. Any HTML parses.
 pub fn read(text: &str, format: SourceFormat) -> Result<(Vec<Node>, u32), xml::XmlError> {
     let green = match format {
+        SourceFormat::Markdown => return Ok(markdown::parse(text)),
         SourceFormat::Html => html::parse(text),
         SourceFormat::Xml => {
             let result = xml::parse(text);
@@ -286,6 +287,7 @@ pub fn attribute_spans(
         // It reports the missing close tag, after the tag itself.
         SourceFormat::Xml => xml::parse(tag).green,
         SourceFormat::Html => html::parse(tag),
+        SourceFormat::Markdown => return Vec::new(),
     });
     let at = |range| {
         let range = span(range);

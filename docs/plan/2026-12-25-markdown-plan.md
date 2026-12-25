@@ -99,7 +99,7 @@ Each ends with its tests, documents and one commit.
       tree of its own, as for XML, would have no reader. Verify: the 652 examples of CommonMark; on the owner's files each
       place lies inside its parent and after its sibling, and the trees are again those of the trial; load time with 10 MB;
       size of the wasm.
-- [ ] **2. Changing content.** The **Session** knows the format, and behavior 9 decides its rows. Text, the
+- [x] **2. Changing content.** The **Session** knows the format, and behavior 9 decides its rows. Text, the
       **Attributes** of question 4, **Comments**, **Declarations**, the **Raw pane**. Only the block around the edit is parsed again. Verify: a test for each, refused ones too; random edits, each
       compared with a new load; undo gives back every byte; size of the wasm.
 - [ ] **3. Changing the structure.** Insert, delete, move, cut, paste, **Remark**, **Wrap** and **Unwrap**, with behavior
@@ -125,6 +125,17 @@ Each ends with its tests, documents and one commit.
   - The empty line at the end of a code block is not part of its text.
   - A row with fewer cells than its table has only the cells that are written.
   - The size of the wasm moved to task 2: before it, nothing calls the parser, so the build leaves it out.
+- **Task 2.** 120,000 random sequences of edits and of typing, each step compared with a new load, then undone and redone;
+  the last ones without a finding. On 2,203 of the owner's files up to 150 KB, 4,107 random edits were made and undone,
+  and 22,329 refused.
+  - They found more places of the package that are not exact: a list that goes on over a link definition after it, and a
+    second definition in an item. Both are put right.
+  - The wasm grows by 320 KB, from 1,179 KB to 1,498 KB; compressed by 90 KB (Brotli), from 258 KB to 348 KB. The trial
+    had 74 KB, without the edits.
+  - In 10 MB an edit takes 5 ms, 14 ms with the new view. Changing a link definition takes 130 ms, and an edit in one list
+    that fills the file 233 ms: the cases named under Risks. The owner decides about them in task 8.
+  - As the answer to question 4 says, no **Attribute** can be added. So a code block without a language cannot get one,
+    nor a link a title, but in the text. To ask the owner with the pictures of task 5.
 
 ## Risks
 

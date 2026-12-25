@@ -2,6 +2,7 @@
 //! §View rows and collapse).
 
 use super::node::{DeclarationKind, Found, LeafKind, Node, NodeId, NodeKind};
+use crate::syntax::{markdown, SourceFormat};
 use std::collections::{HashMap, HashSet};
 
 /// One row of the flattened tree. It owns what it has, so that a `Session`
@@ -98,8 +99,12 @@ impl Filter {
 }
 
 /// An Element whose children include a non-whitespace Text node collapses
-/// into one row by default; an element-only Element expands.
-fn default_collapsed(node: &Node) -> bool {
+/// into one row by default; an element-only Element expands. In Markdown,
+/// one with blocks in it expands, also beside text.
+fn default_collapsed(node: &Node, format: SourceFormat) -> bool {
+    if format == SourceFormat::Markdown {
+        return markdown::is_line(node);
+    }
     match &node.kind {
         NodeKind::Element { .. } => node.children.iter().any(|c| match &c.kind {
             NodeKind::Leaf(LeafKind::Text { content, .. }) => {
@@ -116,6 +121,7 @@ fn default_collapsed(node: &Node) -> bool {
 /// preceding sibling.
 pub(crate) struct View<'a> {
     pub text: &'a str,
+    pub format: SourceFormat,
     pub collapse: &'a CollapseState,
     pub comments_hidden: bool,
     pub filter: Option<&'a Filter>,
@@ -125,7 +131,9 @@ impl View<'_> {
     pub fn is_collapsed(&self, node: &Node) -> bool {
         match self.filter {
             Some(filter) => filter.is_collapsed(node),
-            None => self.collapse.is_collapsed(node.id, default_collapsed(node)),
+            None => self
+                .collapse
+                .is_collapsed(node.id, default_collapsed(node, self.format)),
         }
     }
 
@@ -222,7 +230,6 @@ pub(crate) fn fold(node: &Node, view: &View) -> Option<Fold> {
 mod tests {
     use super::*;
     use crate::syntax::xml;
-    use crate::syntax::SourceFormat;
     use crate::tree::project::project;
 
     /// `(tag, depth)` per row; the tag is empty for a Leaf node.
@@ -236,6 +243,7 @@ mod tests {
         let (nodes, _next_id) = project(&xml::syntax_node(result.green), SourceFormat::Xml);
         let view = View {
             text: src,
+            format: SourceFormat::Xml,
             collapse: &CollapseState::default(),
             comments_hidden: false,
             filter: None,

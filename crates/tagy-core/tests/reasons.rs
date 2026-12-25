@@ -173,6 +173,23 @@ fn all() -> Vec<Reason> {
         html(5, &|id| Intent::EditComment(id, s("-->"))),
         html(0, &|_| Intent::FixProblem(9)),
     ]);
+    let set = |name, value| move |id| Intent::SetAttribute(id, s(name), s(value));
+    let task = "- [ ] zz\n";
+    let text = |text| move |id| Intent::EditText(id, s(text));
+    all.extend([
+        refused_in("a.md", "one\n\n[a]: b\n", 2, |id| {
+            Intent::EditDeclaration(id, s("[a"))
+        }),
+        refused_in("a.md", "one\n", 1, text("*a*")),
+        refused_in("a.md", "one\n", 0, |id| Intent::RenameTag(id, s("a"))),
+        refused_in("a.md", task, 0, set("tight", "false")),
+        refused_in("a.md", task, 0, set("a", "b")),
+        refused_in("a.md", task, 1, set("completed", "b")),
+        refused_in("a.md", "# one\n", 0, set("level", "9")),
+        refused_in("a.md", "a\nb\n===\n", 0, set("level", "3")),
+        refused_in("a.md", "[a]\n\n[a]: b\n", 1, set("destination", "c")),
+        refused_in("a.md", "one\n", 0, |_| Intent::FormatDocument),
+    ]);
     let mut page = Session::load("<A href='#zz'>a</a><tt></tt>", "a.html").expect("opens");
     page.dispatch(Intent::Lint).expect("checks");
     all.extend(

@@ -75,6 +75,7 @@ impl Flow {
         match format {
             SourceFormat::Xml => Self::Layout,
             SourceFormat::Html => Self::Page,
+            SourceFormat::Markdown => unreachable!("Format refuses it"),
         }
     }
 

@@ -3,7 +3,6 @@
 //! one more; Markdown needs no syntax tree.
 
 pub mod html;
-#[allow(dead_code)] // The Session uses it from task 2 of its plan on.
 pub mod markdown;
 pub mod xml;
 
@@ -12,6 +11,7 @@ pub mod xml;
 pub enum SourceFormat {
     Xml,
     Html,
+    Markdown,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]

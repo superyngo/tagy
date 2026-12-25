@@ -291,8 +291,10 @@ impl<'a> Page<'a> {
 impl Lint {
     /// Checks against the DTD, or, without one, for style.
     pub fn run(doc: Doc, schema: &Schema) -> Self {
-        if doc.format == SourceFormat::Html {
-            return Self::of_page(doc);
+        match doc.format {
+            SourceFormat::Xml => {}
+            SourceFormat::Html => return Self::of_page(doc),
+            SourceFormat::Markdown => return Self::default(),
         }
         let nodes = doc.nodes;
         if let Some((dtd, root)) = schema.dtd() {
