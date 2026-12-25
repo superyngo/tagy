@@ -61,7 +61,7 @@ fn another_extension_is_refused() {
     let path = file("note.txt", b"<a/>");
     fails(
         &path,
-        &format!("{path}: only XML files open for now, such as .xml and .svg"),
+        &format!("{path}: only XML and HTML files open for now, such as .xml, .svg and .html"),
     );
 }
 
@@ -72,12 +72,20 @@ fn another_xml_file_opens() {
 }
 
 #[test]
+fn any_html_file_opens() {
+    for (name, bytes) in [("a.html", &b"<p>a<b></p"[..]), ("b.HTM", b"")] {
+        let path = file(name, bytes);
+        fails(&path, "tagy needs a terminal: its output is redirected");
+    }
+}
+
+#[test]
 fn the_reasons_in_chinese() {
     let path = file("zh.txt", b"<a/>");
     fails_in(
         "zh-TW",
         &path,
-        &format!("{path}: 目前只能開啟 XML 檔，例如 .xml 和 .svg"),
+        &format!("{path}: 目前只能開啟 XML 和 HTML 檔，例如 .xml、.svg 和 .html"),
     );
     let path = file("zh.xml", b"<a>\n  <b></a>");
     fails_in("zh-TW", &path, &format!("{path}:2:3: <b> 沒有結束標籤"));

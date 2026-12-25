@@ -1132,6 +1132,9 @@ fn hints(app: &App, width: usize) -> String {
         }
         Focus::Problems => {
             hints.push((2, t.choose));
+            if app.can_fix() {
+                hints.push((1, t.fix));
+            }
             hints.push((1, t.enter_tree));
             hints.push((0, t.close));
         }
@@ -1352,7 +1355,7 @@ fn wrap(text: &str, width: usize) -> Vec<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::app::tests::{app, chinese, press, type_text};
+    use crate::app::tests::{app, app_of, chinese, press, type_text};
     use ratatui::backend::TestBackend;
     use ratatui::buffer::Buffer;
     use ratatui::crossterm::event::KeyCode::{
@@ -1714,6 +1717,36 @@ mod tests {
         press(&mut app, &[Char('p'), Esc]);
         assert_eq!(app.focus, Focus::Tree);
         assert!(!screen(&mut app, 80, 14).concat().contains("PROBLEMS"));
+    }
+
+    #[test]
+    fn a_problem_with_a_fix_can_be_fixed() {
+        let page = "<div><P>a</p><tt>b</tt><P>c</p></div>";
+        let mut app = app_of("a.html", page, 80, 14);
+        app.check();
+        press(&mut app, &[Char('p')]);
+        let rows = screen(&mut app, 80, 14);
+        let message = " ● <P> and </p> differ in upper and lower case";
+        assert_eq!(rows[11], message);
+        assert!(
+            rows[13].starts_with(" ↑↓ choose  m fix  enter tree"),
+            "{rows:#?}"
+        );
+        assert_eq!(buffer(&mut app, 80, 14)[(1, 12)].fg, Color::Blue);
+        press(&mut app, &[Char('m')]);
+        // The next one has none.
+        let rows = screen(&mut app, 80, 14);
+        assert_eq!(rows[11], " ● <tt> is no longer part of HTML");
+        assert!(!rows[13].contains("m fix"), "{rows:#?}");
+        press(&mut app, &[Char('m')]);
+        let rows = screen(&mut app, 80, 14);
+        assert_eq!(rows[13], " there is no fix for this Problem");
+        press(&mut app, &[Down, Char('m')]);
+        assert!(!screen(&mut app, 80, 14).concat().contains("<P>"));
+        assert_eq!((app.found().total, app.problem), (1, 0));
+        press(&mut app, &[Char('z')]);
+        let rows = screen(&mut app, 80, 14).concat();
+        assert_eq!(rows.matches("<P>").count(), 1, "one step each");
     }
 
     #[test]

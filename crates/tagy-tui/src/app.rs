@@ -894,6 +894,10 @@ impl App {
                 self.focus = Focus::Tree;
             }
             KeyCode::Char('e' | 'a') => return true,
+            KeyCode::Char('m') => {
+                self.fix_problem();
+                return true;
+            }
             _ => {
                 let last = self.found().total.saturating_sub(1);
                 let page = self.areas.as_ref().map_or(0, Areas::problems_page);
@@ -906,6 +910,26 @@ impl App {
         }
         self.refresh();
         true
+    }
+
+    /// The **Lint fix** of the chosen entry. Then the next one is chosen.
+    fn fix_problem(&mut self) {
+        if self.check_due() {
+            self.check();
+        }
+        self.edit(Intent::FixProblem(self.problem));
+        if self.check_due() {
+            self.check();
+            self.select_problem(self.problem);
+        }
+    }
+
+    /// Whether tagy can fix the chosen entry.
+    pub fn can_fix(&self) -> bool {
+        let chosen = self.problem.checked_sub(self.problems_top);
+        chosen
+            .and_then(|at| self.problems.get(at))
+            .is_some_and(|problem| problem.has_fix)
     }
 
     /// Chooses an entry of the list, and the tree goes along.
@@ -938,7 +962,8 @@ impl App {
                 self.open_field(Target::NewName, id, "");
             }
             (KeyCode::Char('a'), Some(_)) if self.is_text() => {
-                self.open_field(Target::Wrap, id, "");
+                let tag = self.session.wrap_tag();
+                self.open_field(Target::Wrap, id, tag);
                 if let Some(field) = &mut self.field {
                     field.attribute_next = true;
                 }
@@ -1227,10 +1252,14 @@ pub mod tests {
     use tagy_core::Language;
 
     pub fn app(xml: &str, width: u16, height: u16) -> App {
-        let session = Session::load(xml, "a.xml").expect("well-formed");
+        app_of("a.xml", xml, width, height)
+    }
+
+    pub fn app_of(name: &str, text: &str, width: u16, height: u16) -> App {
+        let session = Session::load(text, name).expect("well-formed");
         let mut app = App::new(
             session,
-            File::new("a.xml".as_ref()),
+            File::new(name.as_ref()),
             texts(Language::English),
             true,
         );
@@ -1526,6 +1555,24 @@ pub mod tests {
             xml,
             "cancelled before the value"
         );
+    }
+
+    #[test]
+    fn an_automatic_wrap_in_html_proposes_span() {
+        let mut app = app_of("a.html", "<p>a</p>", 80, 14);
+        press(&mut app, &[Char('9'), Down, Tab, Char('a')]);
+        assert_eq!(app.field.as_ref().map(Field::text), Some("span".into()));
+        press(&mut app, &[Enter]);
+        assert_eq!(app.session.serialize(), "<p><span>a</span></p>");
+    }
+
+    #[test]
+    fn a_page_without_anything_opens_as_text() {
+        let mut app = app_of("a.html", "", 80, 14);
+        type_text(&mut app, "<p>a");
+        press(&mut app, &[Esc]);
+        press(&mut app, &[Char('a')]);
+        assert_eq!(app.session.serialize(), "<p>a");
     }
 
     #[test]

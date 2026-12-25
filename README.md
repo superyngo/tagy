@@ -12,7 +12,7 @@ current architecture in [docs/reference/ARCHITECTURE.md](docs/reference/ARCHITEC
 cargo run --release -p tagy-tui -- file.xml
 ```
 
-Opens an XML file in the terminal to browse and edit. The file changes only when you save.
+Opens an XML or HTML file in the terminal to browse and edit. The file changes only when you save.
 
 | Key | In the tree | In the Detail panel |
 |---|---|---|
@@ -41,7 +41,7 @@ Opens an XML file in the terminal to browse and edit. The file changes only when
 | `=` | format the selected Node | |
 | `X`, `c`, `v` | cut, copy, also to the system clipboard; insert what was cut or copied. A cut Node takes its comments along | |
 | `z`, `y` | undo, redo | same |
-| `p` | go to the list of Problems, below the tree; there, `↑` `↓` choose, `Enter` goes to the tree and `Esc` closes it | same |
+| `p` | go to the list of Problems, below the tree; there, `↑` `↓` choose, `m` fixes one that tagy can fix, `Enter` goes to the tree and `Esc` closes it | same |
 | `x` | show the text of the file (Raw pane) | same |
 | `w` or `Ctrl+S` | save | same |
 | `?` | list of all keys | same |
@@ -56,7 +56,13 @@ A document is checked by itself, when it opens and when you stop for a moment. `
 `xml:id` another one has too, also on the closed row around it; the title row says how many there are. This changes
 nothing and never stops you from saving.
 
-A file with a DOCTYPE is also checked against its DTD: `✖` marks what the DTD does not allow. The DTD can be inside the
+In HTML, `▲` also marks a missing end tag, an end tag that closes nothing, an Attribute that is there twice and a link to
+an ID that is not there. `●` is a note: a tag that is no longer part of HTML, or `<P>` with `</p>`, which tagy can fix.
+
+HTML opens whatever is wrong in it, and the tree shows the tags as written. An edit that would change other tags is
+refused, as a `<div>` in a `<p>`.
+
+An XML file with a DOCTYPE is also checked against its DTD: `✖` marks what the DTD does not allow. The DTD can be inside the
 file, or be Apple's for `.plist` or that of SVG 1.1, which are built in; the terminal also reads one on your computer.
 tagy never downloads a DTD: with any other one, `▲` at the root Element says that nothing was compared.
 

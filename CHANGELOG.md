@@ -4,6 +4,7 @@
 
 ### 2026-12-25
 
+- feat(tui): open HTML, and fix a Problem with `m` (O63 task 5)
 - feat(core): check HTML, and fix tags that differ in case (O63 task 4)
 - feat(core): format HTML without adding a space a reader sees (O63 task 3)
 - feat(core): edit HTML, and refuse what would change other Nodes (O63 task 2)

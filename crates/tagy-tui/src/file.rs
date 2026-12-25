@@ -45,7 +45,7 @@ impl File {
         let bytes = std::fs::read(&self.path).map_err(|error| format!(": {error}"))?;
         let mut session =
             Session::open(&bytes, &self.path.to_string_lossy()).map_err(|error| match error {
-                LoadError::UnrecognizedExtension => format!(": {}", texts.only_xml),
+                LoadError::UnrecognizedExtension => format!(": {}", texts.unknown_file),
                 LoadError::NotUtf8 => format!(": {}", texts.not_utf8),
             })?;
         session.set_format_style(style_of(&self.path));
