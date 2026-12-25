@@ -167,7 +167,9 @@ No `tagy-tauri` yet — it lands with the plan that first needs it.
   `order.rs` makes the content of each **Element** into steps: which child may come after which.
 - `src/validate.rs`: **Validate** (M32), in place of **Lint** when there is a DTD that declares an **Element**. One walk
   over the tree, names compared as written. IDs, and references to them, are looked at after it. When the last file
-  comes, `Intent::ResourceLoaded` runs the check itself.
+  comes, `Intent::ResourceLoaded` runs the check itself. This differs from the **Validate** spec in two ways, by the owner
+  2026-12-25: a DTD is checked as a DTD, not turned into an XSD, which refuses correct XHTML and SVG; and nothing is
+  loaded from the network. XSD is not built (O70 in the backlog).
 - `src/history.rs`: undo and redo (M22). A `Step` is one `Part`, or two for
   `MoveTo`, plus both selections. A `Part` is one edit's `Run`, with the changed stretch of its text
   and of its document-order id list, before and after, so no Intent needs undo code of its own. Undo

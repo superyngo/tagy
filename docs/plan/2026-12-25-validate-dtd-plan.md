@@ -124,6 +124,18 @@ message of the chosen entry whole when the list cuts it. The owner approved, wit
 **Task 5, 2026-12-25.** In Chrome and Firefox: an error and its color, a DTD beside the file, the cut message at 360 px,
 and the DTD of SVG 1.1 without a network.
 
+**Task 6, 2026-12-25.** The documents are done, and XSD is O70. 10 MB, from the key `p` right after an edit to the drawn list,
+so with the check in it, median:
+
+| | Chrome | Firefox |
+|---|---|---|
+| no DTD, before this plan | 50-53 ms | 55 ms |
+| no DTD | 53 ms | 56-58 ms |
+| `.plist` | 38-39 ms | 46-50 ms |
+| SVG, an ID in every third **Element** | 52-53 ms | 64-66 ms |
+
+Above 50 ms, so the owner decides before the push. Part of it is not the check: O71.
+
 ## Risks
 
 - **Speed.** **Lint** alone takes 11 to 48 ms as wasm on 10 MB. With **Validate** the check can pass 50 ms; how much is not

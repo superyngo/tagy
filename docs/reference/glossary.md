@@ -46,7 +46,7 @@ child is a Text node. A Text node is one variant of **Leaf node**.
 _Avoid_: String, value, implicit text, explicit text.
 
 **Validate**:
-Checking a document's structure against a schema (e.g. DTD, XSD) and reporting violations.
+Checking a document's structure against a schema and reporting violations: now a DTD, later also an XSD.
 Separate from **Lint**, which checks style; results are shown in the same place and run on the
 same schedule. Never blocks editing or saving.
 _Avoid_: Lint, verify, check.
@@ -105,12 +105,13 @@ _Avoid_: Diagnostic, error (only one severity), warning, issue.
 **Schema location**:
 Where a document says its schema lives: a DOCTYPE SYSTEM ID, a location in `xsi:schemaLocation`,
 or `xsi:noNamespaceSchemaLocation`; a local path or a URL. With the internal DTD subset, the only schema
-source **Validate** uses.
+source **Validate** uses. Now only that of the DOCTYPE is used, and a URL only when its DTD is built in.
 _Avoid_: Schema hint, namespace (a name, not a location), PUBLIC ID.
 
 **Resource request**:
 The core asking the host for one file it needs (a schema, an included schema, a DTD external
-entity) through the **Snapshot**; the host answers with an **Intent**. The core does no I/O.
+entity) through the **Snapshot**; the host answers with an **Intent**. The core does no I/O, and asks for no
+address in the network.
 _Avoid_: Fetch request, schema request, download.
 
 **Problems list**:

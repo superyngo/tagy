@@ -32,6 +32,7 @@ then serves it after a reload. The bottom of the **Keys** window says which comm
 server the page still opens, from what the browser kept. The tests need Google Chrome and Firefox in `/Applications`.
 `deno task speed` fails on three actions in Firefox, 51-58 ms; 51-54 ms was accepted (BACKLOG O31).
 It also fails there on opening the **Problems list** within 300 ms after an edit, 54-55 ms; accepted by the owner, 2026-12-25.
+With **Validate** that is 53 ms in Chrome and 56-58 ms in Firefox, and 52 and 64-66 ms for an SVG file (BACKLOG O71).
 Deno installs the packages into `web/node_modules/` by itself; `esbuild` looks for them there.
 
 The server listens on all interfaces. The macOS firewall blocks `deno` from other devices unless it is
