@@ -4,6 +4,7 @@
 
 ### 2026-12-25
 
+- docs: draw Problems on the web page, with two places for their number to choose from (Lint plan, task 3)
 - feat: the terminal marks Problems, counts them and lists them by `p` (Lint plan, task 2)
 - feat: Lint in the core: IDs that more than one Element has, as Problems (Lint plan, task 1)
 - docs: draft plan for Lint and the Problems list (O61)

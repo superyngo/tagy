@@ -1,0 +1,163 @@
+import type { Child, Markup } from "@design/jsx/jsx-runtime";
+import { Figure, Page, Row, Section } from "../components/page.tsx";
+import {
+  AppWindow,
+  Breadcrumb,
+  DetailField,
+  GhostRow,
+  ProblemRow,
+  Region,
+  SearchBar,
+  TreeButtons,
+  TreeRow,
+} from "../components/shell.tsx";
+import { Header, ProblemCount, StatusRow } from "../components/web.tsx";
+
+function Tree(props: { closed?: boolean }): Markup {
+  return (
+    <>
+      <SearchBar query="" matchIndex={0} matchCount={0} />
+      <TreeRow depth={0} label="<svg>" state="default" disclosure="expanded" />
+      {props.closed
+        ? <TreeRow depth={1} label="<defs>" state="default" disclosure="collapsed" severity="warning" />
+        : (
+          <>
+            <TreeRow depth={1} label="<defs>" state="default" disclosure="expanded" />
+            <TreeRow depth={2} label='<linearGradient id="a">' state="default" severity="warning" />
+          </>
+        )}
+      <TreeRow depth={1} label="<g>" state="default" disclosure="expanded" />
+      <TreeRow depth={2} label='<path id="a">' state="selected" severity="warning" menu />
+      <TreeRow depth={1} label='<circle id="c">' state="default" />
+    </>
+  );
+}
+
+function Detail(): Markup {
+  return (
+    <Region title="Detail panel">
+      <DetailField name="tag" value="path" />
+      <DetailField name="id" value="a" />
+      <GhostRow label="Attribute" />
+    </Region>
+  );
+}
+
+function Problems(): Markup {
+  return (
+    <div class="shrink-0 border-t border-border">
+      <Region
+        title="Problems"
+        end={
+          <>
+            <span>2/2</span>
+            <span>✕</span>
+          </>
+        }
+      >
+        <ProblemRow severity="warning" message="the ID 'a' is not unique (1 of 2)" />
+        <ProblemRow severity="warning" message="the ID 'a' is not unique (2 of 2)" state="selected" />
+      </Region>
+    </div>
+  );
+}
+
+function Wide(props: { open?: boolean }): Markup {
+  return (
+    <AppWindow width={620} height={360}>
+      <Header file="icon.svg" view="tree" />
+      <Breadcrumb path={["svg", "g", "path"]} />
+      <div class="flex min-h-0 flex-1">
+        <Region title="Document tree" end={<TreeButtons />} grow>
+          <Tree closed={!props.open} />
+        </Region>
+        <div class="w-48 shrink-0 border-l border-border">
+          <Detail />
+        </div>
+      </div>
+      {props.open ? <Problems /> : null}
+      <StatusRow problems={2} open={props.open} />
+    </AppWindow>
+  );
+}
+
+/// A phone, 360 px wide.
+function Phone(props: { above?: boolean; open?: boolean }): Markup {
+  const buttons: Child = props.above
+    ? (
+      <>
+        <ProblemCount count={2} />
+        <TreeButtons />
+      </>
+    )
+    : <TreeButtons />;
+  return (
+    <AppWindow width={360} height={420}>
+      <Header file="icon.svg" view="tree" />
+      <Breadcrumb path={["svg", "g", "path"]} />
+      <Region title="Document tree" end={buttons} grow>
+        <Tree />
+      </Region>
+      {props.open ? <Problems /> : (
+        <div class="h-32 shrink-0 border-t border-border">
+          <Detail />
+        </div>
+      )}
+      <StatusRow problems={props.above ? undefined : 2} open={props.open} />
+    </AppWindow>
+  );
+}
+
+export default function ProblemsPage(): Markup {
+  return (
+    <Page
+      title="Web page — Problems"
+      subtitle="Where the number and the list of Problems stand. The marks in the tree and the list at the bottom are those of page 01."
+    >
+      <Section
+        title="Wide window"
+        description="The list never opens by itself. The key p or a click on the number opens it; ✕, Esc or p closes it."
+      >
+        <Row columns={2}>
+          <Figure
+            title="Closed"
+            caption="Marked rows, and the number at the end of the bottom row. A closed row has the mark of what is inside it."
+          >
+            <Wide />
+          </Figure>
+          <Figure
+            title="Open"
+            caption="As high as its entries, at most a third of the window. A click or ↑ ↓ on an entry selects its Node in the tree."
+          >
+            <Wide open />
+          </Figure>
+        </Row>
+      </Section>
+      <Section
+        title="Phone"
+        description="Two places for the number, to choose from. The list is the same for both."
+      >
+        <Row columns={3}>
+          <Figure
+            title="A. In the bottom row (recommended)"
+            caption="Beside the place where the list opens, and near the thumb. A long message is cut before it."
+          >
+            <Phone />
+          </Figure>
+          <Figure
+            title="B. In the title row of the tree"
+            caption="Always beside the marks, but this row then has four things in it."
+          >
+            <Phone above />
+          </Figure>
+          <Figure
+            title="The list, open"
+            caption="It takes the place of the Detail panel, so that the tree keeps its rows. Closing it brings the panel back."
+          >
+            <Phone open />
+          </Figure>
+        </Row>
+      </Section>
+    </Page>
+  );
+}
