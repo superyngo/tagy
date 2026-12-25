@@ -25,7 +25,8 @@ No `tagy-tauri` yet — it lands with the plan that first needs it.
   fix, for a **Repair**. More than
   `MAX_DEPTH` (1,000) Elements inside each other is an error: the parser and the walks over the
   tree recurse, and a part parsed for an edit counts the levels around it.
-  `html.rs` (M34) parses HTML, any text without an error; no host reaches it yet. `html5gum` finds the tags, comments and
+  `html.rs` (M34) parses HTML, any text without an error. `SourceFormat` says which of the two reads a document; the
+  end of the file name decides. `html5gum` finds the tags, comments and
   declarations, and what is between them is text. Its own rules build the tree: end tags HTML lets out, tags without
   content, SVG and MathML. An end tag that closes nothing is one `STRAY_END_TAG` token, which `project` leaves out.
   Elements deeper than `MAX_DEPTH` stand beside each other.
@@ -62,6 +63,10 @@ No `tagy-tauri` yet — it lands with the plan that first needs it.
   not parse is refused with the reason the whole document gives. `put` then changes the text and the
   tree in place and moves the spans of every Node after the run (`Node::shift`). In debug builds the
   Session compares the tree with a fresh parse after every change (`matches_text`).
+  In HTML a run is parsed as what stands at its place (`html::parse_at`, M34): with the tags around it, with what is
+  still open before it, and with the next tag after it, which must end the same Elements as before. When it does not, the
+  edit would change other Nodes, and is refused. An end tag that closes nothing has no Node, so a run reaches up to
+  its neighbors (`span_of`).
   `apply` works out a content edit: the new Nodes get their old ids in document order (`assign_ids`)
   if the caller's shape check passes — otherwise a `Refusal` and the Session is untouched;
   `assert_same_shape_except` checks that only this one Node changed.
@@ -488,6 +493,8 @@ Uses only the public **Session** interface and keeps no copy of document state.
   Detail panel content.
 - `tests/editing.rs`: Session-seam tests for M22 — undo and redo of every Intent, selection,
   whitespace, Attributes, and long random edit sequences from fixed seeds.
+- `tests/html.rs`: HTML — the tree, what is refused and why, and random edits and typing from fixed seeds, on a page and
+  on pieces that hardly fit together. More seeds were run once by hand (M34 plan, Results).
 - `tests/format.rs`: **Format** — each rule, and generated documents: only white space changes, IDs stay, a
   second time changes nothing.
 - `tests/lint.rs`: **Lint** — the rule, when a check is due, the marks, the entries. An ignored test times 10 MB.

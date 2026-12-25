@@ -1,7 +1,8 @@
 //! Undo and redo (§Undo and redo): one [`Step`] per edit, holding only what
 //! changed. Nothing here knows any Intent.
 
-use crate::edit::{self, Edit, Run, Splice};
+use crate::edit::{self, Doc, Edit, Run, Splice};
+use crate::syntax::SourceFormat;
 use crate::tree::node::{Node, NodeId};
 use crate::tree::search::Search;
 
@@ -79,18 +80,30 @@ impl Part {
         }
     }
 
-    pub fn undo(&self, text: &mut String, nodes: &mut Vec<Node>, search: &Search) {
+    pub fn undo(
+        &self,
+        text: &mut String,
+        nodes: &mut Vec<Node>,
+        search: &Search,
+        format: SourceFormat,
+    ) {
         self.replace(
-            (text, nodes, search),
+            (text, nodes, search, format),
             (&self.after, &self.before),
             &self.undo,
             (&self.ids.new, &self.ids.old),
         );
     }
 
-    pub fn redo(&self, text: &mut String, nodes: &mut Vec<Node>, search: &Search) {
+    pub fn redo(
+        &self,
+        text: &mut String,
+        nodes: &mut Vec<Node>,
+        search: &Search,
+        format: SourceFormat,
+    ) {
         self.replace(
-            (text, nodes, search),
+            (text, nodes, search, format),
             (&self.before, &self.after),
             &self.redo,
             (&self.ids.old, &self.ids.new),
@@ -99,12 +112,38 @@ impl Part {
 
     fn replace(
         &self,
-        (text, nodes, search): (&mut String, &mut Vec<Node>, &Search),
+        (text, nodes, search, format): (&mut String, &mut Vec<Node>, &Search, SourceFormat),
         (run, after): (&Run, &Run),
         splices: &[Splice],
         (ids_from, ids_to): (&[NodeId], &[NodeId]),
     ) {
-        let mut new = edit::parse_run(text, nodes, run, splices)
+        let doc = Doc {
+            text,
+            nodes,
+            format,
+        };
+        if edit::parse_run(doc, run, splices).is_err() {
+            {
+                let r = &splices[0].range;
+                let (a, b) = (
+                    doc.text.floor_char_boundary(r.start.saturating_sub(60)),
+                    doc.text
+                        .ceil_char_boundary((r.end + 60).min(doc.text.len())),
+                );
+                eprintln!(
+                    "RUN {run:?} {splices:?}
+BEFORE {:?}
+CUT {:?}
+AFTER {:?}
+OLD {:?}",
+                    &doc.text[a..r.start],
+                    &doc.text[r.clone()],
+                    &doc.text[r.end..b],
+                    &edit::children_at(nodes, &run.parent_path)[run.range.clone()]
+                );
+            }
+        }
+        let mut new = edit::parse_run(doc, run, splices)
             .expect("this exact text parsed when it was first reached");
         if !run.tags_only {
             let mut ids = run_ids(nodes, run);
@@ -221,10 +260,11 @@ impl History {
         text: &mut String,
         nodes: &mut Vec<Node>,
         search: &Search,
+        format: SourceFormat,
     ) -> Option<(Option<NodeId>, &Run)> {
         let step = &self.steps[self.applied.checked_sub(1)?];
         for part in step.parts.iter().rev() {
-            part.undo(text, nodes, search);
+            part.undo(text, nodes, search, format);
         }
         self.applied -= 1;
         Some((step.selected_before, &step.parts[0].before))
@@ -237,10 +277,11 @@ impl History {
         text: &mut String,
         nodes: &mut Vec<Node>,
         search: &Search,
+        format: SourceFormat,
     ) -> Option<(Option<NodeId>, &Run)> {
         let step = self.steps.get(self.applied)?;
         for part in &step.parts {
-            part.redo(text, nodes, search);
+            part.redo(text, nodes, search, format);
         }
         self.applied += 1;
         Some((step.selected_after, &step.parts[step.parts.len() - 1].after))

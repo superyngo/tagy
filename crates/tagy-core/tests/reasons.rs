@@ -15,7 +15,12 @@ fn broken(text: &str) -> Vec<Reason> {
 /// Why the core refuses `intent`, made for the row `row` of `text`.
 #[track_caller]
 fn refused(text: &str, row: usize, intent: impl FnOnce(NodeId) -> Intent) -> Reason {
-    let mut session = Session::load(text, "a.xml").expect("opens");
+    refused_in("a.xml", text, row, intent)
+}
+
+#[track_caller]
+fn refused_in(name: &str, text: &str, row: usize, intent: impl FnOnce(NodeId) -> Intent) -> Reason {
+    let mut session = Session::load(text, name).expect("opens");
     // An Element with text beside others starts closed.
     let rows = session.snapshot(0..99).rows;
     for closed in rows.iter().filter(|row| row.fold == Some(Fold::Collapsed)) {
@@ -156,6 +161,16 @@ fn all() -> Vec<Reason> {
         after("<r></r", &[], Intent::Undo),
         after("<r/>", &[Intent::ShowRaw, typed("a")], Intent::ShowTree),
         after("<r/>", &[Intent::ShowRaw, typed("\n<")], Intent::Apply),
+    ]);
+    let page = "<p></p>one<script>two</script><br>\n<!--c-->";
+    let html = |row, intent: &dyn Fn(NodeId) -> Intent| refused_in("a.html", page, row, intent);
+    all.extend([
+        html(0, &|id| Intent::Wrap(id, s("br"))),
+        html(1, &|id| Intent::EditText(id, s("<b>"))),
+        html(2, &|id| Intent::RenameTag(id, s("1"))),
+        html(3, &|id| Intent::EditText(id, s("</script>"))),
+        html(4, &|id| Intent::InsertNode(id, Inside, s("a"))),
+        html(5, &|id| Intent::EditComment(id, s("-->"))),
     ]);
     let mut session = Session::load(xml, "a.xml").expect("opens");
     let ids: Vec<_> = (session.snapshot(0..99).rows.iter())

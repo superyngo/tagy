@@ -1,9 +1,24 @@
 //! Projects a parsed rowan `DOCUMENT` syntax node into the Document tree.
 
 use super::node::{DeclarationKind, LeafKind, Node, NodeId, NodeKind};
-use crate::syntax::{xml, SyntaxKind::*, SyntaxNode};
+use crate::syntax::{html, xml, SourceFormat, SyntaxKind::*, SyntaxNode};
 use rowan::{NodeOrToken, TextRange};
 use std::ops::Range;
+
+/// The Nodes of `text`, and the next never-yet-used id. Any HTML parses.
+pub fn read(text: &str, format: SourceFormat) -> Result<(Vec<Node>, u32), xml::XmlError> {
+    let green = match format {
+        SourceFormat::Html => html::parse(text),
+        SourceFormat::Xml => {
+            let result = xml::parse(text);
+            if let Some(error) = result.error {
+                return Err(error);
+            }
+            result.green
+        }
+    };
+    Ok(project(&SyntaxNode::new_root(green), format))
+}
 
 /// Projects `root` (a `SyntaxKind::DOCUMENT` node) into the ordered list of
 /// top-level Nodes: the XML declaration, DOCTYPE, leading/trailing comments
@@ -11,9 +26,9 @@ use std::ops::Range;
 /// synthetic wrapper Node for the document itself. Also returns the next
 /// never-yet-used id (the total Node count), so `Session::load` can seed
 /// its own id allocator (§Node identity) without walking the tree again.
-pub fn project(root: &SyntaxNode) -> (Vec<Node>, u32) {
+pub fn project(root: &SyntaxNode, format: SourceFormat) -> (Vec<Node>, u32) {
     let mut next_id = 0u32;
-    let mut nodes = content(&mut next_id, root);
+    let mut nodes = content(&mut next_id, root, format);
     mark_space(&mut nodes, false);
     (nodes, next_id)
 }
@@ -32,17 +47,37 @@ pub(crate) fn mark_space(nodes: &mut [Node], preserved: bool) {
     }
 }
 
-/// Whether white space is content inside `node`: what its `xml:space` says,
-/// else as `around` it.
+/// Whether white space is content inside `node`: what it says itself, else
+/// as `around` it.
 pub(crate) fn preserves_space(node: &Node, around: bool) -> bool {
-    let NodeKind::Element { attributes, .. } = &node.kind else {
-        return around;
-    };
+    match node.kind {
+        NodeKind::Element { preserves, .. } => preserves.unwrap_or(around),
+        NodeKind::Leaf(_) => around,
+    }
+}
+
+/// HTML Elements in which white space is content. The style of a page can
+/// say so of any other, which tagy does not see.
+const PRESERVES: &[&str] = &[
+    "listing",
+    "plaintext",
+    "pre",
+    "script",
+    "style",
+    "textarea",
+    "xmp",
+];
+
+/// What an Element says about the white space inside it.
+fn says_of_space(tag: &str, attributes: &[(String, String)], format: SourceFormat) -> Option<bool> {
+    if format == SourceFormat::Html && PRESERVES.iter().any(|p| p.eq_ignore_ascii_case(tag)) {
+        return Some(true);
+    }
     let space = attributes.iter().find(|(name, _)| name == "xml:space");
-    match space.map(|(_, value)| value.as_str()) {
-        Some("preserve") => true,
-        Some("default") => false,
-        _ => around,
+    match space?.1.as_str() {
+        "preserve" => Some(true),
+        "default" => Some(false),
+        _ => None,
     }
 }
 
@@ -63,7 +98,7 @@ fn span(range: TextRange) -> Range<usize> {
 
 /// The Nodes directly inside `node`. Beside the root of an XML document is no
 /// TEXT, only WHITESPACE, which is no Node.
-fn content(next_id: &mut u32, node: &SyntaxNode) -> Vec<Node> {
+fn content(next_id: &mut u32, node: &SyntaxNode, format: SourceFormat) -> Vec<Node> {
     let mut nodes = Vec::new();
     for child in node.children_with_tokens() {
         match child {
@@ -71,7 +106,7 @@ fn content(next_id: &mut u32, node: &SyntaxNode) -> Vec<Node> {
                 nodes.push(text(next_id, t.text().to_string(), span(t.text_range())));
             }
             NodeOrToken::Node(n) => match n.kind() {
-                ELEMENT => nodes.push(element(next_id, &n)),
+                ELEMENT => nodes.push(element(next_id, &n, format)),
                 COMMENT => nodes.push(comment(next_id, &n)),
                 XML_DECL | DOCTYPE_DECL | PI => nodes.push(declaration(next_id, &n)),
                 CDATA => nodes.push(cdata(next_id, &n)),
@@ -84,7 +119,7 @@ fn content(next_id: &mut u32, node: &SyntaxNode) -> Vec<Node> {
     nodes
 }
 
-fn element(next_id: &mut u32, node: &SyntaxNode) -> Node {
+fn element(next_id: &mut u32, node: &SyntaxNode, format: SourceFormat) -> Node {
     let id = next(next_id);
     let whole = span(node.text_range());
     let tag_node = node
@@ -107,7 +142,8 @@ fn element(next_id: &mut u32, node: &SyntaxNode) -> Node {
                 .map(|t| span(t.text_range()))
         });
 
-    let children = content(next_id, node);
+    let children = content(next_id, node, format);
+    let preserves = says_of_space(&tag, &attributes, format);
     Node {
         found: Default::default(),
         id,
@@ -116,6 +152,8 @@ fn element(next_id: &mut u32, node: &SyntaxNode) -> Node {
             attributes,
             open_tag_name_span,
             close_tag_name_span,
+            empty: tag_node.is_some_and(|tag| tag.kind() == EMPTY_TAG),
+            preserves,
             open_tag_span,
         },
         children,
@@ -228,17 +266,27 @@ fn tag_and_attributes(tag_node: &SyntaxNode) -> (String, Vec<(String, String)>, 
     (tag, attributes, name_span)
 }
 
-/// Where one Attribute is in the source; `value` includes its quotes.
+/// Where one Attribute is in the source; `value` includes its quotes. Only
+/// HTML has some without a value: then that is empty, at the end.
 pub struct AttributeSpans {
     pub name: Range<usize>,
     pub value: Range<usize>,
+    pub has_equals: bool,
 }
 
 /// Where the Attributes of the open tag at `open_tag` in `text` are, in
 /// source order. Parsed on demand instead of kept on every Node.
-pub fn attribute_spans(text: &str, open_tag: Range<usize>) -> Vec<AttributeSpans> {
-    // The parser reports the missing close tag, after the tag itself.
-    let root = xml::syntax_node(xml::parse(&text[open_tag.clone()]).green);
+pub fn attribute_spans(
+    text: &str,
+    open_tag: Range<usize>,
+    format: SourceFormat,
+) -> Vec<AttributeSpans> {
+    let tag = &text[open_tag.clone()];
+    let root = SyntaxNode::new_root(match format {
+        // It reports the missing close tag, after the tag itself.
+        SourceFormat::Xml => xml::parse(tag).green,
+        SourceFormat::Html => html::parse(tag),
+    });
     let at = |range| {
         let range = span(range);
         range.start + open_tag.start..range.end + open_tag.start
@@ -253,7 +301,11 @@ pub fn attribute_spans(text: &str, open_tag: Range<usize>) -> Vec<AttributeSpans
             };
             Some(AttributeSpans {
                 name: token(NAME)?,
-                value: token(STRING)?,
+                value: token(STRING).unwrap_or_else(|| {
+                    let end = at(n.text_range()).end;
+                    end..end
+                }),
+                has_equals: token(EQ).is_some(),
             })
         })
         .collect()
@@ -307,7 +359,7 @@ mod tests {
             "unexpected parse error: {:?}",
             result.error.map(|e| e.reason)
         );
-        project(&xml::syntax_node(result.green)).0
+        project(&xml::syntax_node(result.green), SourceFormat::Xml).0
     }
 
     fn ids(nodes: &[Node]) -> Vec<NodeId> {
@@ -361,7 +413,7 @@ mod tests {
     #[test]
     fn html_projects() {
         let src = "a<p b c=d e='f'><!DOCTYPE x></p>";
-        let nodes = project(&SyntaxNode::new_root(crate::syntax::html::parse(src))).0;
+        let nodes = read(src, SourceFormat::Html).unwrap().0;
         assert_eq!(nodes.len(), 2);
         assert_eq!(&src[nodes[0].span.clone()], "a");
         let NodeKind::Element { attributes, .. } = &nodes[1].kind else {

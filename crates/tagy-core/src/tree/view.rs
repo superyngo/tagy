@@ -222,6 +222,7 @@ pub(crate) fn fold(node: &Node, view: &View) -> Option<Fold> {
 mod tests {
     use super::*;
     use crate::syntax::xml;
+    use crate::syntax::SourceFormat;
     use crate::tree::project::project;
 
     /// `(tag, depth)` per row; the tag is empty for a Leaf node.
@@ -232,7 +233,7 @@ mod tests {
             "unexpected parse error: {:?}",
             result.error.map(|e| e.reason)
         );
-        let (nodes, _next_id) = project(&xml::syntax_node(result.green));
+        let (nodes, _next_id) = project(&xml::syntax_node(result.green), SourceFormat::Xml);
         let view = View {
             text: src,
             collapse: &CollapseState::default(),

@@ -2,10 +2,15 @@
 //! by every Source format tagy-core parses. HTML uses the kinds of XML and
 //! one more; Markdown kinds land with their own parser.
 
-// Not used by the Session yet: task 2 of `docs/plan/2026-12-25-html-plan.md`.
-#[cfg_attr(not(test), allow(dead_code))]
 pub mod html;
 pub mod xml;
+
+/// The **Source format** of a document: which parser reads it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SourceFormat {
+    Xml,
+    Html,
+}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 #[repr(u16)]

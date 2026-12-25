@@ -6,7 +6,9 @@
 //! A run can be parsed alone because XML content between two pieces of
 //! markup parses the same wherever it stands. Outside the root Element that
 //! is not so, and there the run is the whole document. So it is for a run
-//! that does not parse: the whole text then gives the reason.
+//! that does not parse: the whole text then gives the reason. In HTML it is
+//! never so: a run is parsed as what stands at its place, and an edit after
+//! which the Nodes around the run would be others is refused.
 //!
 //! No **Intent**-specific knowledge lives here (§Testing Decisions: "a good
 //! test drives the Session only") — each mutating **Intent** in `session.rs`
@@ -16,7 +18,7 @@
 use crate::format::with_line_ends;
 use crate::history::{text_change, Change};
 use crate::reason::Reason;
-use crate::syntax::xml;
+use crate::syntax::{html, xml, SourceFormat, SyntaxNode};
 use crate::tree::node::{LeafKind, Node, NodeId, NodeKind};
 use crate::tree::project;
 use std::collections::{HashMap, HashSet, VecDeque};
@@ -26,6 +28,28 @@ use std::ops::Range;
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct Refusal {
     pub reason: Reason,
+}
+
+/// The document an edit is worked out on.
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct Doc<'a> {
+    pub text: &'a str,
+    pub nodes: &'a [Node],
+    pub format: SourceFormat,
+}
+
+impl Doc<'_> {
+    /// The refusal when the text parses, yet a Node beside the edit is not
+    /// what it was.
+    pub fn others_changed(self) -> Refusal {
+        match self.format {
+            // Two texts that now touch have become one.
+            SourceFormat::Xml => joins_texts(),
+            SourceFormat::Html => Refusal {
+                reason: Reason::ChangesAround,
+            },
+        }
+    }
 }
 
 /// One text replacement, by its place before the edit.
@@ -71,8 +95,7 @@ pub(crate) struct Edit {
 /// kind, and returns `Err` with a reason if the edit produced something the
 /// caller's Intent does not accept; no other Node may have changed.
 pub(crate) fn apply(
-    text: &str,
-    nodes: &[Node],
+    doc: Doc,
     path: &[usize],
     tags_only: bool,
     splices: Vec<Splice>,
@@ -82,15 +105,15 @@ pub(crate) fn apply(
     let run = Run {
         parent_path: parent_path.to_vec(),
         range: if parent_path.is_empty() && !tags_only {
-            0..nodes.len()
+            0..doc.nodes.len()
         } else {
             index..index + 1
         },
         tags_only,
     };
-    let old = &children_at(nodes, parent_path)[run.range.clone()];
-    let target = node_at(nodes, path);
-    let mut new = parse_run(text, nodes, &run, &splices)?;
+    let old = &children_at(doc.nodes, parent_path)[run.range.clone()];
+    let target = node_at(doc.nodes, path);
+    let mut new = parse_run(doc, &run, &splices)?;
     let checked = if tags_only {
         allow(&target.kind, &new[0].kind)
     } else if assign_ids(&mut new, &document_order_ids(old)) {
@@ -98,7 +121,10 @@ pub(crate) fn apply(
     } else {
         Err(Reason::OtherNodes)
     };
-    checked.map_err(|reason| Refusal { reason })?;
+    checked.map_err(|reason| match (doc.format, reason) {
+        (SourceFormat::Html, Reason::Internal(_)) => doc.others_changed(),
+        (_, reason) => Refusal { reason },
+    })?;
     Ok(Edit {
         run,
         splices,
@@ -108,54 +134,77 @@ pub(crate) fn apply(
 
 /// What `run` parses to with `splices` made: spans as they are after the
 /// edit, ids only placeholders (except for `tags_only`).
-pub(crate) fn parse_run(
-    text: &str,
-    nodes: &[Node],
-    run: &Run,
-    splices: &[Splice],
-) -> Result<Vec<Node>, Refusal> {
-    let whole = || reparse(&spliced(text, 0..text.len(), splices));
+pub(crate) fn parse_run(doc: Doc, run: &Run, splices: &[Splice]) -> Result<Vec<Node>, Refusal> {
+    let whole = || reparse(&spliced(doc.text, 0..doc.text.len(), splices), doc.format);
     if run.parent_path.is_empty() && !run.tags_only {
         return whole();
     }
-    parse_part(text, nodes, run, splices).ok_or_else(|| whole().err().unwrap_or_else(joins_texts))
+    parse_part(doc, run, splices).ok_or_else(|| {
+        let error = match doc.format {
+            SourceFormat::Xml => whole().err(),
+            SourceFormat::Html => None,
+        };
+        error.unwrap_or_else(|| doc.others_changed())
+    })
 }
 
 /// Like [`parse_run`], for a run inside the root Element or `tags_only`.
 /// `None` when it cannot be parsed alone.
-fn parse_part(text: &str, nodes: &[Node], run: &Run, splices: &[Splice]) -> Option<Vec<Node>> {
+fn parse_part(doc: Doc, run: &Run, splices: &[Splice]) -> Option<Vec<Node>> {
+    let Doc { text, nodes, .. } = doc;
     let old = &children_at(nodes, &run.parent_path)[run.range.clone()];
     // The text to parse is in two pieces when children between them are
     // left out.
     let (first, second) = match old {
         [node] if run.tags_only => tag_spans(node),
-        [first, ..] => {
-            let end = old.last().expect("it has a first").span.end;
-            (first.span.start..end, end..end)
-        }
-        [] => (splices[0].range.clone(), 0..0),
+        _ => (span_of(nodes, run), 0..0),
     };
-    const OPEN: &str = "<_>";
-    let source = format!(
-        "{OPEN}{}{}</_>",
-        spliced(text, first.clone(), splices),
-        if run.tags_only {
-            spliced(text, second.clone(), splices)
-        } else {
-            String::new()
-        }
-    );
     // An edit outside its run would change bytes the tree knows nothing of.
     let inside = splices
         .iter()
         .all(|splice| within(&first, splice) || within(&second, splice));
-    // `<_>` takes the place of the Element at `parent_path`.
-    let max_depth = xml::MAX_DEPTH + 1 - run.parent_path.len();
-    let parsed = inside.then(|| reparse_within(&source, max_depth).ok());
-    let mut parsed = parsed.flatten()?;
-    let mut new = parsed.remove(0).children;
+    if !inside {
+        return None;
+    }
+    let source = spliced(text, first.clone(), splices);
+    let close = match run.tags_only {
+        true => spliced(text, second.clone(), splices),
+        false => String::new(),
+    };
+    let mut new = match doc.format {
+        SourceFormat::Xml => {
+            // `<_>` takes the place of the Element at `parent_path`.
+            let max_depth = xml::MAX_DEPTH + 1 - run.parent_path.len();
+            parse_xml_content(&format!("{source}{close}"), max_depth)?
+        }
+        SourceFormat::Html => {
+            let around = tags_at(nodes, &run.parent_path);
+            let siblings = children_at(nodes, &run.parent_path);
+            // An end tag that closes nothing can be between.
+            let before = (last_in(siblings, run.range.start))
+                .filter(|node| !run.tags_only && node.span.end == first.start);
+            if first.start == text.len() && before.is_some_and(is_unended) {
+                return None;
+            }
+            let green = match (run.tags_only, old) {
+                (true, [node]) => html::parse_tags(&source, &close, tag(node), &around)?,
+                _ => html::parse_at(
+                    &source,
+                    &html::Place {
+                        around,
+                        open_before: left_open(siblings, run.range.start),
+                        follows_text: before
+                            .is_some_and(|node| plain_text_content(&node.kind).is_some()),
+                        open_after: left_open(siblings, run.range.end),
+                        after: &text[first.end..],
+                    },
+                )?,
+            };
+            project::project(&SyntaxNode::new_root(green), doc.format).0
+        }
+    };
     for node in &mut new {
-        node.shift(first.start as isize - OPEN.len() as isize);
+        node.shift(first.start as isize);
     }
     if preserves_space(nodes, &run.parent_path) {
         project::mark_space(&mut new, true);
@@ -167,15 +216,113 @@ fn parse_part(text: &str, nodes: &[Node], run: &Run, splices: &[Splice]) -> Opti
     Some(new)
 }
 
+/// The Node right before the sibling at `index`: also the last one in an
+/// Element without an end tag.
+fn last_in(siblings: &[Node], index: usize) -> Option<&Node> {
+    let mut last = siblings[..index].last()?;
+    while let (true, Some(node)) = (is_left_open(last), last.children.last()) {
+        last = node;
+    }
+    Some(last)
+}
+
+/// Whether it is an Element without an end tag that could have one.
+fn is_left_open(node: &Node) -> bool {
+    matches!(
+        node.kind,
+        NodeKind::Element {
+            close_tag_name_span: None,
+            empty: false,
+            ..
+        }
+    )
+}
+
+/// Whether `node`, the last of the file, would go on if the file did.
+fn is_unended(node: &Node) -> bool {
+    match &node.kind {
+        NodeKind::Leaf(
+            LeafKind::Comment { span, .. }
+            | LeafKind::Declaration { span, .. }
+            | LeafKind::Text {
+                cdata: true, span, ..
+            },
+        ) => span.end == node.span.end,
+        // It can end in the start of a tag.
+        NodeKind::Leaf(LeafKind::Text {
+            cdata: false,
+            content,
+            ..
+        }) => html::is_cut_off(content),
+        NodeKind::Element { .. } => false,
+    }
+}
+
+/// The part of the text where `run`, which is inside an Element, stands: up
+/// to the siblings beside it, as an HTML end tag that closes nothing is there
+/// without a Node.
+fn span_of(nodes: &[Node], run: &Run) -> Range<usize> {
+    let siblings = children_at(nodes, &run.parent_path);
+    let (open, close) = tag_spans(node_at(nodes, &run.parent_path));
+    let before = run.range.start.checked_sub(1).map(|i| &siblings[i]);
+    let after = siblings.get(run.range.end);
+    before.map_or(open.end, |node| node.span.end)..after.map_or(close.start, |node| node.span.start)
+}
+
+/// What `text` is among the children of an Element, with its places in it.
+fn parse_xml_content(text: &str, max_depth: usize) -> Option<Vec<Node>> {
+    const OPEN: &str = "<_>";
+    let result = xml::parse_within(&format!("{OPEN}{text}</_>"), max_depth);
+    if result.error.is_some() {
+        return None;
+    }
+    let root = SyntaxNode::new_root(result.green);
+    let mut parsed = project::project(&root, SourceFormat::Xml).0;
+    let mut nodes = parsed.remove(0).children;
+    for node in &mut nodes {
+        node.shift(-(OPEN.len() as isize));
+    }
+    Some(nodes)
+}
+
+fn tag(node: &Node) -> &str {
+    match &node.kind {
+        NodeKind::Element { tag, .. } => tag,
+        NodeKind::Leaf(_) => "",
+    }
+}
+
+/// The tags on the way to `path`, that of its Node included.
+fn tags_at<'a>(mut nodes: &'a [Node], path: &[usize]) -> Vec<&'a str> {
+    let tags = path.iter().map(|&index| {
+        let node = &nodes[index];
+        nodes = &node.children;
+        tag(node)
+    });
+    tags.collect()
+}
+
+/// The tags of the Elements without an end tag that are open right before
+/// the sibling at `index`.
+fn left_open(siblings: &[Node], index: usize) -> Vec<&str> {
+    let mut siblings = &siblings[..index];
+    let mut open = Vec::new();
+    while let Some(node) = siblings.last().filter(|node| is_left_open(node)) {
+        open.push(tag(node));
+        siblings = &node.children;
+    }
+    open
+}
+
 /// Works out what it does to the tree when `text` becomes `new_text`, which
 /// can be any text. Only the smallest part around the difference is parsed,
 /// if that is enough. `None` when the texts are the same.
 pub(crate) fn apply_text(
-    text: &str,
-    nodes: &[Node],
+    doc: Doc,
     new_text: &str,
     next_id: &mut u32,
 ) -> Result<Option<Edit>, xml::XmlError> {
+    let Doc { text, nodes, .. } = doc;
     let change = from_tag(text, text_change(text, new_text));
     if change.old.is_empty() && change.new.is_empty() {
         return Ok(None);
@@ -187,9 +334,7 @@ pub(crate) fn apply_text(
     }];
     let (parent_path, around) = run_around(nodes, &changed);
     if let [node] = &children_at(nodes, &parent_path)[around.clone()] {
-        if let Some((run, new)) =
-            parse_open_tag(text, nodes, (&parent_path, around.start), &splices)
-        {
+        if let Some((run, new)) = parse_open_tag(doc, (&parent_path, around.start), &splices) {
             debug_assert_eq!(new.id, node.id);
             return Ok(Some(Edit {
                 run,
@@ -204,7 +349,7 @@ pub(crate) fn apply_text(
         tags_only: false,
     };
     let part = (!run.parent_path.is_empty())
-        .then(|| parse_part(text, nodes, &run, &splices))
+        .then(|| parse_part(doc, &run, &splices))
         .flatten();
     let mut new = match part {
         Some(new) => new,
@@ -214,11 +359,7 @@ pub(crate) fn apply_text(
                 range: 0..nodes.len(),
                 tags_only: false,
             };
-            let result = xml::parse(new_text);
-            if let Some(error) = result.error {
-                return Err(error);
-            }
-            project::project(&xml::syntax_node(result.green)).0
+            project::read(new_text, doc.format)?.0
         }
     };
     let old = &children_at(nodes, &run.parent_path)[run.range.clone()];
@@ -263,9 +404,9 @@ fn run_around(nodes: &[Node], changed: &Range<usize>) -> (Vec<usize>, Range<usiz
         // Two siblings can both touch the change; it is inside one at most.
         let inside = (start..end).find(|&index| {
             let node = &siblings[index];
-            matches!(node.kind, NodeKind::Element { .. }) && {
+            matches!(node.kind, NodeKind::Element { empty: false, .. }) && {
                 let (open, close) = tag_spans(node);
-                !close.is_empty() && open.end <= changed.start && changed.end <= close.start
+                open.end <= changed.start && changed.end <= close.start
             }
         });
         let Some(index) = inside else {
@@ -291,18 +432,17 @@ fn run_around(nodes: &[Node], changed: &Range<usize>) -> (Vec<usize>, Range<usiz
 /// The Element at `place` with `splices` made, when they only change its
 /// open tag: its children need no parsing, however many there are.
 fn parse_open_tag(
-    text: &str,
-    nodes: &[Node],
+    doc: Doc,
     (parent_path, index): (&[usize], usize),
     splices: &[Splice],
 ) -> Option<(Run, Node)> {
-    let node = &children_at(nodes, parent_path)[index];
-    if !matches!(node.kind, NodeKind::Element { .. }) {
+    let node = &children_at(doc.nodes, parent_path)[index];
+    if !matches!(node.kind, NodeKind::Element { empty: false, .. }) {
         return None;
     }
-    let (open, close) = tag_spans(node);
+    let open = tag_spans(node).0;
     let changed = &splices[0].range;
-    if close.is_empty() || changed.start <= open.start || open.end <= changed.end {
+    if changed.start <= open.start || open.end <= changed.end {
         return None;
     }
     let run = Run {
@@ -310,10 +450,12 @@ fn parse_open_tag(
         range: index..index + 1,
         tags_only: true,
     };
-    let mut new = parse_part(text, nodes, &run, splices)?;
+    let mut new = parse_part(doc, &run, splices)?;
     let growth = splices[0].text.len() as isize - changed.len() as isize;
     let same_end = |new: &Node| tag_spans(new).0.end as isize == open.end as isize + growth;
     // What was typed can also end the tag and go on after it.
+    let same_end =
+        |new: &Node| same_end(new) && matches!(new.kind, NodeKind::Element { empty: false, .. });
     (new.len() == 1 && new[0].children.is_empty() && same_end(&new[0]))
         .then(|| (run, new.remove(0)))
 }
@@ -518,22 +660,24 @@ pub(crate) fn put(
 
 /// Parses and projects `text`; the ids are only placeholders. The refusal
 /// leaves out the place: the user typed a part, not this whole text.
-pub(crate) fn reparse(text: &str) -> Result<Vec<Node>, Refusal> {
-    reparse_within(text, xml::MAX_DEPTH)
-}
-
-fn reparse_within(text: &str, max_depth: usize) -> Result<Vec<Node>, Refusal> {
-    let result = xml::parse_within(text, max_depth);
-    if let Some(err) = result.error {
-        return Err(Refusal { reason: err.reason });
+pub(crate) fn reparse(text: &str, format: SourceFormat) -> Result<Vec<Node>, Refusal> {
+    match project::read(text, format) {
+        Ok((nodes, _)) => Ok(nodes),
+        Err(error) => Err(Refusal {
+            reason: error.reason,
+        }),
     }
-    Ok(project::project(&xml::syntax_node(result.green)).0)
 }
 
 /// Whether `nodes` are what `text` parses to, places included, and no two
 /// share an id. A debug build asks after every edit: a place that is off
 /// would make a later edit change the wrong bytes.
-pub(crate) fn matches_text(nodes: &[Node], text: &str) -> bool {
+pub(crate) fn matches_text(doc: Doc) -> bool {
+    let Doc {
+        text,
+        nodes,
+        format,
+    } = doc;
     fn same(a: &[Node], b: &[Node]) -> bool {
         a.len() == b.len()
             && a.iter().zip(b).all(|(a, b)| {
@@ -542,7 +686,7 @@ pub(crate) fn matches_text(nodes: &[Node], text: &str) -> bool {
     }
     let ids = document_order_ids(nodes);
     let distinct: std::collections::HashSet<_> = ids.iter().collect();
-    distinct.len() == ids.len() && reparse(text).is_ok_and(|fresh| same(nodes, &fresh))
+    distinct.len() == ids.len() && reparse(text, format).is_ok_and(|fresh| same(nodes, &fresh))
 }
 
 /// Every id in `nodes`, in document order.
@@ -775,22 +919,21 @@ pub(crate) fn node_at<'a>(nodes: &'a [Node], path: &[usize]) -> &'a Node {
 /// and get ids freshly allocated from `next_id`, which only ever grows,
 /// never reused (§Node identity).
 pub(crate) fn apply_structural(
-    text: &str,
+    doc: Doc,
     splice_range: Range<usize>,
     replacement: String,
-    nodes: &[Node],
     parent_path: &[usize],
     old_range: Range<usize>,
     next_id: &mut u32,
 ) -> Result<Edit, Refusal> {
     let removed = replacement.is_empty().then(|| splice_range.clone());
-    let siblings = children_at(nodes, parent_path);
+    let siblings = children_at(doc.nodes, parent_path);
     let run = run_beside(siblings, parent_path, &old_range);
     let splices = vec![Splice {
         range: splice_range,
         text: replacement,
     }];
-    let new = parse_run(text, nodes, &run, &splices)?;
+    let new = parse_run(doc, &run, &splices)?;
     let nodes = splice(
         &siblings[run.range.clone()],
         &new,
@@ -798,7 +941,7 @@ pub(crate) fn apply_structural(
         removed.as_ref(),
         next_id,
     )
-    .map_err(|_| joins_texts())?;
+    .map_err(|_| doc.others_changed())?;
     Ok(Edit {
         run,
         splices,
@@ -839,18 +982,17 @@ pub(crate) enum Kept {
 /// their children, as `kept` says. White space between them may change, and
 /// lines inside them may move sideways.
 pub(crate) fn apply_kept(
-    text: &str,
+    doc: Doc,
     splice: Splice,
-    nodes: &[Node],
     parent_path: &[usize],
     old_range: Range<usize>,
     kept: Kept,
     next_id: &mut u32,
 ) -> Result<Edit, Refusal> {
-    let siblings = children_at(nodes, parent_path);
+    let siblings = children_at(doc.nodes, parent_path);
     let run = run_beside(siblings, parent_path, &old_range);
     let splices = vec![splice];
-    let mut new = parse_run(text, nodes, &run, &splices)?;
+    let mut new = parse_run(doc, &run, &splices)?;
     let before = &siblings[run.range.start..old_range.start];
     let after = &siblings[old_range.end..run.range.end];
     let old = &siblings[old_range];
@@ -882,7 +1024,7 @@ pub(crate) fn apply_kept(
             }
     };
     if !same {
-        return Err(joins_texts());
+        return Err(doc.others_changed());
     }
     Ok(Edit {
         run,
@@ -894,17 +1036,16 @@ pub(crate) fn apply_kept(
 /// Works out one replacement within the siblings `changed` that changes only
 /// white space: every Node keeps its id.
 pub(crate) fn apply_spaced(
-    text: &str,
+    doc: Doc,
     splice: Splice,
-    nodes: &[Node],
     parent_path: &[usize],
     changed: Range<usize>,
     next_id: &mut u32,
 ) -> Result<Edit, Refusal> {
-    let siblings = children_at(nodes, parent_path);
+    let siblings = children_at(doc.nodes, parent_path);
     let run = run_beside(siblings, parent_path, &changed);
     let splices = vec![splice];
-    let mut new = parse_run(text, nodes, &run, &splices)?;
+    let mut new = parse_run(doc, &run, &splices)?;
     if !carry_over(&siblings[run.range.clone()], &mut new, next_id) {
         let reason = Reason::Internal("Format changed more than white space".into());
         return Err(Refusal { reason });
@@ -935,7 +1076,24 @@ fn carry_over<'a>(
             texts.push(node);
         }
         let content = |node: &'a Node| letters(plain_text_content(&node.kind).unwrap_or_default());
-        let joined = new.next_if(|n| plain_text_content(&n.kind).is_some());
+        let mut joined = new.next_if(|n| plain_text_content(&n.kind).is_some());
+        // An HTML end tag that closes nothing is no Node, but keeps the texts
+        // beside it apart.
+        while new
+            .peek()
+            .is_some_and(|n| plain_text_content(&n.kind).is_some())
+        {
+            let (Some(text), false) = (joined.take(), texts.is_empty()) else {
+                return false;
+            };
+            let old = texts.remove(0);
+            let same = letters(plain_text_content(&text.kind).unwrap_or_default());
+            if !same.eq(content(old)) {
+                return false;
+            }
+            text.id = old.id;
+            joined = new.next();
+        }
         let joined_content = joined
             .as_ref()
             .and_then(|node| plain_text_content(&node.kind))
@@ -973,8 +1131,11 @@ fn carry_over<'a>(
 /// each that starts with `from` starts with `to` instead. The first line, blank
 /// lines, and lines where white space is content stay as they are.
 pub(crate) fn moved_lines(
-    text: &str,
-    nodes: &[Node],
+    Doc {
+        text,
+        nodes,
+        format,
+    }: Doc,
     range: Range<usize>,
     (from, to): (&str, &str),
 ) -> String {
@@ -982,7 +1143,7 @@ pub(crate) fn moved_lines(
     if from != to {
         nodes
             .iter()
-            .for_each(|node| add_fixed(text, node, &mut fixed));
+            .for_each(|node| add_fixed(text, node, format, &mut fixed));
     }
     let mut out = String::with_capacity(range.len());
     let mut start = range.start;
@@ -1005,20 +1166,19 @@ pub(crate) fn moved_lines(
 
 /// Adds the parts of `node` where white space at the start of a line is
 /// content, in source order.
-fn add_fixed(text: &str, node: &Node, fixed: &mut Vec<Range<usize>>) {
+fn add_fixed(text: &str, node: &Node, format: SourceFormat, fixed: &mut Vec<Range<usize>>) {
     match &node.kind {
-        NodeKind::Element { attributes, .. } => {
+        NodeKind::Element { preserves, .. } => {
             let (open, close) = tag_spans(node);
             if text[open.clone()].contains('\n') {
-                let spans = project::attribute_spans(text, open.clone());
+                let spans = project::attribute_spans(text, open.clone(), format);
                 fixed.extend(spans.into_iter().map(|span| span.value));
             }
-            let preserved = ("xml:space".to_string(), "preserve".to_string());
-            if attributes.contains(&preserved) {
+            if *preserves == Some(true) {
                 fixed.push(open.end..close.start);
             } else {
                 for child in &node.children {
-                    add_fixed(text, child, fixed);
+                    add_fixed(text, child, format, fixed);
                 }
             }
         }
@@ -1030,16 +1190,16 @@ fn add_fixed(text: &str, node: &Node, fixed: &mut Vec<Range<usize>>) {
 }
 
 /// What `text` is among the children of an Element, with its places in it.
-pub(crate) fn parse_content(text: &str) -> Option<Vec<Node>> {
-    let mut parsed = reparse_within(&format!("<_>{text}</_>"), xml::MAX_DEPTH + 1).ok()?;
-    let mut nodes = parsed.remove(0).children;
-    nodes.iter_mut().for_each(|node| node.shift(-3));
-    Some(nodes)
+pub(crate) fn parse_content(text: &str, format: SourceFormat) -> Option<Vec<Node>> {
+    match format {
+        SourceFormat::Xml => parse_xml_content(text, xml::MAX_DEPTH + 1),
+        SourceFormat::Html => reparse(text, format).ok(),
+    }
 }
 
 /// The refusal when the text parses, yet a Node beside the edit is not what
 /// it was: two texts that now touch have become one.
-pub(crate) fn joins_texts() -> Refusal {
+fn joins_texts() -> Refusal {
     Refusal {
         reason: Reason::JoinsTexts,
     }
@@ -1802,8 +1962,10 @@ fn removal_shape(
     old_range: &Range<usize>,
     removed: &Range<usize>,
 ) -> Result<Option<Vec<Node>>, String> {
-    let left = old[..old_range.start].last();
-    let right = old.get(old_range.end);
+    // An HTML end tag that closes nothing can be between: then they stay
+    // apart.
+    let left = (old[..old_range.start].last()).filter(|n| removed.start <= n.span.end);
+    let right = (old.get(old_range.end)).filter(|n| n.span.start <= removed.end);
     let left_text =
         left.and_then(|n| Some(&plain_text_content(&n.kind)?[..removed.start - n.span.start]));
     let right_text =
@@ -2106,7 +2268,8 @@ pub(crate) fn carry_moved_ids(
     old: &[Node],
 ) -> Result<(), String> {
     for (offset, o) in old.iter().enumerate() {
-        nodes[start + offset] = carry_ids(o, &nodes[start + offset])?;
+        let node = nodes.get_mut(start + offset).ok_or("it is gone")?;
+        *node = carry_ids(o, node)?;
     }
     Ok(())
 }
@@ -2132,6 +2295,15 @@ fn assign_fresh_ids(n: &Node, next_id: &mut u32) -> Node {
 mod tests {
     use super::*;
 
+    fn xml<'a>(text: &'a str, nodes: &'a [Node]) -> Doc<'a> {
+        let format = SourceFormat::Xml;
+        Doc {
+            text,
+            nodes,
+            format,
+        }
+    }
+
     /// Otherwise the whole document is parsed again.
     #[test]
     fn a_node_typed_before_an_end_tag_is_a_change_inside_the_parent() {
@@ -2139,8 +2311,8 @@ mod tests {
         for node in ["<n/>", "<n>é</n>", "<!--c-->", "<n/><n/>"] {
             let with = without.replace("</a>", &format!("{node}</a>"));
             for (old, new) in [(without, &*with), (&*with, without)] {
-                let nodes = reparse(old).unwrap();
-                let edit = apply_text(old, &nodes, new, &mut 100).ok().unwrap();
+                let nodes = reparse(old, SourceFormat::Xml).unwrap();
+                let edit = apply_text(xml(old, &nodes), new, &mut 100).ok().unwrap();
                 let edit = edit.expect("a change");
                 assert_eq!(edit.run.parent_path, [0, 0], "{old} to {new}");
                 let [splice] = &edit.splices[..] else {
@@ -2156,21 +2328,21 @@ mod tests {
     #[test]
     fn a_wrong_place_or_a_shared_id_does_not_match_the_text() {
         let text = "<r>\n  <a k=\"1\">é</a><!--c-->\n</r>";
-        let nodes = reparse(text).unwrap();
-        assert!(matches_text(&nodes, text));
+        let nodes = reparse(text, SourceFormat::Xml).unwrap();
+        assert!(matches_text(xml(text, &nodes)));
 
         let mut wrong = nodes.clone();
         wrong[0].children[1].children[0].span.end += 1;
-        assert!(!matches_text(&wrong, text));
+        assert!(!matches_text(xml(text, &wrong)));
 
         let mut wrong = nodes.clone();
         if let NodeKind::Element { open_tag_span, .. } = &mut wrong[0].children[1].kind {
             open_tag_span.end -= 1;
         }
-        assert!(!matches_text(&wrong, text));
+        assert!(!matches_text(xml(text, &wrong)));
 
         let mut wrong = nodes;
         wrong[0].children[1].id = wrong[0].id;
-        assert!(!matches_text(&wrong, text));
+        assert!(!matches_text(xml(text, &wrong)));
     }
 }

@@ -5,9 +5,9 @@
 //! added or moved, but left-out end tags follow the rules of HTML
 //! (`docs/plan/2026-12-25-html-plan.md`, Behavior). Every text parses.
 
-use super::{SyntaxKind, SyntaxKind::*};
+use super::{SyntaxKind, SyntaxKind::*, SyntaxNode};
 use html5gum::emitters::callback::{Callback, CallbackEmitter, CallbackEvent};
-use html5gum::{Emitter, ForwardingEmitter, Span, State, Tokenizer};
+use html5gum::{Emitter, ForwardingEmitter, Span, State, StringReader, Tokenizer};
 use rowan::{GreenNode, GreenNodeBuilder};
 use std::borrow::Cow;
 use std::cell::Cell;
@@ -20,31 +20,154 @@ use std::rc::Rc;
 const MAX_DEPTH: usize = super::xml::MAX_DEPTH;
 
 pub fn parse(src: &str) -> GreenNode {
-    let foreign = Rc::new(Cell::new(false));
-    let marks = Marks {
-        inner: CallbackEmitter::new(Marker(0)),
-        foreign: foreign.clone(),
-    };
-    let mut tokenizer = Tokenizer::new_with_emitter(src, marks);
-    let mut p = Parser {
-        src,
-        pos: 0,
-        builder: GreenNodeBuilder::new(),
-        open: Vec::new(),
-    };
-    p.builder.start_node(DOCUMENT.into());
-    while let Some(Ok(mark)) = tokenizer.next() {
-        p.text(mark.range.start);
-        if let Some(state) = p.markup(&mark) {
-            tokenizer.set_state(state);
-        }
-        foreign.set(p.open.last().is_some_and(|o| o.foreign));
-    }
-    p.text(src.len());
-    p.close_to(0);
-    p.builder.finish_node();
-    p.builder.finish()
+    let mut p = Parser::new(src, Vec::new());
+    p.run(None);
+    p.finish()
 }
+
+/// Where a part of a document stands.
+pub struct Place<'a> {
+    /// The tags of the Elements around it, from the outermost.
+    pub around: Vec<&'a str>,
+    /// Those of the Elements open right before it, inside `around`: a sibling
+    /// without its end tag, and what is so at its end.
+    pub open_before: Vec<&'a str>,
+    /// Whether the last thing in those is a text.
+    pub follows_text: bool,
+    /// The same right after it, as the document is.
+    pub open_after: Vec<&'a str>,
+    /// The document after it.
+    pub after: &'a str,
+}
+
+/// Parses `src`, which takes the place of a part of a document. `None` when
+/// what is around that part would then not be read as before.
+pub fn parse_at(src: &str, place: &Place) -> Option<GreenNode> {
+    let depth = place.around.len();
+    let open = opened(place.around.iter().chain(&place.open_before));
+    // Something that is not what it seems without what follows, as `</`,
+    // takes in this too.
+    let end = match open.last().filter(|o| text_state(o).is_some()) {
+        _ if place.after.is_empty() => None,
+        Some(o) => Some(format!("</{}>", o.name)),
+        None => Some("<!---->".to_string()),
+    };
+    let source = format!("{src}{}", end.as_deref().unwrap_or_default());
+    let mut p = Parser::new(&source, open);
+    p.floor = depth;
+    p.follows_text = place.follows_text;
+    if !p.run(end.map(|_| src.len())) || p.is_broken || p.lowest < depth {
+        return None;
+    }
+    // A text can come after an open `<head>`, and end it.
+    let is_text = |after: &str| {
+        !after.is_empty() && !after.starts_with(CDATA_START) && first_mark(after, &p.open).is_none()
+    };
+    if p.ends_in_text && is_text(place.after) {
+        return None;
+    }
+    let before = opened(place.around.iter().chain(&place.open_after));
+    let is_same = place.after.is_empty()
+        || after_next(place.after, p.open.clone()) == after_next(place.after, before);
+    is_same.then(|| p.finish())
+}
+
+/// Parses the tags of one Element that has the tag `tag`, without what is
+/// between them. `None` when they are not its tags.
+pub fn parse_tags(open: &str, close: &str, tag: &str, around: &[&str]) -> Option<GreenNode> {
+    let source = format!("{open}{close}");
+    let mark = first_mark(&source, &[])?;
+    let is_same = mark.kind == MarkKind::StartTag
+        && mark.range == (0..open.len())
+        && tag_name(&source[1..]).eq_ignore_ascii_case(tag);
+    if !is_same {
+        return None;
+    }
+    let mut p = Parser::new(&source, opened(around));
+    p.run(None);
+    Some(p.finish())
+}
+
+/// Whether `text` is one comment and no more.
+pub fn is_comment(text: &str) -> bool {
+    text.starts_with("<!--")
+        && first_mark(text, &[])
+            .is_some_and(|mark| mark.kind == MarkKind::Comment && mark.range == (0..text.len()))
+}
+
+/// Whether `text` ends in what could be the start of some markup.
+pub fn is_cut_off(text: &str) -> bool {
+    let source = format!("{text}<!---->");
+    let mark = tokenizer(&source, None, Rc::default()).next();
+    !matches!(mark, Some(Ok(mark)) if mark.range.start == text.len())
+}
+
+/// The first end tag in `src` that closes nothing there.
+pub fn stray_end_tag(src: &str) -> Option<String> {
+    let root = SyntaxNode::new_root(parse(src));
+    let mut tokens = root.children_with_tokens();
+    let stray = tokens.find(|child| child.kind() == STRAY_END_TAG);
+    stray.map(|tag| tag.to_string())
+}
+
+/// Whether `name` can be written as the name of an **Attribute**, or of a tag
+/// when it starts with a letter.
+pub fn is_name(name: &str) -> bool {
+    !name.contains(|c: char| c.is_control() || " \"'<=>/".contains(c))
+}
+
+/// Whether what is inside this tag is one text, whatever it looks like.
+pub fn is_text_only(name: &str) -> bool {
+    let name = lower(name);
+    text_state(&Open::new(name, None)).is_some()
+}
+
+/// Which of `open` are still so when the markup right at the start of `after`
+/// has ended those it ends.
+fn after_next(after: &str, open: Vec<Open>) -> Vec<String> {
+    let mark = first_mark(after, &open);
+    let mut p = Parser::new(after, open);
+    if let Some(mark) = mark {
+        p.close_by(&mark);
+    }
+    p.open.iter().map(|open| open.name.to_string()).collect()
+}
+
+/// The Elements with these `tags`, each inside the one before.
+fn opened<'a: 'b, 'b>(tags: impl IntoIterator<Item = &'b &'a str>) -> Vec<Open<'a>> {
+    let mut open: Vec<Open> = Vec::new();
+    for tag in tags {
+        let next = Open::new(lower(tag), open.last());
+        open.push(next);
+    }
+    open
+}
+
+fn first_mark(src: &str, open: &[Open]) -> Option<Mark> {
+    let mark = tokenizer(src, open.last(), Rc::default()).next();
+    mark.and_then(Result::ok)
+        .filter(|mark| mark.range.start == 0)
+}
+
+fn tokenizer<'a>(
+    src: &'a str,
+    inside: Option<&Open>,
+    around: Rc<Around>,
+) -> Tokenizer<StringReader<'a>, Marks> {
+    around.foreign.set(inside.is_some_and(|open| open.foreign));
+    let mut inner = CallbackEmitter::new(Marker(0));
+    let state = inside.and_then(text_state);
+    if let (Some(open), Some(_)) = (inside, state) {
+        inner.set_last_start_tag(Some(open.name.as_bytes()));
+    }
+    let mut tokenizer = Tokenizer::new_with_emitter(src, Marks { inner, around });
+    if let Some(state) = state {
+        tokenizer.set_state(state);
+    }
+    tokenizer
+}
+
+const CDATA_START: &str = "<![CDATA[";
 
 const VOID: &[&str] = &[
     "area", "base", "basefont", "bgsound", "br", "col", "embed", "frame", "hr", "img", "input",
@@ -56,6 +179,7 @@ pub fn is_void(name: &str) -> bool {
     VOID.contains(&name)
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum MarkKind {
     StartTag,
     EndTag,
@@ -97,11 +221,20 @@ impl Callback<Mark, usize> for Marker {
     }
 }
 
+/// What the tokenizer and the parser tell each other.
+#[derive(Default)]
+struct Around {
+    /// Whether what comes is right inside an SVG or MathML Element.
+    foreign: Cell<bool>,
+    /// How many CDATA sections there were since the last [`Mark`].
+    sections: Cell<usize>,
+}
+
 /// Only SVG and MathML have CDATA sections, so the tokenizer has to know
 /// when it is in one.
 struct Marks {
     inner: CallbackEmitter<Marker, Mark, usize>,
-    foreign: Rc<Cell<bool>>,
+    around: Rc<Around>,
 }
 
 impl ForwardingEmitter for Marks {
@@ -110,11 +243,28 @@ impl ForwardingEmitter for Marks {
         &mut self.inner
     }
     fn adjusted_current_node_present_but_not_in_html_namespace(&mut self) -> bool {
-        self.foreign.get()
+        let foreign = self.around.foreign.get();
+        let sections = &self.around.sections;
+        sections.set(sections.get() + usize::from(foreign));
+        foreign
     }
 }
 
+/// SVG and MathML Elements with HTML in them.
+const HTML_INSIDE: &[&str] = &[
+    "annotation-xml",
+    "desc",
+    "foreignobject",
+    "mi",
+    "mn",
+    "mo",
+    "ms",
+    "mtext",
+    "title",
+];
+
 /// An Element whose end is not reached.
+#[derive(Clone)]
 struct Open<'a> {
     /// In lower case.
     name: Cow<'a, str>,
@@ -124,7 +274,19 @@ struct Open<'a> {
     is_foreign: bool,
 }
 
-impl Open<'_> {
+impl<'a> Open<'a> {
+    /// `name` in lower case.
+    fn new(name: Cow<'a, str>, parent: Option<&Open>) -> Self {
+        let is_foreign = parent.is_some_and(|o| o.foreign) || matches!(&*name, "svg" | "math");
+        // Inside these the page goes on.
+        let is_html_inside = HTML_INSIDE.contains(&&*name);
+        Self {
+            foreign: is_foreign && !is_html_inside,
+            is_foreign,
+            name,
+        }
+    }
+
     /// Ends the search for an open Element that a tag could close.
     fn is_scope(&self) -> bool {
         match self.is_foreign {
@@ -276,9 +438,10 @@ fn ends_foreign(name: &str) -> bool {
     ENDS_FOREIGN.contains(&name)
 }
 
-/// How the text inside a tag is read, when not as HTML.
-fn text_state(name: &str) -> Option<State> {
-    match name {
+/// How the text inside an Element is read, when not as HTML.
+fn text_state(open: &Open) -> Option<State> {
+    match &*open.name {
+        _ if open.is_foreign => None,
         "textarea" | "title" => Some(State::RcData),
         "iframe" | "noembed" | "noframes" | "style" | "xmp" => Some(State::RawText),
         "script" => Some(State::ScriptData),
@@ -309,11 +472,71 @@ struct Parser<'a> {
     pos: usize,
     builder: GreenNodeBuilder<'static>,
     open: Vec<Open<'a>>,
+    /// How many of `open` were so before `src`: they are not in the tree.
+    given: usize,
+    /// How few of them were open at any time.
+    lowest: usize,
+    /// Those of `given` after this many have to end before anything comes.
+    floor: usize,
+    /// Whether a text is right before `src`, in the innermost of `given`.
+    follows_text: bool,
+    /// Whether the last thing taken is a text.
+    ends_in_text: bool,
+    /// Something came while more than `floor` of them were open: it would
+    /// stand in one of those.
+    is_broken: bool,
 }
 
 impl<'a> Parser<'a> {
+    fn new(src: &'a str, open: Vec<Open<'a>>) -> Self {
+        let mut builder = GreenNodeBuilder::new();
+        builder.start_node(DOCUMENT.into());
+        Self {
+            src,
+            pos: 0,
+            builder,
+            given: open.len(),
+            lowest: open.len(),
+            floor: open.len(),
+            follows_text: false,
+            ends_in_text: false,
+            is_broken: false,
+            open,
+        }
+    }
+
+    /// Parses all of `src`, or up to `end`: then says whether markup starts
+    /// right there.
+    fn run(&mut self, end: Option<usize>) -> bool {
+        let around = Rc::new(Around::default());
+        let mut tokenizer = tokenizer(self.src, self.open.last(), around.clone());
+        while let Some(Ok(mark)) = tokenizer.next() {
+            let start = mark.range.start;
+            if end.is_some_and(|end| end <= start) {
+                self.text(start, around.sections.take());
+                return end == Some(start);
+            }
+            self.text(start, around.sections.take());
+            if let Some(state) = self.markup(&mark) {
+                tokenizer.set_state(state);
+            }
+            let foreign = self.open.last().is_some_and(|open| open.foreign);
+            around.foreign.set(foreign);
+        }
+        self.text(self.src.len(), around.sections.take());
+        end.is_none()
+    }
+
+    fn finish(mut self) -> GreenNode {
+        self.close_to(self.given.min(self.open.len()));
+        self.builder.finish_node();
+        self.builder.finish()
+    }
+
     fn token(&mut self, kind: SyntaxKind, end: usize) {
         if end > self.pos {
+            self.is_broken |= self.given > self.floor;
+            self.ends_in_text = kind == TEXT;
             self.builder.token(kind.into(), &self.src[self.pos..end]);
             self.pos = end;
         }
@@ -321,10 +544,12 @@ impl<'a> Parser<'a> {
 
     /// Ends all open Elements from the one at `index`.
     fn close_to(&mut self, index: usize) {
-        for _ in index..self.open.len() {
+        for _ in index.max(self.given)..self.open.len() {
             self.builder.finish_node();
         }
         self.open.truncate(index);
+        self.given = self.given.min(index);
+        self.lowest = self.lowest.min(index);
     }
 
     /// Whether the innermost open Element has such a name.
@@ -332,17 +557,19 @@ impl<'a> Parser<'a> {
         self.open.last().is_some_and(|o| is(&o.name))
     }
 
-    /// Takes all up to `end`, where the next markup starts.
-    fn text(&mut self, end: usize) {
-        const OPEN: &str = "<![CDATA[";
+    /// Takes all up to `end`, where the next markup starts, with so many CDATA
+    /// sections.
+    fn text(&mut self, end: usize, sections: usize) {
         const CLOSE: &str = "]]>";
-        while self.open.last().is_some_and(|o| o.foreign) {
-            let Some(at) = self.src[self.pos..end].find(OPEN) else {
+        // It would join that one, also when it ends the `<head>`.
+        self.is_broken |= end > self.pos && self.given > self.floor && self.follows_text;
+        for _ in 0..sections {
+            let Some(at) = self.src[self.pos..end].find(CDATA_START) else {
                 break;
             };
             self.token(TEXT, self.pos + at);
             self.builder.start_node(CDATA.into());
-            self.token(L_ANGLE_BANG_BRACKET_CDATA, self.pos + OPEN.len());
+            self.token(L_ANGLE_BANG_BRACKET_CDATA, self.pos + CDATA_START.len());
             let close = self.src[self.pos..end].find(CLOSE);
             let content_end = close.map_or(end, |i| self.pos + i);
             self.token(CDATA_TEXT, content_end);
@@ -420,21 +647,39 @@ impl<'a> Parser<'a> {
         self.builder.finish_node();
     }
 
-    fn start_tag(&mut self, end: usize) -> Option<State> {
-        let name = lower(tag_name(&self.src[self.pos + 1..end]));
-        if ends_foreign(&name) {
+    /// Ends the Elements that `mark` ends, and nothing more.
+    fn close_by(&mut self, mark: &Mark) {
+        let tag = &self.src[mark.range.clone()];
+        match mark.kind {
+            MarkKind::StartTag => self.close_before(&lower(tag_name(&tag[1..]))),
+            MarkKind::EndTag => {
+                if let Some(index) = self.ended_by(&lower(tag_name(&tag[2..]))) {
+                    self.close_to(index);
+                }
+            }
+            _ => {}
+        }
+    }
+
+    /// Ends the open Elements that the start tag of `name` ends.
+    fn close_before(&mut self, name: &str) {
+        if ends_foreign(name) {
             while self.open.last().is_some_and(|o| o.foreign) {
                 self.close_to(self.open.len() - 1);
             }
         }
-        let is_foreign = self.open.last().is_some_and(|o| o.foreign);
-        if !is_foreign {
-            self.close_for(&name);
+        if !self.open.last().is_some_and(|o| o.foreign) {
+            self.close_for(name);
         }
-        let is_foreign = is_foreign || matches!(&*name, "svg" | "math");
-        let empty = match is_foreign {
+    }
+
+    fn start_tag(&mut self, end: usize) -> Option<State> {
+        let name = lower(tag_name(&self.src[self.pos + 1..end]));
+        self.close_before(&name);
+        let open = Open::new(name, self.open.last());
+        let empty = match open.is_foreign {
             true => self.src[..end].ends_with("/>"),
-            false => is_void(&name),
+            false => is_void(&open.name),
         };
         if !empty && self.open.len() >= MAX_DEPTH {
             self.close_to(MAX_DEPTH - 1);
@@ -445,25 +690,8 @@ impl<'a> Parser<'a> {
             self.builder.finish_node();
             return None;
         }
-        // Inside these the page goes on.
-        let is_html_inside = matches!(
-            &*name,
-            "annotation-xml"
-                | "desc"
-                | "foreignobject"
-                | "mi"
-                | "mn"
-                | "mo"
-                | "ms"
-                | "mtext"
-                | "title"
-        );
-        let state = text_state(&name).filter(|_| !is_foreign);
-        self.open.push(Open {
-            foreign: is_foreign && !is_html_inside,
-            is_foreign,
-            name,
-        });
+        let state = text_state(&open);
+        self.open.push(open);
         state
     }
 
@@ -657,7 +885,6 @@ impl<'a> Parser<'a> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::syntax::SyntaxNode;
     use rowan::NodeOrToken;
 
     /// The tree in short: `p(T)` is a `<p>` with a text, `!` a comment, `?` a
@@ -828,6 +1055,8 @@ mod tests {
     fn tags_cut_off_by_the_end() {
         assert_eq!(tree("a<b"), "T");
         assert_eq!(tree("<p>a</p"), "p(T)");
+        assert_eq!(tree("<svg><![CDATA[a]]><a b='<![CDATA[c]]>"), "svg([] T)");
+        assert_eq!(tree("<svg><![CDATA[a]]><![CDATA["), "svg([] [])");
         assert_eq!(tree("<p title='a>"), "T");
     }
 

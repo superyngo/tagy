@@ -33,7 +33,7 @@
 
 use crate::buffer::Buffer;
 use crate::dtd::{ResourceError, Schema};
-use crate::edit::{self, children_at, node_at, Edit, Kept, Refusal, Run, Splice};
+use crate::edit::{self, children_at, node_at, Doc, Edit, Kept, Refusal, Run, Splice};
 use crate::format::{self, FormatStyle, Style};
 use crate::history::{History, Part};
 use crate::lint::Lint;
@@ -43,7 +43,7 @@ use crate::snapshot::{
     Crumb, Detail, DetailBody, Problem, Problems, RawLine, RawPane, SearchState, Selection,
     Several, Snapshot, TextError, TrailingComment, ViewRow,
 };
-use crate::syntax::xml;
+use crate::syntax::{html, xml, SourceFormat};
 use crate::tree::node::{Found, LeafKind, Node, NodeId, NodeKind};
 use crate::tree::project::{self, AttributeSpans};
 use crate::tree::search::{self, Search};
@@ -53,16 +53,31 @@ use std::ops::Range;
 
 const BOM: char = '\u{feff}';
 
-/// The ends of the file names that open, in upper or lower case. All are XML.
+/// The ends of the file names that open as XML, in upper or lower case.
 pub const XML_FILES: [&str; 14] = [
     ".xml", ".svg", ".xhtml", ".xsd", ".xsl", ".xslt", ".wsdl", ".rss", ".atom", ".plist", ".xaml",
     ".mml", ".gpx", ".kml",
 ];
 
+/// Those that open as HTML.
+pub const HTML_FILES: [&str; 2] = [".html", ".htm"];
+
+/// What an edit is worked out on. Not a method, as that would borrow the
+/// whole Session.
+macro_rules! doc {
+    ($session:expr) => {
+        Doc {
+            text: &$session.text,
+            nodes: &$session.nodes,
+            format: $session.format,
+        }
+    };
+}
+
 /// Why `Session::load` refused a file.
 #[derive(Debug, Clone)]
 pub enum LoadError {
-    /// `file_name` ends with none of `XML_FILES`.
+    /// `file_name` ends with none of `XML_FILES` and `HTML_FILES`.
     UnrecognizedExtension,
     /// The bytes given to `Session::open` are not UTF-8 text.
     NotUtf8,
@@ -289,6 +304,7 @@ pub struct Session {
     /// Live source text: the original text with every committed edit
     /// applied. `serialize` returns it directly.
     text: String,
+    format: SourceFormat,
     /// The file began with a byte order mark: `bytes` puts it back.
     bom: bool,
     nodes: Vec<Node>,
@@ -342,11 +358,17 @@ impl Session {
     /// pane** shows the text with its errors marked.
     pub fn load(text: &str, file_name: &str) -> Result<Self, LoadError> {
         let name = file_name.to_ascii_lowercase();
-        if !XML_FILES.iter().any(|end| name.ends_with(end)) {
+        let is_one_of = |ends: &[&str]| ends.iter().any(|end| name.ends_with(end));
+        let format = if is_one_of(&XML_FILES) {
+            SourceFormat::Xml
+        } else if is_one_of(&HTML_FILES) {
+            SourceFormat::Html
+        } else {
             return Err(LoadError::UnrecognizedExtension);
-        }
+        };
         let mut session = Self {
             text: text.to_string(),
+            format,
             bom: false,
             nodes: Vec::new(),
             collapse: CollapseState::default(),
@@ -369,17 +391,16 @@ impl Session {
         if let Err(errors) = session.first_tree(text) {
             // The Raw pane marks them; the reason is no refusal here.
             let _ = session.propose(text, errors);
+        } else if !session.has_tree() {
+            // HTML without anything in it: only as text can it get some.
+            session.raw = Some(Buffer::new(text));
         }
         Ok(session)
     }
 
     /// Makes `text` the document and gives it its first tree.
     fn first_tree(&mut self, text: &str) -> Result<(), xml::XmlError> {
-        let result = xml::parse(text);
-        if let Some(error) = result.error {
-            return Err(error);
-        }
-        (self.nodes, self.next_id) = project::project(&xml::syntax_node(result.green));
+        (self.nodes, self.next_id) = project::read(text, self.format)?;
         if self.text != text {
             self.text = text.to_string();
         }
@@ -419,7 +440,7 @@ impl Session {
     /// Why the opened text has no tree, in source order; empty when it has
     /// one. For a host that cannot ask about a **Repair**.
     pub fn errors(&self) -> Vec<TextError> {
-        if self.has_tree() {
+        if self.has_tree() || self.format == SourceFormat::Html {
             return Vec::new();
         }
         let list = repair::find(&self.text).list.into_iter();
@@ -519,7 +540,10 @@ impl Session {
                 Ok(())
             }
             Intent::Lint => {
-                let doctype = doctype(&self.nodes, &self.text);
+                let doctype = match self.format {
+                    SourceFormat::Xml => doctype(&self.nodes, &self.text),
+                    SourceFormat::Html => None,
+                };
                 self.schema.update(doctype, &self.place);
                 self.lint = Lint::run(&self.nodes, &self.schema);
                 Ok(())
@@ -594,7 +618,7 @@ impl Session {
                 let caret = self.history.undo_place();
                 let (selected, place) = self
                     .history
-                    .undo(&mut self.text, &mut self.nodes, &self.search)
+                    .undo(&mut self.text, &mut self.nodes, &self.search, self.format)
                     .ok_or_else(|| refusal(Reason::NothingToUndo))?;
                 let place = place.clone();
                 self.show_selected_comment(&place, selected);
@@ -611,7 +635,7 @@ impl Session {
                 let caret = self.history.redo_place();
                 let (selected, place) = self
                     .history
-                    .redo(&mut self.text, &mut self.nodes, &self.search)
+                    .redo(&mut self.text, &mut self.nodes, &self.search, self.format)
                     .ok_or_else(|| refusal(Reason::NothingToRedo))?;
                 let place = place.clone();
                 self.show_selected_comment(&place, selected);
@@ -675,7 +699,7 @@ impl Session {
             Intent::Cancel => {
                 let buffer = self.raw.as_mut().ok_or_else(no_raw_pane)?;
                 buffer.cancel(&self.text);
-                if !self.has_tree() {
+                if !self.has_tree() && self.format == SourceFormat::Xml {
                     self.mark(repair::find(&self.text));
                 }
                 self.select_at_caret();
@@ -826,7 +850,7 @@ impl Session {
             self.document_changed(caret);
             return Ok(());
         }
-        let edit = edit::apply_text(&self.text, &self.nodes, new_text, &mut self.next_id);
+        let edit = edit::apply_text(doc!(self), new_text, &mut self.next_id);
         let edit = match edit {
             Ok(Some(edit)) => edit,
             Ok(None) => {
@@ -1202,7 +1226,7 @@ impl Session {
     /// After every change, in debug builds only: it takes as long as a load.
     fn check(&self) {
         debug_assert!(
-            edit::matches_text(&self.nodes, &self.text),
+            edit::matches_text(doc!(self)),
             "the tree is not what the text parses to: {}",
             self.text
         );
@@ -1289,12 +1313,23 @@ impl Session {
         if is_cdata && new_content.contains("]]>") {
             return Err(refusal(Reason::CdataEnd));
         }
-        if !is_cdata && new_content.contains('<') {
+        let has_lt = !is_cdata && new_content.contains('<');
+        if has_lt && self.format == SourceFormat::Xml {
             return Err(refusal(Reason::WriteLt));
         }
         if !is_cdata && new_content.is_empty() {
             return Err(refusal(Reason::EmptyText));
         }
+        // In HTML a `<` can also be a text, as in `a < b` or in a script.
+        let markup = has_lt.then(|| match path.split_last() {
+            Some((_, parent)) if !parent.is_empty() => match &node_at(&self.nodes, parent).kind {
+                NodeKind::Element { tag, .. } if html::is_text_only(tag) => {
+                    Reason::EndsText(tag.clone())
+                }
+                _ => Reason::WriteLt,
+            },
+            _ => Reason::WriteLt,
+        });
         self.edit_content(&path, span, new_content, |old, new| match (old, new) {
             (
                 NodeKind::Leaf(LeafKind::Text { cdata: oc, .. }),
@@ -1304,6 +1339,7 @@ impl Session {
                 "EditText must keep the Node a Text node with the same CDATA-ness".into(),
             )),
         })
+        .map_err(|refused| markup.map_or(refused, refusal))
     }
 
     /// Shared by the three Intents that replace a Leaf node's content span;
@@ -1316,7 +1352,7 @@ impl Session {
         allow: impl Fn(&NodeKind, &NodeKind) -> Result<(), Reason>,
     ) -> Result<(), Refusal> {
         let splices = vec![Splice { range, text }];
-        let edit = edit::apply(&self.text, &self.nodes, path, false, splices, allow)?;
+        let edit = edit::apply(doc!(self), path, false, splices, allow)?;
         self.commit(edit, self.selected);
         Ok(())
     }
@@ -1337,7 +1373,7 @@ impl Session {
                 "RenameTag targets an Element".into(),
             )));
         };
-        check_name(&new_tag)?;
+        self.check_tag(&new_tag)?;
         let splices = std::iter::once(open_tag_name_span)
             .chain(close_tag_name_span)
             .map(|range| Splice {
@@ -1347,18 +1383,23 @@ impl Session {
             .collect();
         let allow = |old: &NodeKind, new: &NodeKind| match (old, new) {
             (
-                NodeKind::Element { attributes: oa, .. },
+                NodeKind::Element {
+                    attributes: oa,
+                    close_tag_name_span: oc,
+                    ..
+                },
                 NodeKind::Element {
                     tag: nt,
                     attributes: na,
+                    close_tag_name_span: nc,
                     ..
                 },
-            ) if oa == na && nt == &new_tag => Ok(()),
-            _ => Err(Reason::Internal(
-                "RenameTag must keep the Node an Element with the same Attributes".into(),
-            )),
+            ) if oa == na && nt == &new_tag && oc.is_some() == nc.is_some() => Ok(()),
+            _ => Err(Reason::ChangesAround),
         };
-        let edit = edit::apply(&self.text, &self.nodes, &path, true, splices, allow)?;
+        // In HTML the tag says how what is inside is read.
+        let tags_only = self.format == SourceFormat::Xml;
+        let edit = edit::apply(doc!(self), &path, tags_only, splices, allow)?;
         self.commit(edit, self.selected);
         Ok(())
     }
@@ -1369,8 +1410,11 @@ impl Session {
     /// same whitespace as the one before it.
     fn set_attribute(&mut self, id: NodeId, name: String, value: String) -> Result<(), Refusal> {
         let (path, mut attributes, spans, name_end) = self.attributes_of(id, "SetAttribute")?;
-        check_name(&name)?;
-        let index = attributes.iter().position(|(n, _)| *n == name);
+        self.check_attribute(&name)?;
+        let index = attributes.iter().position(|(n, _)| self.is_same(n, &name));
+        if index.is_some_and(|i| attributes[i].1 == value) {
+            return Ok(());
+        }
         let quote = match index {
             Some(i) if self.text[spans[i].value.clone()].starts_with('\'') => '\'',
             _ => '"',
@@ -1382,18 +1426,31 @@ impl Session {
             (false, false) => quote,
         };
         let quoted = format!("{quote}{value}{quote}");
+        let with_equals = |spans: &AttributeSpans| match spans.has_equals {
+            true => quoted.clone(),
+            false => format!("={quoted}"),
+        };
         let replacement = match index {
             Some(i) => {
                 attributes[i].1 = value;
-                (spans[i].value.clone(), quoted)
+                (spans[i].value.clone(), with_equals(&spans[i]))
             }
             None => {
                 let end = spans.last().map_or(name_end, |last| last.value.end);
                 let space = spans.last().map_or(" ", |last| {
                     let before = &self.text[..last.name.start];
-                    &before[before.trim_end().len()..]
+                    match &before[before.trim_end().len()..] {
+                        // HTML does not need one.
+                        "" => " ",
+                        space => space,
+                    }
                 });
-                let added = format!("{space}{name}={quoted}");
+                // A value may follow `=` after a space.
+                let no_value = spans
+                    .last()
+                    .filter(|last| last.has_equals && last.value.is_empty());
+                let before = no_value.map_or("", |_| "\"\"");
+                let added = format!("{before}{space}{name}={quoted}");
                 attributes.push((name, value));
                 (end..end, added)
             }
@@ -1405,7 +1462,7 @@ impl Session {
     /// (a no-op, not a Refusal, if it is already absent).
     fn remove_attribute(&mut self, id: NodeId, name: String) -> Result<(), Refusal> {
         let (path, mut attributes, spans, _) = self.attributes_of(id, "RemoveAttribute")?;
-        let Some(index) = attributes.iter().position(|(n, _)| *n == name) else {
+        let Some(index) = attributes.iter().position(|(n, _)| self.is_same(n, &name)) else {
             return Ok(());
         };
         attributes.remove(index);
@@ -1432,11 +1489,19 @@ impl Session {
         new_name: String,
     ) -> Result<(), Refusal> {
         let (path, mut attributes, spans, _) = self.attributes_of(id, "RenameAttribute")?;
-        let Some(index) = attributes.iter().position(|(n, _)| *n == old_name) else {
+        let Some(index) = attributes
+            .iter()
+            .position(|(n, _)| self.is_same(n, &old_name))
+        else {
             return Err(refusal(Reason::NoSuchAttribute(old_name)));
         };
-        check_name(&new_name)?;
-        if old_name != new_name && attributes.iter().any(|(n, _)| *n == new_name) {
+        self.check_attribute(&new_name)?;
+        let others = attributes.iter().enumerate().filter(|(i, _)| *i != index);
+        if others
+            .into_iter()
+            .any(|(_, (n, _))| self.is_same(n, &new_name))
+            && !self.is_same(&old_name, &new_name)
+        {
             return Err(refusal(Reason::AttributeExists(new_name)));
         }
         attributes[index].0 = new_name.clone();
@@ -1467,7 +1532,7 @@ impl Session {
                 "{intent_name} targets an Element"
             ))));
         };
-        let spans = project::attribute_spans(&self.text, open_tag_span.clone());
+        let spans = project::attribute_spans(&self.text, open_tag_span.clone(), self.format);
         Ok((path, attributes.clone(), spans, open_tag_name_span.end))
     }
 
@@ -1495,7 +1560,7 @@ impl Session {
             ))),
         };
         let splices = vec![Splice { range, text }];
-        let edit = edit::apply(&self.text, &self.nodes, path, true, splices, allow)?;
+        let edit = edit::apply(doc!(self), path, true, splices, allow)?;
         self.commit(edit, self.selected);
         Ok(())
     }
@@ -1512,8 +1577,14 @@ impl Session {
                 "EditComment targets a Comment".into(),
             )));
         };
-        if new_content.contains("--") || new_content.ends_with('-') {
-            return Err(refusal(Reason::BadComment));
+        match self.format {
+            SourceFormat::Xml if new_content.contains("--") || new_content.ends_with('-') => {
+                return Err(refusal(Reason::BadComment));
+            }
+            SourceFormat::Html if !html::is_comment(&format!("<!--{new_content}-->")) => {
+                return Err(refusal(Reason::EndsComment));
+            }
+            _ => {}
         }
         self.edit_content(&path, span.clone(), new_content, |old, new| {
             match (old, new) {
@@ -1577,24 +1648,26 @@ impl Session {
                 children_at(&self.nodes, &path)[range.end - 1].id
             }
         };
+        if position == InsertPosition::Inside {
+            self.check_can_hold(target)?;
+        }
         if let (InsertPosition::Inside, Some(place)) = (position, self.self_closing(target)?) {
             return self.fill(place, text);
         }
         let (offset, parent_path, index, text) = self.placed_insert(target, position, text)?;
-        if let Some(reason) = xml::content_error(&text, parent_path.len()) {
+        if let Some(reason) = self.content_error(&text, parent_path.len()) {
             return Err(refusal(reason));
         }
         let first_new_id = self.next_id;
         let edit = edit::apply_structural(
-            &self.text,
+            doc!(self),
             offset..offset,
             text,
-            &self.nodes,
             &parent_path,
             index..index,
             &mut self.next_id,
         )
-        .map_err(|_| cannot_stand(&parent_path))?;
+        .map_err(|refused| self.cannot_stand(&parent_path, refused))?;
         let inserted = &edit.nodes[index - edit.run.range.start..];
         let selected = first_inserted(inserted, first_new_id).or(self.selected);
         self.commit(edit, selected);
@@ -1608,14 +1681,73 @@ impl Session {
         line_indent(&self.text, pos).filter(|_| !edit::preserves_space(&self.nodes, parent_path))
     }
 
-    /// The path of `target` when it is an Element without an end tag.
+    /// Why `text` cannot stand inside `depth` Elements, whatever they are.
+    fn content_error(&self, text: &str, depth: usize) -> Option<Reason> {
+        match self.format {
+            SourceFormat::Xml => xml::content_error(text, depth),
+            SourceFormat::Html => html::stray_end_tag(text).map(Reason::ClosesNothingHere),
+        }
+    }
+
+    /// Why well-formed content was refused among the children of
+    /// `parent_path`; `refused` says it in general.
+    fn cannot_stand(&self, parent_path: &[usize], refused: Refusal) -> Refusal {
+        match self.format {
+            SourceFormat::Html => refused,
+            SourceFormat::Xml if parent_path.is_empty() => refusal(Reason::OnlyMiscBesideRoot),
+            SourceFormat::Xml => refusal(Reason::TextBesideText),
+        }
+    }
+
+    /// Refuses an HTML tag that has nothing inside, as `<br>`.
+    fn check_can_hold(&self, target: NodeId) -> Result<(), Refusal> {
+        match &node_at(&self.nodes, &self.locate(target)?).kind {
+            NodeKind::Element {
+                tag, empty: true, ..
+            } if self.format == SourceFormat::Html && html::is_void(&tag.to_ascii_lowercase()) => {
+                Err(refusal(Reason::AlwaysEmpty(tag.clone())))
+            }
+            _ => Ok(()),
+        }
+    }
+
+    /// Whether two **Attribute** names are one. Case counts only in XML.
+    fn is_same(&self, a: &str, b: &str) -> bool {
+        match self.format {
+            SourceFormat::Xml => a == b,
+            SourceFormat::Html => a.eq_ignore_ascii_case(b),
+        }
+    }
+
+    fn check_tag(&self, name: &str) -> Result<(), Refusal> {
+        check_name(name, |name| match self.format {
+            SourceFormat::Xml => xml::is_name(name),
+            SourceFormat::Html => {
+                name.starts_with(|c: char| c.is_ascii_alphabetic()) && html::is_name(name)
+            }
+        })
+    }
+
+    fn check_attribute(&self, name: &str) -> Result<(), Refusal> {
+        check_name(name, |name| match self.format {
+            SourceFormat::Xml => xml::is_name(name),
+            SourceFormat::Html => html::is_name(name),
+        })
+    }
+
+    /// What an automatic **Wrap** proposes: empty where only the user knows.
+    pub fn wrap_tag(&self) -> &'static str {
+        match self.format {
+            SourceFormat::Xml => "",
+            SourceFormat::Html => "span",
+        }
+    }
+
+    /// The path of `target` when it is an Element of one tag, which has to
+    /// be written as two to hold something.
     fn self_closing(&self, target: NodeId) -> Result<Option<Vec<usize>>, Refusal> {
         let path = self.locate(target)?;
-        let NodeKind::Element {
-            close_tag_name_span: None,
-            ..
-        } = node_at(&self.nodes, &path).kind
-        else {
+        let NodeKind::Element { empty: true, .. } = node_at(&self.nodes, &path).kind else {
             return Ok(None);
         };
         Ok(Some(path))
@@ -1623,7 +1755,7 @@ impl Session {
 
     /// `InsertNode` inside an Element without an end tag: it gets one.
     fn fill(&mut self, mut path: Vec<usize>, text: String) -> Result<(), Refusal> {
-        if let Some(reason) = xml::content_error(&text, path.len()) {
+        if let Some(reason) = self.content_error(&text, path.len()) {
             return Err(refusal(reason));
         }
         let node = node_at(&self.nodes, &path);
@@ -1643,9 +1775,8 @@ impl Session {
         let index = path.pop().expect("path to a Node is never empty");
         let first_new_id = self.next_id;
         let edit = edit::apply_kept(
-            &self.text,
+            doc!(self),
             splice,
-            &self.nodes,
             &path,
             index..index + 1,
             Kept::Filled,
@@ -1663,7 +1794,7 @@ impl Session {
         let eol = line_ending(&self.text, outer);
         let unit = indent_unit(&self.nodes, &self.text).unwrap_or("  ");
         let inner = format!("{indent}{unit}");
-        let markup = fitted(markup, &inner);
+        let markup = fitted(markup, &inner, self.format);
         format!("{eol}{inner}{markup}{eol}{indent}")
     }
 
@@ -1692,7 +1823,7 @@ impl Session {
                 let start = edit::widen_for_leading_comments(siblings, &self.text, index);
                 let text = match (markup, self.own_line(&parent_path, offset)) {
                     (Some(markup), Some(indent)) => {
-                        format!("{}{eol}{indent}", fitted(markup, indent))
+                        format!("{}{eol}{indent}", fitted(markup, indent, self.format))
                     }
                     _ => text,
                 };
@@ -1736,7 +1867,7 @@ impl Session {
             self.own_line(&parent_path, siblings[beside].span.start),
         ) {
             (Some(markup), Some(indent)) if ends_line(&self.text, end) => {
-                format!("{eol}{indent}{}", fitted(markup, indent))
+                format!("{eol}{indent}{}", fitted(markup, indent, self.format))
             }
             _ => text,
         };
@@ -1759,10 +1890,9 @@ impl Session {
 
         let Extent { gone, span, .. } = self.extent(&parent_path, range);
         let edit = edit::apply_structural(
-            &self.text,
+            doc!(self),
             self.removable(&parent_path, span),
             String::new(),
-            &self.nodes,
             &parent_path,
             gone.clone(),
             &mut self.next_id,
@@ -1835,7 +1965,7 @@ impl Session {
     /// and anything inside a line, is wrapped in place.
     fn wrap(&mut self, target: NodeId, tag: String) -> Result<(), Refusal> {
         let (parent_path, old_range) = self.targets(target)?;
-        check_name(&tag)?;
+        self.check_tag(&tag)?;
         let index = old_range.start;
         let targets = &children_at(&self.nodes, &parent_path)[old_range.clone()];
         let span = targets[0].span.start..targets[targets.len() - 1].span.end;
@@ -1850,7 +1980,13 @@ impl Session {
                 let eol = line_ending(&self.text, span.start);
                 let unit = indent_unit(&self.nodes, &self.text).unwrap_or("  ");
                 let inner = format!("{indent}{unit}");
-                let moved = edit::moved_lines(&self.text, targets, span.clone(), (indent, &inner));
+                let moved = {
+                    let doc = Doc {
+                        nodes: targets,
+                        ..doc!(self)
+                    };
+                    edit::moved_lines(doc, span.clone(), (indent, &inner))
+                };
                 format!("{eol}{inner}{moved}{eol}{indent}")
             }
             None => self.text[span.clone()].to_string(),
@@ -1858,12 +1994,11 @@ impl Session {
 
         let first_new_id = self.next_id;
         let edit = edit::apply_kept(
-            &self.text,
+            doc!(self),
             Splice {
                 range: span,
                 text: format!("<{tag}>{content}</{tag}>"),
             },
-            &self.nodes,
             &parent_path,
             old_range,
             Kept::Wrapped,
@@ -1911,34 +2046,31 @@ impl Session {
                     false => inner.end,
                 };
                 let range = start..to_end;
-                Some(edit::moved_lines(
-                    &self.text,
-                    &node.children,
-                    range,
-                    (from, indent),
-                ))
+                let doc = Doc {
+                    nodes: &node.children,
+                    ..doc!(self)
+                };
+                Some(edit::moved_lines(doc, range, (from, indent)))
             }
             _ => Some(content.to_string()),
         };
         let gone = index..index + 1;
         let edit = match edit {
             Some(content) => edit::apply_kept(
-                &self.text,
+                doc!(self),
                 Splice {
                     range: node.span.clone(),
                     text: content,
                 },
-                &self.nodes,
                 &parent_path,
                 gone.clone(),
                 Kept::Unwrapped,
                 &mut self.next_id,
             )?,
             None => edit::apply_structural(
-                &self.text,
+                doc!(self),
                 self.removable(&parent_path, node.span.clone()),
                 String::new(),
-                &self.nodes,
                 &parent_path,
                 gone.clone(),
                 &mut self.next_id,
@@ -1989,8 +2121,8 @@ impl Session {
             return Err(refusal(Reason::NothingToFormat));
         }
         let splice = Splice { range: span, text };
-        let (nodes, next_id) = (&self.nodes, &mut self.next_id);
-        let edit = edit::apply_spaced(&self.text, splice, nodes, &parent_path, range, next_id)?;
+        let next_id = &mut self.next_id;
+        let edit = edit::apply_spaced(doc!(self), splice, &parent_path, range, next_id)?;
         // Not `commit`: no Node is new to the **Filter**.
         let part = Part::make(&mut self.text, &mut self.nodes, &self.search, edit);
         let selected = self.selected;
@@ -2020,16 +2152,21 @@ impl Session {
         let nodes = &children_at(&self.nodes, &parent_path)[range.clone()];
         let span = nodes[0].span.start..nodes[nodes.len() - 1].span.end;
         let inner = &self.text[span.clone()];
-        if inner.contains("--") {
-            return Err(refusal(Reason::RemarkComment));
+        match self.format {
+            SourceFormat::Xml if inner.contains("--") => {
+                return Err(refusal(Reason::RemarkComment));
+            }
+            SourceFormat::Html if !html::is_comment(&format!("<!--{inner}-->")) => {
+                return Err(refusal(Reason::EndsComment));
+            }
+            _ => {}
         }
 
         let first_new_id = self.next_id;
         let edit = edit::apply_structural(
-            &self.text,
+            doc!(self),
             span,
             format!("<!--{inner}-->"),
-            &self.nodes,
             &parent_path,
             range.clone(),
             &mut self.next_id,
@@ -2087,22 +2224,21 @@ impl Session {
         let inner = self.text[content_span].to_string();
         let markup = inner.contains('<');
         let index = parent_path.pop().expect("path to a Node is never empty");
-        if let Some(reason) = xml::content_error(&inner, parent_path.len()) {
+        if let Some(reason) = self.content_error(&inner, parent_path.len()) {
             return Err(refusal(reason));
         }
 
         let first_new_id = self.next_id;
         let edit = edit::apply_structural(
-            &self.text,
+            doc!(self),
             span,
             inner,
-            &self.nodes,
             &parent_path,
             index..index + 1,
             &mut self.next_id,
         )
-        .map_err(|_| match markup {
-            true => cannot_stand(&parent_path),
+        .map_err(|refused| match markup {
+            true => self.cannot_stand(&parent_path, refused),
             false => refusal(Reason::NoMarkup),
         })?;
         let selected = first_new(&edit, index, first_new_id)
@@ -2225,10 +2361,9 @@ impl Session {
         );
 
         let mut edit = edit::apply_structural(
-            &self.text,
+            doc!(self),
             start..end,
             replacement,
-            &self.nodes,
             &parent_path,
             lo_leading_start..hi_old_range_end,
             &mut self.next_id,
@@ -2240,10 +2375,12 @@ impl Session {
         let lo_group = &siblings[lo_leading_start..lo_after_comment_index];
         let hi_start = lo_leading_start - edit.run.range.start;
         let after = edit.run.range.end - hi_after_comment_index;
-        let lo_start = edit.nodes.len() - after - lo_group.len();
+        let lo_start = (edit.nodes.len().checked_sub(after + lo_group.len()))
+            .filter(|&lo_start| hi_start + hi_group.len() <= lo_start)
+            .ok_or_else(|| doc!(self).others_changed())?;
         edit::carry_moved_ids(&mut edit.nodes, hi_start, hi_group)
             .and_then(|()| edit::carry_moved_ids(&mut edit.nodes, lo_start, lo_group))
-            .map_err(|_| edit::joins_texts())?;
+            .map_err(|_| doc!(self).others_changed())?;
         // Among equal comments `splice` can also mistake the hidden whitespace
         // between the groups, which stays where it is.
         let between = &siblings[lo_after_comment_index..hi_leading_start];
@@ -2307,6 +2444,10 @@ impl Session {
             return Err(refusal(Reason::TextBesideRoot));
         }
 
+        if position == InsertPosition::Inside {
+            self.check_can_hold(target)?;
+        }
+
         let mut src_parent_path = moved_path;
         let src_index = src_parent_path
             .pop()
@@ -2353,10 +2494,9 @@ impl Session {
 
         let gone = leading_start..after_comment_index;
         let removal = edit::apply_structural(
-            &self.text,
+            doc!(self),
             splice_start..widened_end,
             String::new(),
-            &self.nodes,
             &src_parent_path,
             gone.clone(),
             &mut self.next_id,
@@ -2375,7 +2515,7 @@ impl Session {
             match self.place_moved(target, position, moved_text, &blank_lines, &carried_old) {
                 Ok(placement) => placement,
                 Err(refusal) => {
-                    removed.undo(&mut self.text, &mut self.nodes, &self.search);
+                    removed.undo(&mut self.text, &mut self.nodes, &self.search, self.format);
                     self.check();
                     return Err(refusal);
                 }
@@ -2386,11 +2526,11 @@ impl Session {
         let mut changed = true;
         if self.text == text_before {
             let ids = edit::document_order_ids(&self.nodes);
-            placed.undo(&mut self.text, &mut self.nodes, &self.search);
-            removed.undo(&mut self.text, &mut self.nodes, &self.search);
+            placed.undo(&mut self.text, &mut self.nodes, &self.search, self.format);
+            removed.undo(&mut self.text, &mut self.nodes, &self.search, self.format);
             changed = edit::document_order_ids(&self.nodes) != ids;
-            removed.redo(&mut self.text, &mut self.nodes, &self.search);
-            placed.redo(&mut self.text, &mut self.nodes, &self.search);
+            removed.redo(&mut self.text, &mut self.nodes, &self.search, self.format);
+            placed.redo(&mut self.text, &mut self.nodes, &self.search, self.format);
         }
         self.finish(vec![removed, placed], changed, selected);
         Ok(())
@@ -2432,17 +2572,16 @@ impl Session {
         let blank_lines = if collides { "" } else { blank_lines };
 
         let mut edit = edit::apply_structural(
-            &self.text,
+            doc!(self),
             offset..offset,
             format!("{moved_text}{blank_lines}"),
-            &self.nodes,
             &dest_parent_path,
             dest_old_range,
             &mut self.next_id,
         )?;
         let start = dest_index - edit.run.range.start;
         edit::carry_moved_ids(&mut edit.nodes, start, carried_old)
-            .map_err(|_| edit::joins_texts())?;
+            .map_err(|_| doc!(self).others_changed())?;
         Ok(edit)
     }
 
@@ -2656,8 +2795,8 @@ impl Session {
     /// that is not there yet. `SetAttribute` would change an existing one.
     pub fn check_new_attribute(&self, element: NodeId, name: &str) -> Result<(), Refusal> {
         let (_, attributes, ..) = self.attributes_of(element, "SetAttribute")?;
-        check_name(name)?;
-        if attributes.iter().any(|(n, _)| n == name) {
+        self.check_attribute(name)?;
+        if attributes.iter().any(|(n, _)| self.is_same(n, name)) {
             return Err(refusal(Reason::AttributeHere(name.to_string())));
         }
         Ok(())
@@ -2744,25 +2883,14 @@ fn doctype<'a>(nodes: &[Node], text: &'a str) -> Option<&'a str> {
     })
 }
 
-/// Refuses what cannot be a tag or an **Attribute** name. For a host that
-/// asks for the name first and the value after it.
-pub fn check_name(name: &str) -> Result<(), Refusal> {
+fn check_name(name: &str, is_name: impl Fn(&str) -> bool) -> Result<(), Refusal> {
     if name.is_empty() {
         return Err(refusal(Reason::EmptyName));
     }
-    if !xml::is_name(name) {
+    if !is_name(name) {
         return Err(refusal(Reason::BadName(name.to_string())));
     }
     Ok(())
-}
-
-/// Why well-formed content was refused among the children of `parent_path`.
-fn cannot_stand(parent_path: &[usize]) -> Refusal {
-    refusal(if parent_path.is_empty() {
-        Reason::OnlyMiscBesideRoot
-    } else {
-        Reason::TextBesideText
-    })
 }
 
 /// What goes with a Node when it is taken out (§Extent).
@@ -2814,11 +2942,14 @@ fn insert_position(
                     ..
                 } => span.clone(),
                 NodeKind::Element {
-                    tag,
-                    close_tag_name_span: None,
-                    ..
+                    tag, empty: true, ..
                 } => {
                     return Err(refusal(Reason::NothingInside(tag.clone())));
+                }
+                // HTML lets its end tag out.
+                NodeKind::Element { .. } => {
+                    let len = node.children.len();
+                    return Ok((node.span.end, path, len..len));
                 }
                 _ => return Err(refusal(Reason::InsideLeaf)),
             };
@@ -2859,9 +2990,9 @@ fn first_row_since(nodes: &[Node], first_new_id: u32) -> Option<NodeId> {
 /// `markup` with its lines after the first moved, for a first line that is
 /// indented by `indent`. What it was indented by before shows at the first
 /// other line of the same depth.
-fn fitted(markup: &str, indent: &str) -> String {
+fn fitted(markup: &str, indent: &str, format: SourceFormat) -> String {
     let nodes = match markup.contains('\n') {
-        true => edit::parse_content(markup).unwrap_or_default(),
+        true => edit::parse_content(markup, format).unwrap_or_default(),
         false => Vec::new(),
     };
     let from = nodes.iter().enumerate().find_map(|(i, node)| {
@@ -2876,7 +3007,14 @@ fn fitted(markup: &str, indent: &str) -> String {
             .find_map(|start| line_indent(markup, start))
     });
     match from {
-        Some(from) => edit::moved_lines(markup, &nodes, 0..markup.len(), (from, indent)),
+        Some(from) => {
+            let doc = Doc {
+                text: markup,
+                nodes: &nodes,
+                format,
+            };
+            edit::moved_lines(doc, 0..markup.len(), (from, indent))
+        }
         None => markup.to_string(),
     }
 }

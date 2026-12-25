@@ -4,6 +4,7 @@
 
 ### 2026-12-25
 
+- feat(core): edit HTML, and refuse what would change other Nodes (O63 task 2)
 - feat(core): parse HTML into the Document tree, not reachable from a host yet (O63 task 1)
 - docs: plan HTML (O63)
 - docs: close Validate for DTDs (O62) and the kept rows (O71)

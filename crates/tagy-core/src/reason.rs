@@ -53,6 +53,9 @@ pub enum Reason {
     BadComment,
     OtherDeclaration,
     OtherNodes,
+    ChangesAround,
+    EndsText(String),
+    EndsComment,
     EmptyName,
     BadName(String),
     // Where a Node can stand.
@@ -72,6 +75,7 @@ pub enum Reason {
     TextBesideText,
     JoinsTexts,
     NothingInside(String),
+    AlwaysEmpty(String),
     InsideLeaf,
     ClosesNothingHere(String),
     // Why a text is not well-formed.
@@ -217,6 +221,15 @@ impl Reason {
                 "this would add or remove other Nodes",
                 "這會增加或減少其他節點",
             ),
+            Self::ChangesAround => both(
+                "in HTML this would end or change an Element around it or beside it",
+                "在 HTML 裡，這會讓外層或旁邊的元素提早結束或改變",
+            ),
+            Self::EndsText(a) => both(
+                &format!("this would end <{a}> too early"),
+                &format!("這會讓 <{a}> 提早結束"),
+            ),
+            Self::EndsComment => both("this would end the comment too early", "這會讓註解提早結束"),
             Self::EmptyName => both("a name cannot be empty", "名稱不能是空的"),
             Self::BadName(a) => both(
                 &format!("not a valid name: '{a}'"),
@@ -281,6 +294,10 @@ impl Reason {
             Self::NothingInside(a) => both(
                 &format!("nothing can go inside <{a}/>; it would have to be <{a}></{a}>"),
                 &format!("<{a}/> 裡面不能放東西；要先寫成 <{a}></{a}>"),
+            ),
+            Self::AlwaysEmpty(a) => both(
+                &format!("nothing can go inside <{a}>"),
+                &format!("<{a}> 裡面不能放東西"),
             ),
             Self::InsideLeaf => both(
                 "only an Element can hold other Nodes",

@@ -40,9 +40,14 @@ pub enum NodeKind {
         /// Span of the open tag's Name, e.g. `name` in `<name attr="v">`
         /// (`RenameTag`).
         open_tag_name_span: Range<usize>,
-        /// Span of the close tag's Name; `None` for a self-closing Element
-        /// (`RenameTag`).
+        /// Span of the close tag's Name; `None` for a self-closing Element,
+        /// and where HTML lets it out (`RenameTag`).
         close_tag_name_span: Option<Range<usize>>,
+        /// It is one tag with nothing inside: `<name/>`, or in HTML `<br>`.
+        empty: bool,
+        /// What it says about the white space inside: whether that is
+        /// content. `None`: as around it.
+        preserves: Option<bool>,
         /// Span of the whole open tag, e.g. `<name attr="v">` or
         /// `<name attr="v"/>`. The **Attribute** Intents parse it again for
         /// the places of its Attributes.
