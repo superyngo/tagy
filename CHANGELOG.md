@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+### 2026-12-26
+
+- docs: record the accepted times of Markdown, and the check on a phone that is left (O64)
+
 ### 2026-12-25
 
 - perf: time Markdown too, check headings faster, and close Markdown (O64 task 8)

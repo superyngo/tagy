@@ -170,6 +170,7 @@ Each ends with its tests, documents and one commit.
   - Above 50 ms, for the owner to decide: a **Lint fix**, 66 and 68 ms, as it checks the whole file and edits it; changing a
     link definition, about 130 ms (native), as it can change links anywhere; an edit in one list that fills the file, about
     240 ms (native), as the whole list is parsed again.
+  - The owner accepted these three times above 50 ms on 2026-12-26.
   - The wasm is 1,608 KB now, 376 KB with Brotli; before Markdown 1,179 and 258 KB.
 
 ## Risks
