@@ -4,6 +4,7 @@
 
 ### 2026-12-25
 
+- docs: close Validate for DTDs (O62) and the kept rows (O71)
 - perf: keep the list of rows between Snapshots (kept rows plan, task 1)
 - docs: plan to keep the list of rows between Snapshots (O71)
 - docs: note what differs from the Validate spec, the times in the browsers, and XSD as its own item (Validate plan, task 6)

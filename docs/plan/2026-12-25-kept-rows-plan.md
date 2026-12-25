@@ -1,6 +1,6 @@
 # tagy-core M33: Keep the list of rows between Snapshots
 
-Status: In progress; approved by the owner 2026-12-25
+Status: Done; approved by the owner 2026-12-25
 
 **Goal:** with 10 MB, opening the **Problems list** right after an edit takes less than 50 ms in Chrome and Firefox
 (BACKLOG O71). The owner chose this before the push of the [Validate plan](2026-12-25-validate-dtd-plan.md), 2026-12-25.
@@ -48,11 +48,15 @@ All tests run in a debug build, so each of them checks this. A release build doe
 
 - [x] **1. The core.** The list, where it is thrown away, and the comparison. One new test: after each kind of action,
   with and without the **Filter**, a Snapshot is what it was before this plan. All Rust and web tests, clippy.
-- [ ] **2. Times and documents.** `deno task speed`; the numbers in `development.md` and in the Validate plan;
+- [x] **2. Times and documents.** `deno task speed`; the numbers in `development.md` and in the Validate plan;
   `ARCHITECTURE.md`; O71 and O62 to Done; both plans to Landed.
-- [ ] **3. Push**, and check the build and the public page. The owner approved the push 2026-12-25, for after this.
+- [x] **3. Push**, and check the build and the public page. The owner approved the push 2026-12-25, for after this.
 
 One commit for each of 1 and 2.
 
 **Task 1, 2026-12-25.** 439 Rust tests and the web tests pass. The new test fails when any one of the four places that
 throw the list away is taken out. Opening and closing all needs no place of its own: only an **Intent** does it.
+
+**Task 2, 2026-12-25.** The times are those of the trial: 19-20 ms without a DTD, 15-17 ms for `.plist`, 30 ms in Chrome
+and 33 ms in Firefox for SVG. In Firefox a search and hiding or showing comments stay at 51-56 ms. One of five runs stopped
+in Firefox at a click of the script (O72).

@@ -1,6 +1,6 @@
 # tagy-core M32: Validate against a DTD
 
-Status: In progress; approved by the owner 2026-12-25, with the recommended answer to each question
+Status: Done; approved by the owner 2026-12-25, with the recommended answer to each question
 
 **Goal:** tagy checks an XML document against the DTD that it names or contains, and lists what does not fit (BACKLOG O62).
 
@@ -90,7 +90,7 @@ Each ends with its tests, documents and one commit.
       tests, and by hand in `tmux`.
 - [x] **4. Design.** Errors beside warnings on page `13`. Verify: screenshots. **The owner approves before task 5.**
 - [x] **5. The web page.** Verify: tests in both browsers, also without a network.
-- [ ] **6. Finish.** 10 MB in both browsers; what changed against the spec noted in the documents; XSD as a new item in the
+- [x] **6. Finish.** 10 MB in both browsers; what changed against the spec noted in the documents; XSD as a new item in the
       BACKLOG with the times above; close O62; push, and check the public page.
 
 ## Done so far
@@ -134,7 +134,8 @@ so with the check in it, median:
 | `.plist` | 38-39 ms | 46-50 ms |
 | SVG, an ID in every third **Element** | 52-53 ms | 64-66 ms |
 
-Above 50 ms. The owner decided, 2026-12-25: first O71, which makes it faster, then the push.
+Above 50 ms. The owner decided, 2026-12-25: first O71, which makes it faster, then the push. After O71:
+19-20 ms without a DTD, 15-17 ms for `.plist`, and 30-33 ms for SVG, in both.
 
 ## Risks
 
