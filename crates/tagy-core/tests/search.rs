@@ -571,3 +571,81 @@ fn a_long_random_sequence_keeps_the_selection_in_view() {
         assert_eq!(session.serialize(), START);
     }
 }
+
+// --- The kept rows ---------------------------------------------------------
+
+/// A Snapshot of a debug build lists the rows again and compares them with
+/// those it kept. So each kind of action, on every row, only needs one before
+/// and one after it.
+#[test]
+fn the_kept_rows_are_those_of_a_new_list() {
+    let text = "<lib><!--note--><book><price>10</price><!--old--></book>\n<shop><a><b id='1'/></a><price/></shop><c id='1'/></lib>";
+    let on = |id: NodeId| {
+        let inner = || "<price/>".to_string();
+        vec![
+            vec![Intent::SelectNode(id)],
+            vec![Intent::ExtendSelection(MoveDirection::Down)],
+            vec![Intent::SelectTo(id)],
+            vec![Intent::ToggleCollapse(id), Intent::ToggleCollapse(id)],
+            vec![Intent::CollapseLevel(id), Intent::ExpandLevel(id)],
+            vec![Intent::CollapseAll, Intent::Lint, Intent::SelectProblem(0)],
+            vec![Intent::Lint, Intent::SelectProblem(0)],
+            vec![Intent::Lint, Intent::SelectProblem(1)],
+            vec![Intent::CollapseAll, Intent::NextMatch],
+            vec![Intent::CollapseAll, Intent::PreviousMatch],
+            vec![Intent::ExpandAll],
+            vec![Intent::EditText(id, "price".into())],
+            vec![Intent::RenameTag(id, "price".into())],
+            vec![Intent::InsertNode(id, Inside, inner())],
+            vec![Intent::InsertNode(id, After, inner())],
+            vec![Intent::DeleteNode(id), Intent::Undo, Intent::Redo],
+            vec![Intent::Wrap(id, "w".into()), Intent::Undo],
+            vec![Intent::Unwrap(id)],
+            vec![Intent::Remark(vec![id])],
+            vec![Intent::Unremark(id)],
+            vec![Intent::Move(id, MoveDirection::Up)],
+            vec![Intent::FormatDocument],
+            vec![Intent::Search("b".into())],
+            vec![Intent::Search(String::new())],
+            vec![Intent::ToggleFilter, Intent::ToggleFilter],
+            vec![Intent::ToggleComments, Intent::ToggleComments],
+            vec![
+                Intent::ShowRaw,
+                Intent::EditBuffer(5..5, "<price/>".into()),
+                Intent::Apply,
+                Intent::ShowTree,
+            ],
+        ]
+    };
+    for filter in [false, true] {
+        let new = || {
+            let mut session = load(text);
+            search(&mut session, "price");
+            if filter {
+                session.dispatch(Intent::ToggleFilter).unwrap();
+            }
+            session
+        };
+        let mut session = new();
+        session.dispatch(Intent::Lint).unwrap();
+        assert!(all(&session).problems.total > 0, "one to select");
+        let first = all(&new());
+        for (at, row) in first.rows.iter().enumerate() {
+            let one = new().snapshot(at..at + 1).rows;
+            assert_eq!((one[0].id, &one[0].text), (row.id, &row.text));
+            for steps in on(row.id) {
+                let mut session = new();
+                for intent in steps {
+                    all(&session);
+                    // A refusal changes no row either.
+                    let _ = session.dispatch(intent);
+                    all(&session);
+                }
+            }
+            let mut session = new();
+            all(&session);
+            let _ = session.cut(row.id);
+            all(&session);
+        }
+    }
+}

@@ -48,6 +48,7 @@ use crate::tree::node::{Found, LeafKind, Node, NodeId, NodeKind};
 use crate::tree::project::{self, AttributeSpans};
 use crate::tree::search::{self, Search};
 use crate::tree::view::{self, CollapseState, Filter, Fold, View};
+use std::cell::RefCell;
 use std::ops::Range;
 
 const BOM: char = '\u{feff}';
@@ -319,6 +320,9 @@ pub struct Session {
     /// looked for beside it.
     place: String,
     schema: Schema,
+    /// The View rows, from the first Snapshot that needs them until they
+    /// change: listing them walks the whole tree.
+    rows: RefCell<Option<Vec<view::Row>>>,
 }
 
 impl Session {
@@ -360,6 +364,7 @@ impl Session {
             lint: Lint::default(),
             place: file_name.to_string(),
             schema: Schema::default(),
+            rows: RefCell::default(),
         };
         if let Err(errors) = session.first_tree(text) {
             // The Raw pane marks them; the reason is no refusal here.
@@ -462,6 +467,21 @@ impl Session {
                 | Intent::Lint
                 | Intent::ResourceLoaded(..)
         );
+        // Where one of these does change the rows, that place forgets them.
+        let keeps_rows = matches!(
+            intent,
+            Intent::SelectNode(_)
+                | Intent::ExtendSelection(_)
+                | Intent::SelectTo(_)
+                | Intent::NextMatch
+                | Intent::PreviousMatch
+                | Intent::SelectProblem(_)
+                | Intent::Lint
+                | Intent::ResourceLoaded(..)
+        );
+        if !keeps_rows {
+            self.rows.take();
+        }
         self.perform(intent)?;
         if !keeps_several {
             self.anchor = None;
@@ -945,6 +965,7 @@ impl Session {
     }
 
     fn set_collapsed(&mut self, node: (NodeId, Found), collapsed: bool) {
+        self.rows.take();
         match &mut self.filter {
             Some(filter) if self.search.is_on() => filter.set(node, collapsed),
             _ => self.collapse.set(node.0, collapsed),
@@ -1127,6 +1148,7 @@ impl Session {
     /// Every edit ends here, when it has been made in `parts`. It is one undo
     /// step, unless neither the text nor any id has `changed`.
     fn finish(&mut self, parts: Vec<Part>, changed: bool, selected: Option<NodeId>) {
+        self.rows.take();
         self.check();
         self.reset_raw();
         let place = parts[parts.len() - 1].place();
@@ -1171,6 +1193,7 @@ impl Session {
     /// the search changes.
     fn kept(&mut self, path: Vec<usize>) -> Vec<usize> {
         if self.filter().is_some() {
+            self.rows.take();
             self.search.keep(&mut self.nodes, &self.text, &path);
         }
         path
@@ -2427,9 +2450,15 @@ impl Session {
     /// Session seam); a strict subset of the spec's full Snapshot, see
     /// `crate::snapshot`.
     pub fn snapshot(&self, range: Range<usize>) -> Snapshot {
-        let all = match self.raw.is_some() || self.repair.is_some() {
-            true => Vec::new(),
-            false => view::rows(&self.nodes, &self.view()),
+        let mut kept = self.rows.borrow_mut();
+        let all: &[view::Row] = match self.raw.is_some() || self.repair.is_some() {
+            true => &[],
+            false => {
+                let list = || view::rows(&self.nodes, &self.view());
+                let rows = kept.get_or_insert_with(list);
+                debug_assert!(*rows == list(), "the rows changed, but were kept");
+                rows
+            }
         };
         let total_rows = all.len();
         let start = range.start.min(total_rows);
@@ -2439,7 +2468,7 @@ impl Session {
             .iter()
             .map(|row| {
                 let closed = row.fold == Some(Fold::Collapsed);
-                let row = ViewRow::from(row);
+                let row = ViewRow::new(row, view::node_of(&self.nodes, all, row));
                 ViewRow {
                     matches: self.search.places(&row.text),
                     problem: self.lint.severity(row.id, closed),
@@ -2450,7 +2479,7 @@ impl Session {
         Snapshot {
             rows,
             total_rows,
-            selection: self.selection(&all, path.as_deref()),
+            selection: self.selection(all, path.as_deref()),
             can_undo: self.history.can_undo() || self.raw.as_ref().is_some_and(Buffer::can_undo),
             can_redo: self.history.can_redo() && self.check_applied().is_ok()
                 || self.raw.as_ref().is_some_and(Buffer::can_redo),
@@ -2570,7 +2599,7 @@ impl Session {
         };
         Some(Selection {
             id,
-            row: rows.iter().position(|row| row.node.id == id),
+            row: rows.iter().position(|row| row.id == id),
             several: self.several_rows(rows),
             breadcrumb,
             detail: Detail {
@@ -2585,8 +2614,8 @@ impl Session {
         let (parent_path, range) = self.several()?;
         let siblings = children_at(&self.nodes, parent_path);
         let (first, last) = (siblings[range.start].id, siblings[range.end - 1].id);
-        let start = rows.iter().position(|row| row.node.id == first)?;
-        let last = start + rows[start..].iter().position(|row| row.node.id == last)?;
+        let start = rows.iter().position(|row| row.id == first)?;
+        let last = start + rows[start..].iter().position(|row| row.id == last)?;
         let inside = rows[last + 1..].iter();
         let inside = inside.take_while(|row| row.depth > rows[last].depth);
         Some(Several {

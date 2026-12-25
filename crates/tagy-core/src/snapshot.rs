@@ -6,7 +6,7 @@
 
 use crate::reason::Reason;
 pub use crate::tree::node::{DeclarationKind, NodeId};
-use crate::tree::node::{LeafKind, NodeKind};
+use crate::tree::node::{LeafKind, Node, NodeKind};
 use crate::tree::search;
 use crate::tree::view::Row;
 pub use crate::tree::view::{Fold, ViewRowKind};
@@ -245,19 +245,19 @@ pub enum DetailBody {
     },
 }
 
-impl From<&Row<'_>> for ViewRow {
-    fn from(row: &Row<'_>) -> Self {
-        let kind = match &row.node.kind {
+impl ViewRow {
+    pub(crate) fn new(row: &Row, node: &Node) -> Self {
+        let kind = match &node.kind {
             NodeKind::Element { .. } => ViewRowKind::Element,
             NodeKind::Leaf(LeafKind::Text { cdata, .. }) => ViewRowKind::Text { cdata: *cdata },
             NodeKind::Leaf(LeafKind::Comment { .. }) => ViewRowKind::Comment,
             NodeKind::Leaf(LeafKind::Declaration { kind, .. }) => ViewRowKind::Declaration(*kind),
         };
         Self {
-            id: row.node.id,
+            id: row.id,
             depth: row.depth,
             kind,
-            text: search::row_text(row.node),
+            text: search::row_text(node),
             matches: Vec::new(),
             fold: row.fold,
             problem: None,

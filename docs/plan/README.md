@@ -11,7 +11,7 @@ Older Done rows archive to [BACKLOG-done.md](BACKLOG-done.md).
 | Date | Document | Status |
 |---|---|---|
 | 2026-12-25 | [tagy-core M32: Validate against a DTD](2026-12-25-validate-dtd-plan.md) | In progress |
-| 2026-12-25 | [tagy-core M33: Keep the list of rows between Snapshots](2026-12-25-kept-rows-plan.md) | Waits for approval |
+| 2026-12-25 | [tagy-core M33: Keep the list of rows between Snapshots](2026-12-25-kept-rows-plan.md) | In progress |
 
 ## Landed
 

@@ -195,6 +195,8 @@ No `tagy-tauri` yet — it lands with the plan that first needs it.
   load`, `dispatch`, `snapshot`, `serialize`, `mark_saved`, `copy`, `cut`, `trailing_comment`) and
   the Snapshot/View row shapes hosts read. Every edit ends in `Session::finish`, which records the
   undo step, moves the selection to a Node with a View row, and opens closed ancestors (M22).
+  The Session keeps the list of rows between Snapshots until they change (M33);
+  a debug build lists them again each time and compares.
   `placed_insert` and `whole_lines` give an inserted Node its own indented line and take a deleted
   one's whole lines, and `fitted` moves the lines inside an inserted Node to its new depth (M29);
   `MoveTo` uses none of them (BACKLOG O66). The Attribute Intents change only that Attribute's

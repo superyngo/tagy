@@ -4,14 +4,18 @@
 use super::node::{DeclarationKind, Found, LeafKind, Node, NodeId, NodeKind};
 use std::collections::{HashMap, HashSet};
 
-/// One row of the flattened tree, borrowing its Node: building the row's
-/// text is left to `Session::snapshot`, which does it only for the rows
-/// inside the host's window.
-#[derive(Debug, Clone, Copy)]
-pub(crate) struct Row<'a> {
-    pub node: &'a Node,
+/// One row of the flattened tree. It owns what it has, so that a `Session`
+/// can keep the list; [`node_of`] finds its Node, which only the rows inside
+/// the host's window need.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct Row {
+    pub id: NodeId,
     pub depth: u32,
     pub fold: Option<Fold>,
+    /// Among the siblings, those without a row too.
+    index: u32,
+    /// The row of the parent; at depth 0 there is none.
+    parent: u32,
 }
 
 /// Whether a row's children are shown. Only a row that has child rows to
@@ -139,55 +143,49 @@ impl View<'_> {
 /// `view`. A hidden-whitespace Node (`edit::is_hidden_whitespace`, W7)
 /// produces no row (M16); neither does a **Trailing comment**
 /// (`edit::is_trailing_comment`, §Extent, M17).
-pub(crate) fn rows<'a>(nodes: &'a [Node], view: &View) -> Vec<Row<'a>> {
+pub(crate) fn rows(nodes: &[Node], view: &View) -> Vec<Row> {
     let mut out = Vec::new();
-    match view.filter {
-        Some(filter) => push_filtered(nodes, 0, false, (view, filter), &mut out),
-        None => push_siblings(nodes, 0, view, &mut out),
-    }
+    push_siblings(nodes, (0, 0), false, view, &mut out);
     out
 }
 
-fn push_siblings<'a>(siblings: &'a [Node], depth: u32, view: &View, out: &mut Vec<Row<'a>>) {
-    for index in 0..siblings.len() {
-        push(siblings, index, depth, view, out);
-    }
-}
-
-fn push<'a>(siblings: &'a [Node], index: usize, depth: u32, view: &View, out: &mut Vec<Row<'a>>) {
-    let node = &siblings[index];
-    if !has_row(siblings, index, view.text, view.comments_hidden) {
-        return; // always a Leaf, so nothing to recurse into either
-    }
-    let fold = fold(node, view);
-    out.push(Row { node, depth, fold });
-    if fold == Some(Fold::Expanded) {
-        push_siblings(&node.children, depth + 1, view, out);
-    }
-}
-
-/// Only what the **Filter** shows; every sibling when their parent is
-/// `whole`.
-fn push_filtered<'a>(
-    siblings: &'a [Node],
-    depth: u32,
+/// `parent` is the row of their parent. With the **Filter** on only what it
+/// shows, but every sibling when their parent is `whole`.
+fn push_siblings(
+    siblings: &[Node],
+    (depth, parent): (u32, u32),
     whole: bool,
-    (view, filter): (&View, &Filter),
-    out: &mut Vec<Row<'a>>,
+    view: &View,
+    out: &mut Vec<Row>,
 ) {
     for (index, node) in siblings.iter().enumerate() {
-        if !(whole || node.found.in_filter())
-            || !has_row(siblings, index, view.text, view.comments_hidden)
-        {
+        let is_filtered_out = view.filter.is_some() && !whole && !node.found.in_filter();
+        if is_filtered_out || !has_row(siblings, index, view.text, view.comments_hidden) {
             continue;
         }
         let fold = fold(node, view);
-        out.push(Row { node, depth, fold });
+        let row = out.len() as u32;
+        out.push(Row {
+            id: node.id,
+            depth,
+            fold,
+            index: index as u32,
+            parent,
+        });
         if fold == Some(Fold::Expanded) {
-            let whole = filter.is_whole(node);
-            push_filtered(&node.children, depth + 1, whole, (view, filter), out);
+            let whole = view.filter.is_some_and(|filter| filter.is_whole(node));
+            push_siblings(&node.children, (depth + 1, row), whole, view, out);
         }
     }
+}
+
+/// The Node of `row`, one of the `rows` of `nodes`.
+pub(crate) fn node_of<'a>(nodes: &'a [Node], rows: &[Row], row: &Row) -> &'a Node {
+    let siblings = match row.depth {
+        0 => nodes,
+        _ => &node_of(nodes, rows, &rows[row.parent as usize]).children,
+    };
+    &siblings[row.index as usize]
 }
 
 /// Whether `siblings[index]` gives a View row, when its parent is open:
@@ -241,9 +239,9 @@ mod tests {
             comments_hidden: false,
             filter: None,
         };
-        rows(&nodes, &view)
-            .iter()
-            .map(|row| match &row.node.kind {
+        let all = rows(&nodes, &view);
+        all.iter()
+            .map(|row| match &node_of(&nodes, &all, row).kind {
                 NodeKind::Element { tag, .. } => (tag.clone(), row.depth),
                 NodeKind::Leaf(_) => (String::new(), row.depth),
             })
