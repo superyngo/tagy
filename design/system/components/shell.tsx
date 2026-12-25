@@ -76,11 +76,13 @@ const INDENT = ["pl-1", "pl-4", "pl-7", "pl-10", "pl-13"] as const;
 const DISCLOSURE = { expanded: "▾", collapsed: "▸" } as const;
 
 /// One Document tree View row: indent by depth, optional disclosure triangle (Elements with
-/// children only), CDATA marker, severity mark, one line of label text. `menu` shows the ⋮ button.
+/// children only), CDATA marker, severity mark, one line of label text. `preview` is the start of the text
+/// inside a closed Element of Markdown. `menu` shows the ⋮ button.
 export function TreeRow(
   props: {
     depth: number;
     label: string;
+    preview?: string;
     state: RowState;
     disclosure?: "expanded" | "collapsed";
     cdata?: boolean;
@@ -99,7 +101,10 @@ export function TreeRow(
       <span class="w-3 shrink-0 text-muted">{props.disclosure ? DISCLOSURE[props.disclosure] : ""}</span>
       {props.severity ? <SeverityMark level={props.severity} /> : null}
       {props.cdata ? <span class="shrink-0 text-micro text-dim">CDATA</span> : null}
-      <span class="truncate font-mono">{props.label}</span>
+      <span class="truncate font-mono">
+        {props.label}
+        {props.preview ? <span class="text-muted">{` ${props.preview}`}</span> : null}
+      </span>
       {props.menu ? <span class="ml-auto shrink-0 px-1 text-muted">⋮</span> : null}
     </div>
   );

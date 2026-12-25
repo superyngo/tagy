@@ -155,6 +155,9 @@ Each ends with its tests, documents and one commit.
   - Names are compared without case and without signs beyond ASCII that are no letters: GitHub keeps an unseen part of
     some emoji in the anchor, which nobody writes.
   - The marks that can close a heading, as in `### a ###`, stay as they are.
+- **Task 5, waiting for the owner (2026-12-25).** Drawn: `design/system/pages/14-markdown.tsx`, on a wide window, on a phone
+  and in the terminal, each beside the rows as they are now. Asked with it: may `info` be added to a code block without a
+  language, and `title` to a link without one?
 
 ## Risks
 
