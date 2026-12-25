@@ -86,7 +86,7 @@ Each ends with its tests, documents and one commit.
 - [x] **2. The check.** Behavior 2 to 7 and 9. Verify: a test for each kind of mistake and its **Node**; the W3C test
       collection: its valid files have no **Problem**, its invalid ones have, and every exception is named here; the 173
       files of the owner are looked at for false alarms; 10 MB measured, also as wasm.
-- [ ] **3. The terminal.** The ✖ in the tree, the number and the list; DTDs on the computer. Both languages. Verify:
+- [x] **3. The terminal.** The ✖ in the tree, the number and the list; DTDs on the computer. Both languages. Verify:
       tests, and by hand in `tmux`.
 - [ ] **4. Design.** Errors beside warnings on page `13`. Verify: screenshots. **The owner approves before task 5.**
 - [ ] **5. The web page.** Verify: tests in both browsers, also without a network.
@@ -112,6 +112,10 @@ declared. Of the owner's 173 files 167 have no **Problem**, and what is found in
 | SVG, no mistakes | 36 ms |
 | SVG, 126,583 mistakes | 42 ms |
 | SVG, an ID in every **Element** | 49 ms |
+
+**Task 3, 2026-12-25.** By hand in `tmux`: an XHTML file with W3C's DTD and its three entity files beside it, the same
+with the address of W3C, and a `.plist` file, in both languages. What is wrong comes first in a message and the path last, as
+the list cuts what is too long.
 
 ## Risks
 

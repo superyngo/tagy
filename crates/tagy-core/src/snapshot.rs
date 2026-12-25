@@ -129,6 +129,8 @@ pub struct SearchState {
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct Problems {
     pub total: usize,
+    /// The most severe of them.
+    pub worst: Option<Severity>,
     /// The first one of the selected Node, from 0.
     pub current: Option<usize>,
     /// The document has changed since the last check. The host sends

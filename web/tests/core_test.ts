@@ -120,11 +120,11 @@ Deno.test("every Intent, with wide characters", () => {
 
 Deno.test("two Elements with one ID are Problems", () => {
   const session = load(`<r><a id="${WIDE}"/><b id="${WIDE}"/></r>`);
-  assert.deepEqual(look(session).problems, { total: 0, current: null, check_due: true });
+  assert.deepEqual(look(session).problems, { total: 0, worst: null, current: null, check_due: true });
   send(session, "Lint");
   send(session, { SelectProblem: 1 });
   const snapshot = look(session);
-  assert.deepEqual(snapshot.problems, { total: 2, current: 1, check_due: false });
+  assert.deepEqual(snapshot.problems, { total: 2, worst: "Warning", current: 1, check_due: false });
   assert.deepEqual(snapshot.rows.map((row) => row.problem), [null, "Warning", "Warning"]);
   const entries = session.problems(0, 9);
   assert.deepEqual(entries.map(({ node, severity }) => [node, severity]), [

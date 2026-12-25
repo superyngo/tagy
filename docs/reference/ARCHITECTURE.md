@@ -299,6 +299,8 @@ Uses only the public **Session** interface and keeps no copy of document state.
   that is not well-formed. Asks before opening more than 50 MB. Turns bracketed paste
   on, so that a pasted line break does not act as `Enter`, and off again also after a panic. When a check is
   due and no key comes for `REST` (300 ms), `run` calls `App::check` before it waits on.
+- `src/file.rs` `resource` answers a **Resource request**: only a file, of at most 16 MB. `App::check` does so until there
+  is none. `Session::open` gets the path as it was given, so a DTD is looked for beside the file.
 - `src/style.rs`: `style_of` — what `.editorconfig` says about a file, as a `FormatStyle`. `File::load` gives
   it to the **Session**.
 - `src/file.rs`: `File` — reads and writes bytes; what they mean is the core's. `save` writes a temporary

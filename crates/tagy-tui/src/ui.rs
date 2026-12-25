@@ -183,9 +183,10 @@ pub fn draw(frame: &mut Frame, app: &mut App) {
     }
     let mut name = app.file.name.clone();
     // The number of Problems comes before the version.
-    let count = match app.found().total {
-        0 => String::new(),
-        total => format!("{} {total}", app.palette.severity(Severity::Warning).0),
+    let worst = app.found().worst.map(|worst| app.palette.severity(worst));
+    let count = match worst {
+        None => String::new(),
+        Some((sign, _)) => format!("{sign} {}", app.found().total),
     };
     let right = match count.as_str() {
         "" => version.to_string(),
@@ -198,8 +199,7 @@ pub fn draw(frame: &mut Frame, app: &mut App) {
         name = format!("{} *", fit(&name, room));
     }
     frame.render_widget(ends(&name, &right, areas.title.width), areas.title);
-    if app.found().total > 0 {
-        let style = app.palette.severity(Severity::Warning).1;
+    if let Some((_, style)) = worst {
         let x = areas.title.width - 1 - right.width() as u16;
         let place = Rect::new(x, 0, count.width() as u16, 1);
         frame.buffer_mut().set_style(place, style);
@@ -1637,6 +1637,51 @@ mod tests {
         // A closed row has the mark of what is inside it.
         press(&mut app, &[Down, Left]);
         assert!(screen(&mut app, 80, 14)[4].starts_with("   ▸ ▲ <a>"));
+    }
+
+    #[test]
+    fn errors_have_their_own_sign() {
+        let folder = tempfile::tempdir().expect("made");
+        let path = folder.path().join("a.xml");
+        let xml = "<!DOCTYPE r SYSTEM 'a.dtd'><r><b/><c/></r>";
+        std::fs::write(&path, xml).expect("written");
+        let opened = || {
+            let texts = crate::text::texts(tagy_core::Language::English);
+            let mut file = crate::file::File::new(&path);
+            let session = file.load(texts).expect("opens");
+            let mut app = App::new(session, file, texts, true);
+            app.resize(ratatui::layout::Size::new(80, 14));
+            app.check();
+            app
+        };
+        let mut app = opened();
+        let rows = screen(&mut app, 80, 14);
+        assert!(rows[0].contains(" ▲ 1   tagy"), "{rows:#?}");
+        press(&mut app, &[Char('p')]);
+        let rows = screen(&mut app, 80, 14).concat();
+        assert!(
+            rows.contains(" ▲ not validated: the DTD was not found: "),
+            "{rows}"
+        );
+
+        let dtd = "<!ENTITY % b SYSTEM 'b.dtd'> %b; <!ELEMENT r (b)>";
+        std::fs::write(folder.path().join("a.dtd"), dtd).expect("written");
+        std::fs::write(folder.path().join("b.dtd"), "<!ELEMENT b EMPTY>").expect("written");
+        let mut app = opened();
+        press(&mut app, &[Char('p')]);
+        let rows = screen(&mut app, 80, 14);
+        assert!(rows[0].contains(" ✖ 1   tagy"), "{rows:#?}");
+        assert!(
+            rows[12].starts_with(" ✖ <c> is not declared in the DTD"),
+            "{rows:#?}"
+        );
+        let drawn = buffer(&mut app, 80, 14);
+        let at = |x: u16, y| (drawn[(x, y)].symbol().to_string(), drawn[(x, y)].fg);
+        let signs: Vec<_> = (0..80)
+            .map(|x| at(x, 0))
+            .filter(|(s, _)| s == "✖")
+            .collect();
+        assert_eq!(signs, [("✖".into(), Color::Red)]);
     }
 
     #[test]

@@ -17,6 +17,7 @@ pub(crate) struct Lint {
     pub due: bool,
     /// In document order.
     found: Vec<Found>,
+    worst: Option<Severity>,
     /// Each ID that is there more than once, and how often.
     ids: Vec<(String, usize)>,
     /// By the number of the Node; those after the last have none.
@@ -161,6 +162,7 @@ impl Lint {
     /// to come in document order.
     pub fn add(&mut self, elements: &[Element], element: u32, found: Found) {
         let severity = found.severity;
+        self.worst = self.worst.max(Some(severity));
         let (id, parent) = elements[element as usize];
         let own = &mut self.mark_of(found.node).own;
         *own = (*own).max(Some(severity));
@@ -207,6 +209,7 @@ impl Lint {
         let of_selected = selected.filter(|&id| self.severity(id, false).is_some());
         Problems {
             total: self.found.len(),
+            worst: self.worst,
             current: of_selected
                 .and_then(|id| self.found.iter().position(|found| found.node == id)),
             check_due: self.due,

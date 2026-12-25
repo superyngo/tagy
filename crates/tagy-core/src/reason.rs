@@ -376,11 +376,17 @@ impl Reason {
             Self::ElementNotAllowed(a, b, expected) => both(
                 &match &expected[..] {
                     [] => format!("<{a}> is not allowed here in <{b}>"),
-                    names => format!("<{a}> is not allowed here in <{b}>; expected {}", tags(names, " or ")),
+                    names => format!(
+                        "<{a}> is not allowed here in <{b}>; expected {}",
+                        tags(names, " or ")
+                    ),
                 },
                 &match &expected[..] {
                     [] => format!("<{b}> 裡的這個位置不能放 <{a}>"),
-                    names => format!("<{b}> 裡的這個位置不能放 <{a}>；應該是 {}", tags(names, " 或 ")),
+                    names => format!(
+                        "<{b}> 裡的這個位置不能放 <{a}>；應該是 {}",
+                        tags(names, " 或 ")
+                    ),
                 },
             ),
             Self::ChildMissing(a, expected) => both(
@@ -410,8 +416,14 @@ impl Reason {
                 &format!("<{b}> 必須有「{a}」屬性"),
             ),
             Self::ValueNotInList(a, value, values) => both(
-                &format!("'{a}' cannot be '{value}'; it can be {}", listed(values, " or ")),
-                &format!("「{a}」不能是「{value}」；可以是 {}", listed(values, " 或 ")),
+                &format!(
+                    "'{a}' cannot be '{value}'; it can be {}",
+                    listed(values, " or ")
+                ),
+                &format!(
+                    "「{a}」不能是「{value}」；可以是 {}",
+                    listed(values, " 或 ")
+                ),
             ),
             Self::ValueFixed(a, value) => both(
                 &format!("'{a}' must be '{value}'"),
@@ -426,36 +438,33 @@ impl Reason {
                 &format!("沒有元素的 ID 是「{a}」"),
             ),
             Self::DoctypeBroken => both(
-                "the DOCTYPE is not understood; the document is not checked against its DTD",
-                "看不懂 DOCTYPE；沒有用 DTD 檢查這份文件",
+                "not validated: the DOCTYPE is not understood",
+                "沒有驗證：看不懂 DOCTYPE",
             ),
             Self::SubsetBroken(line) => both(
-                &format!("the DTD in the document has an error on its line {line}; nothing is checked against it"),
-                &format!("文件裡的 DTD 第 {line} 行有錯；沒有用它檢查"),
+                &format!("not validated: the DTD in the document has an error on its line {line}"),
+                &format!("沒有驗證：文件裡的 DTD 第 {line} 行有錯"),
             ),
             Self::DtdBroken(a, line) => both(
-                &format!("the DTD {a} has an error on line {line}; nothing is checked against it"),
-                &format!("DTD {a} 第 {line} 行有錯；沒有用它檢查"),
+                &format!("not validated: the DTD has an error on line {line}: {a}"),
+                &format!("沒有驗證：DTD 第 {line} 行有錯：{a}"),
             ),
-            Self::DtdTooLarge => both(
-                "the DTD is too large; nothing is checked against it",
-                "DTD 太大；沒有用它檢查",
-            ),
+            Self::DtdTooLarge => both("not validated: the DTD is too large", "沒有驗證：DTD 太大"),
             Self::DtdNotFetched(a) => both(
-                &format!("tagy does not fetch a DTD from the network: {a}; nothing is checked against it"),
-                &format!("tagy 不會從網路下載 DTD：{a}；沒有用它檢查"),
+                &format!("not validated: tagy does not fetch a DTD from the network: {a}"),
+                &format!("沒有驗證：tagy 不會從網路下載 DTD：{a}"),
             ),
             Self::DtdNotFound(a) => both(
-                &format!("the DTD {a} was not found; nothing is checked against it"),
-                &format!("找不到 DTD {a}；沒有用它檢查"),
+                &format!("not validated: the DTD was not found: {a}"),
+                &format!("沒有驗證：找不到 DTD：{a}"),
             ),
             Self::DtdUnreadable(a) => both(
-                &format!("the DTD {a} cannot be read; nothing is checked against it"),
-                &format!("無法讀取 DTD {a}；沒有用它檢查"),
+                &format!("not validated: the DTD cannot be read: {a}"),
+                &format!("沒有驗證：無法讀取 DTD：{a}"),
             ),
             Self::DtdNoFiles(a) => both(
-                &format!("a web page cannot read the DTD {a} beside the file; nothing is checked against it"),
-                &format!("網頁讀不到檔案旁邊的 DTD {a}；沒有用它檢查"),
+                &format!("not validated: a web page cannot read the DTD beside the file: {a}"),
+                &format!("沒有驗證：網頁讀不到檔案旁邊的 DTD：{a}"),
             ),
             Self::AtLine(line, reason) => {
                 let reason = reason.text(language);

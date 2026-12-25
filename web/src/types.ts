@@ -95,6 +95,7 @@ export type Severity = "Warning" | "Error";
 /** `total` of the last check; one is due when nothing was done for a moment. */
 export interface Problems {
   total: number;
+  worst: Severity | null;
   current: number | null;
   check_due: boolean;
 }

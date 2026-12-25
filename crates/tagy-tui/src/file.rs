@@ -5,7 +5,7 @@ use std::io::{ErrorKind, Write};
 use std::path::{Path, PathBuf};
 use std::time::SystemTime;
 
-use tagy_core::{LoadError, Session};
+use tagy_core::{LoadError, ResourceError, Session};
 
 use crate::style::style_of;
 use crate::text::Texts;
@@ -43,10 +43,11 @@ impl File {
     pub fn load(&mut self, texts: &Texts) -> Result<Session, String> {
         self.stamp = stamp(&self.path);
         let bytes = std::fs::read(&self.path).map_err(|error| format!(": {error}"))?;
-        let mut session = Session::open(&bytes, &self.name).map_err(|error| match error {
-            LoadError::UnrecognizedExtension => format!(": {}", texts.only_xml),
-            LoadError::NotUtf8 => format!(": {}", texts.not_utf8),
-        })?;
+        let mut session =
+            Session::open(&bytes, &self.path.to_string_lossy()).map_err(|error| match error {
+                LoadError::UnrecognizedExtension => format!(": {}", texts.only_xml),
+                LoadError::NotUtf8 => format!(": {}", texts.not_utf8),
+            })?;
         session.set_format_style(style_of(&self.path));
         Ok(session)
     }
@@ -99,6 +100,23 @@ impl File {
     }
 }
 
+/// More than any DTD has.
+const MAX_RESOURCE: u64 = 16 << 20;
+
+/// The file of a **Resource request**. A document names it, so it may be
+/// anything: a device would never end.
+pub fn resource(path: &str) -> Result<Vec<u8>, ResourceError> {
+    let of = |error: std::io::Error| match error.kind() {
+        ErrorKind::NotFound => ResourceError::NotFound,
+        _ => ResourceError::Unreadable,
+    };
+    let meta = std::fs::metadata(path).map_err(of)?;
+    if !meta.is_file() || meta.len() > MAX_RESOURCE {
+        return Err(ResourceError::Unreadable);
+    }
+    std::fs::read(path).map_err(of)
+}
+
 fn stamp(path: &Path) -> Option<Stamp> {
     let meta = std::fs::metadata(path).ok()?;
     Some((meta.modified().ok()?, meta.len()))
@@ -144,6 +162,23 @@ mod tests {
             Err(SaveError::Failed(message)) => message,
             Err(SaveError::Changed) => panic!("changed on disk"),
             Ok(()) => panic!("saved"),
+        }
+    }
+
+    #[test]
+    fn a_resource_is_a_file_that_is_not_too_large() {
+        let folder = tempfile::tempdir().unwrap();
+        let path = folder.path().join("a.dtd");
+        let text = path.to_str().unwrap();
+        assert_eq!(resource(text), Err(ResourceError::NotFound));
+        std::fs::write(&path, "x").unwrap();
+        assert_eq!(resource(text), Ok(b"x".to_vec()));
+        let file = std::fs::File::create(&path).unwrap();
+        file.set_len(MAX_RESOURCE + 1).unwrap();
+        assert_eq!(resource(text), Err(ResourceError::Unreadable));
+        let folder = folder.path().to_str().unwrap();
+        for other in [folder, "/dev/zero"] {
+            assert_eq!(resource(other), Err(ResourceError::Unreadable));
         }
     }
 

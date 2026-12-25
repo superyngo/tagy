@@ -211,7 +211,7 @@ fn an_id_twice_is_told_once() {
     // Without a DTD it is Lint that finds them, after why there is none.
     let xml = "<!DOCTYPE r SYSTEM 'none.dtd'><r><a id='i'/><b id='i'/></r>";
     let expected = [
-        "▲ r: the DTD none.dtd was not found; nothing is checked against it",
+        "▲ r: not validated: the DTD was not found: none.dtd",
         "▲ a: the ID 'i' is not unique (1 of 2)",
         "▲ b: the ID 'i' is not unique (2 of 2)",
     ];

@@ -11,7 +11,7 @@ use tagy_core::{
 };
 
 use crate::field::{Field, Outcome, Target};
-use crate::file::{File, SaveError};
+use crate::file::{resource, File, SaveError};
 use crate::raw::{self, Action, Raw};
 use crate::text::Texts;
 use crate::ui::{self, Areas, DetailView, Palette, Part};
@@ -197,6 +197,11 @@ impl App {
         // Refused only while a **Repair** waits, and then none is due.
         let _ = self.session.dispatch(Intent::Lint);
         self.refresh();
+        while let Some(path) = self.snapshot.resource_request.take() {
+            let answer = resource(&path);
+            let _ = self.session.dispatch(Intent::ResourceLoaded(path, answer));
+            self.refresh();
+        }
     }
 
     /// Entries that the **Problems list** has a place for on the screen.
