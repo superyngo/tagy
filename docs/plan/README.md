@@ -10,7 +10,7 @@ Older Done rows archive to [BACKLOG-done.md](BACKLOG-done.md).
 
 | Date | Document | Status |
 |---|---|---|
-| 2026-12-25 | [tagy-core M34: HTML](2026-12-25-html-plan.md) | Tasks 1 to 5 done; the design of task 6 waits for the owner |
+| 2026-12-25 | [tagy-core M34: HTML](2026-12-25-html-plan.md) | Tasks 1 to 7 done; task 8, the times and the end, is in progress |
 
 ## Landed
 

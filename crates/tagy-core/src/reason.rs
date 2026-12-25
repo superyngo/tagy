@@ -168,8 +168,8 @@ impl Reason {
                 "請先套用或捨棄對文字的修改",
             ),
             Self::NoTree => both(
-                "there is no tree until the errors are fixed",
-                "錯誤修正之前沒有文件樹",
+                "there is no tree yet: the text is empty or has errors",
+                "還沒有文件樹：文字是空的，或有錯誤",
             ),
             Self::NoRawPane => both("show the text first", "請先顯示原始文字"),
             Self::NoSuchPlace => both("no such place in the text", "文字裡沒有這個位置"),

@@ -18,10 +18,16 @@ use wasm_bindgen::prelude::*;
 
 type Answer = Result<JsValue, JsValue>;
 
-/// The ends of the file names that open.
+/// The ends of the file names that open as XML.
 #[wasm_bindgen(js_name = xmlFiles)]
 pub fn xml_files() -> Vec<String> {
     tagy_core::XML_FILES.map(String::from).into()
+}
+
+/// Those that open as HTML.
+#[wasm_bindgen(js_name = htmlFiles)]
+pub fn html_files() -> Vec<String> {
+    tagy_core::HTML_FILES.map(String::from).into()
 }
 
 #[wasm_bindgen]
@@ -130,6 +136,12 @@ impl Session {
     pub fn check_new_attribute(&self, id: JsValue, name: &str) -> Answer {
         let id: NodeId = from_value(id)?;
         self.refused(self.core.check_new_attribute(id, name))
+    }
+
+    /// What to propose as the tag of a **Wrap** that the user did not ask for.
+    #[wasm_bindgen(js_name = wrapTag)]
+    pub fn wrap_tag(&self) -> String {
+        self.core.wrap_tag().into()
     }
 
     #[wasm_bindgen(js_name = usesCrlf)]

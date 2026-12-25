@@ -65,6 +65,8 @@ const ENGLISH = {
   problemCount: (count: number) => `${count} ${count === 1 ? "Problem" : "Problems"} (p)`,
   noProblems: "no Problems",
   closeProblems: "Close the list (esc)",
+  fix: "Fix",
+  fixTitle: "Fix this Problem (m)",
 
   expandAll: "Expand all (9)",
   collapseAll: "Collapse all (0)",
@@ -76,7 +78,7 @@ const ENGLISH = {
   hideComments: "Hide comments",
   notSearched: "nothing searched for yet: / searches",
 
-  dropHere: "Drop an XML file here",
+  dropHere: "Drop an XML or HTML file here",
   dropToOpen: "Drop to open",
   openFile: "Open a file",
   example: "Try an example",
@@ -85,7 +87,7 @@ const ENGLISH = {
   opening: (name: string) => `opening ${name}…`,
   opened: (name: string) => `opened ${name}`,
   notOpened: (name: string, reason: string) => `${name} was not opened: ${reason}`,
-  UnrecognizedExtension: "only XML files open for now, such as .xml and .svg",
+  UnrecognizedExtension: "only XML and HTML files open for now, such as .xml, .svg and .html",
   NotUtf8: "it is not a UTF-8 file",
 
   view: "View",
@@ -101,7 +103,7 @@ const ENGLISH = {
   shownAfter: "The tree shows them only after that.",
   keepTyping: "Keep typing",
   drop: "Drop",
-  noTree: "there is no tree until the errors are fixed",
+  noTree: "there is no tree yet: the text is empty or has errors",
   noSearchInText: "the search works in the tree: esc goes there",
   differed: "the text was not the same as in the core and is shown again; check it, then apply once more",
 
@@ -214,6 +216,8 @@ const CHINESE: Texts = {
   problemCount: (count) => `${count} 個問題 (p)`,
   noProblems: "沒有問題",
   closeProblems: "關閉清單 (esc)",
+  fix: "修正",
+  fixTitle: "修正這個問題 (m)",
 
   expandAll: "全部展開 (9)",
   collapseAll: "全部收合 (0)",
@@ -225,7 +229,7 @@ const CHINESE: Texts = {
   hideComments: "隱藏註解",
   notSearched: "還沒有搜尋：按 / 搜尋",
 
-  dropHere: "把 XML 檔案拖到這裡",
+  dropHere: "把 XML 或 HTML 檔案拖到這裡",
   dropToOpen: "放開即可開啟",
   openFile: "開啟檔案",
   example: "試用範例",
@@ -234,7 +238,7 @@ const CHINESE: Texts = {
   opening: (name) => `正在開啟 ${name}…`,
   opened: (name) => `已開啟 ${name}`,
   notOpened: (name, reason) => `沒有開啟 ${name}：${reason}`,
-  UnrecognizedExtension: "目前只能開啟 XML 檔，例如 .xml 和 .svg",
+  UnrecognizedExtension: "目前只能開啟 XML 和 HTML 檔，例如 .xml、.svg 和 .html",
   NotUtf8: "不是 UTF-8 檔案",
 
   view: "檢視",
@@ -250,7 +254,7 @@ const CHINESE: Texts = {
   shownAfter: "套用後，文件樹才會顯示這些修改。",
   keepTyping: "繼續輸入",
   drop: "捨棄",
-  noTree: "修正錯誤後才有文件樹",
+  noTree: "還沒有文件樹：文字是空的，或有錯誤",
   noSearchInText: "搜尋要在文件樹裡使用：按 esc 回到文件樹",
   differed: "畫面上的文字和 tagy 內部的不一致，已重新顯示；請檢查後再套用一次",
 
@@ -320,6 +324,7 @@ export const KEYS: ({ key: string } & Record<Language, string>)[] = [
   { key: "a", en: "insert a Node; in the Detail panel, add an Attribute", "zh-TW": "插入節點；在詳細資料裡是新增屬性" },
   { key: "d  del", en: "delete", "zh-TW": "刪除" },
   { key: "p", en: "go to the list of Problems; there, esc closes it", "zh-TW": "到問題清單；在清單裡按 esc 關閉" },
+  { key: "m", en: "in the list of Problems, fix the chosen one", "zh-TW": "在問題清單裡：修正選取的問題" },
   { key: "n", en: "in the Detail panel, rename the Attribute", "zh-TW": "在詳細資料裡：把屬性改名" },
   { key: "K  J", en: "move the Node up, down", "zh-TW": "把節點上移、下移" },
   { key: "t  T", en: "wrap in a tag; unwrap", "zh-TW": "包進標籤；拆掉外層標籤" },

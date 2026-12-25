@@ -43,9 +43,9 @@ if (!pack.success) Deno.exit(1);
 const wasm = await Deno.readFile(here("../crates/tagy-ffi/pkg/tagy_ffi_bg.wasm"));
 const core = await named("tagy_ffi", wasm, "wasm");
 await write(core, wasm);
-const { initSync, xmlFiles } = await import("../crates/tagy-ffi/pkg/tagy_ffi.js");
+const { htmlFiles, initSync, xmlFiles } = await import("../crates/tagy-ffi/pkg/tagy_ffi.js");
 initSync({ module: wasm });
-const xmlFileNames = xmlFiles();
+const opened = { "application/xml": xmlFiles(), "text/html": htmlFiles() };
 
 // `+` when there are changes after that commit.
 const commit = git("describe", "--always", "--exclude=*", "--abbrev=7", "--dirty=+");
@@ -55,7 +55,7 @@ const { outputFiles } = await build({
   entryNames: "[name]-[hash]",
   define: {
     CORE: JSON.stringify(core),
-    XML_FILES: JSON.stringify(xmlFileNames),
+    FILES: JSON.stringify(opened),
     BUILD: JSON.stringify(`${git("log", "-1", "--format=%cs")} · ${commit}`),
   },
   write: false,
@@ -104,7 +104,7 @@ async function image(name: string): Promise<string> {
 const manifest = JSON.stringify({
   id: "./",
   name: "tagy",
-  description: "A tree editor for XML files.",
+  description: "A tree editor for XML and HTML files.",
   start_url: "./",
   scope: "./",
   display: "standalone",
@@ -116,7 +116,7 @@ const manifest = JSON.stringify({
     { src: await image("icon-maskable-512"), sizes: "512x512", type: "image/png", purpose: "maskable" },
   ],
   // Each file from the file manager in its own window: none takes the place of an open one.
-  file_handlers: [{ action: "./", accept: { "application/xml": xmlFileNames }, launch_type: "multiple-clients" }],
+  file_handlers: [{ action: "./", accept: opened, launch_type: "multiple-clients" }],
   launch_handler: { client_mode: "navigate-new" },
 });
 await write("manifest.webmanifest", manifest);

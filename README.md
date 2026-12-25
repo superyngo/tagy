@@ -86,12 +86,12 @@ chooses one.
 
 Open **<https://tagy.turkeyang.net/>**. The same editor as a web page, with the same keys and also by mouse: **Format** above the tree
 formats the whole document (in the browser without `.editorconfig`), the two buttons beside it open and close all of the tree, double-click to open, click a
-value in the Detail panel to edit it, right-click or `⋮` for what can be done with a Node, `Shift` and a click to select several. Drop a file
+value in the Detail panel to edit it, **Fix** at a Problem that tagy can fix, right-click or `⋮` for what can be done with a Node, `Shift` and a click to select several. Drop a file
 on the page or choose **Open**. Files stay on your computer. Chrome saves into the file itself; other
 browsers save a copy as a download.
 
 After the first visit it works without a network. It can be installed as an app from the browser's address bar
-or menu; installed with Chrome or Edge on a computer, it can open XML files from the file manager
+or menu; installed with Chrome or Edge on a computer, it can open XML and HTML files from the file manager
 (**Open With**), each in its own window.
 
 The page is in English or Traditional Chinese, as the browser is set; `?` shows the keys and the choice of

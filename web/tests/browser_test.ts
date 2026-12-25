@@ -621,6 +621,84 @@ for (const name of Object.keys(BROWSERS) as Name[]) {
         await page.close();
       });
 
+      await t.step("HTML: opened, fixed, and saved as it was", async () => {
+        const page = await visit(browser);
+        const entries = () =>
+          page.$$eval(
+            "[data-problem]",
+            (all) =>
+              all.map((entry) => (entry.getAttribute("aria-selected") === "true" ? "*" : "") + entry.textContent),
+          );
+        const [div, center, p] = [
+          "●<DIV> and </div> differ in upper and lower caseFix",
+          "●<center> is no longer part of HTML",
+          "●<P> and </p> differ in upper and lower caseFix",
+        ];
+        const before = "<!DOCTYPE html>\n<DIV>a<br>b</div>\n<center>c</center>\n<P>d</p>\n<ul><li>e<li>f</ul>\n";
+        await open(page, await onDisk("page.html", before));
+        await waitStatus(page, "opened page.html");
+        await press(page, "p");
+        assert.deepEqual(await entries(), [`*${div}`, center, p]);
+        // One that is not the chosen one: the one after it is chosen, or the last.
+        await page.locator("[data-problem='2'] [data-fix]").click();
+        assert.deepEqual(await entries(), [div, `*${center}`]);
+        assert.equal(await selected(page), "▸●<center>");
+        // By key; the chosen one has none.
+        await press(page, "m");
+        await waitStatus(page, "no fix");
+        assert.deepEqual(await entries(), [div, `*${center}`]);
+        await press(page, "ArrowUp", "m");
+        assert.deepEqual(await entries(), [`*${center}`]);
+        const fixed = before.replace("DIV", "div").replace("<P>", "<p>");
+        assert.equal(await saved(page, "page.html"), fixed);
+        await press(page, "z", "z");
+        assert.equal(await saved(page, "page.html"), before);
+
+        // A phone cuts the message, not the button.
+        await page.setViewport({ width: 360, height: 640 });
+        await page.waitForFunction(() => innerWidth === 360);
+        await press(page, "Escape", "p");
+        const seen = await page.$$eval("[data-fix]", (all) =>
+          all.map((button) => {
+            const { right, width } = button.getBoundingClientRect();
+            return width > 20 && right <= innerWidth;
+          }));
+        assert.deepEqual(seen, [true, true]);
+        await page.setViewport({ width: 800, height: 600 });
+        // The last one goes, and the list with it.
+        await open(page, await onDisk("one.htm", "<P>d</p>"));
+        await waitStatus(page, "opened one.htm");
+        await press(page, "p", "m");
+        await page.waitForFunction(() => !document.querySelector("[data-problems]")!.checkVisibility());
+        assert(await page.$eval("[role=tree]", (tree) => tree === document.activeElement));
+
+        // A text gets a tag for its Attribute: one is proposed.
+        await press(page, "ArrowRight", "ArrowRight", "Tab", "a");
+        await page.waitForSelector("textarea");
+        assert.equal(await page.$eval("textarea", (area) => area.value), "span");
+        await press(page, "Enter");
+        await type(page, "id");
+        await press(page, "Enter");
+        await type(page, "x");
+        await press(page, "Enter");
+        assert.equal(await saved(page, "one.htm"), '<p><span id="x">d</span></p>');
+
+        // Without anything in it, it opens as text.
+        await open(page, await onDisk("empty.html", ""));
+        await waitStatus(page, "opened empty.html");
+        await page.locator("xpath/.//header//button[.='Tree']").click();
+        await waitStatus(page, "there is no tree yet");
+        await page.locator(".cm-content").click();
+        await page.keyboard.type("<p>a");
+        await click(page, "Apply");
+        await waitStatus(page, "applied");
+        await press(page, "Escape");
+        await page.waitForSelector("[role=treeitem]");
+        assert.deepEqual(await rows(page), ["▾<p>", "*a"]);
+        assert.equal(await saved(page, "empty.html"), "<p>a");
+        await page.close();
+      });
+
       await t.step("a press and marked text outlive a check", async () => {
         const page = await visit(browser);
         await open(page, await onDisk("press.xml", '<r>\n  <a id="x"/>\n  <b id="x"/>\n</r>\n'));
@@ -1195,7 +1273,7 @@ for (const name of Object.keys(BROWSERS) as Name[]) {
         assert.equal(await page.$eval("[data-mark]", (line) => line.textContent), "  <a>1</r>");
         assert.equal(await page.$eval("nav", (nav) => nav.checkVisibility()), false);
         await press(page, "Escape");
-        await waitStatus(page, "there is no tree until the errors are fixed");
+        await waitStatus(page, "there is no tree yet");
         await press(page, "ArrowRight", "ArrowRight", "ArrowRight", "ArrowRight");
         await page.keyboard.type("2</a>");
         await press(page, "Escape", "Enter");
@@ -1229,7 +1307,7 @@ for (const name of Object.keys(BROWSERS) as Name[]) {
         await open(page, await onDisk("latin.xml", new Uint8Array([60, 114, 62, 233, 60, 47, 114, 62])));
         await waitStatus(page, "not a UTF-8 file");
         await open(page, await onDisk("a.txt", "<r/>"));
-        await waitStatus(page, "only XML files");
+        await waitStatus(page, "only XML and HTML files");
         // The start page is still there.
         await click(page, "Try an example");
         await waitStatus(page, "opened example.xml");
@@ -1416,7 +1494,7 @@ async function inChinese(t: Deno.TestContext, browser: Browser): Promise<void> {
     const page = await start();
     await isHere(page, "試用範例");
     assert.equal(await page.evaluate(() => document.documentElement.lang), "zh-TW");
-    assert.doesNotMatch(await words(page), /\b(?!XML)[a-z]{2,}/i);
+    assert.doesNotMatch(await words(page), /\b(?!XML|HTML)[a-z]{2,}/i);
     await click(page, "試用範例");
     await waitStatus(page, "已開啟 example.xml");
     // Every word left is markup, a name or a key.
@@ -1722,7 +1800,7 @@ async function chromeOnly(t: Deno.TestContext, browser: Browser): Promise<void> 
 
     const { errors: complaints, data } = await client.send("Page.getAppManifest");
     assert.deepEqual(complaints, []);
-    assert.match(data!, /"file_handlers".*"\.xml","\.svg"/);
+    assert.match(data!, /"file_handlers".*"\.xml","\.svg".*"text\/html":\["\.html","\.htm"\]/);
     const { installabilityErrors } = await client.send("Page.getInstallabilityErrors");
     assert.deepEqual(installabilityErrors, []);
     await page.close();

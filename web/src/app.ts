@@ -519,6 +519,17 @@ function chooseProblem(to: (at: number, last: number, page: number) => number): 
   if (tree.element.clientHeight !== clientHeight) snapshot = tree.refresh(true);
 }
 
+/** What a Lint fix does. Then the next one is chosen. */
+function fixProblem(index: number): void {
+  const node = () => session!.problems(index, index + 1)[0]?.node;
+  const meant = node();
+  // The list was of the text before the last change.
+  if (snapshot!.problems.check_due) check();
+  if (node() !== meant) return;
+  chooseProblem(() => index);
+  if (send({ FixProblem: index })) chooseProblem((at) => at);
+}
+
 const select = (id: NodeId) => send({ SelectNode: id }, true);
 
 function selectRow(row: number): void {
@@ -712,7 +723,7 @@ function onPart(key: string): boolean {
   if (key === "e") editPart(part);
   else if (key === "a" && "Element" in body) editPart("add");
   // A text has no Attributes: it gets a tag first.
-  else if (key === "a" && "Text" in body) openField("Wrap", null, "", { attributeNext: true });
+  else if (key === "a" && "Text" in body) openField("Wrap", null, session!.wrapTag(), { attributeNext: true });
   else if (key === "n" && part.startsWith("=")) openField({ Name: part.slice(1) }, part, part.slice(1));
   else if (key === "d" && part.startsWith("=")) send({ RemoveAttribute: [id, part.slice(1)] });
   else if (key === "d" && part === "comment") send({ DeleteNode: trailing_comment!.id });
@@ -1235,7 +1246,10 @@ searchInput.addEventListener("keydown", (event) => {
 
 problems.list.addEventListener("click", (event) => {
   const entry = (event.target as Element).closest<HTMLElement>("[data-problem]");
-  if (entry) chooseProblem(() => Number(entry.dataset.problem));
+  if (!entry) return;
+  const index = Number(entry.dataset.problem);
+  if ((event.target as Element).closest("[data-fix]")) fixProblem(index);
+  else chooseProblem(() => index);
 });
 
 addEventListener("pointerdown", clearStatus, true);
@@ -1271,6 +1285,7 @@ addEventListener("keydown", (event) => {
     openProblems,
     closeProblems,
     chooseProblem,
+    fixProblem: () => fixProblem(problems.chosen),
     showKeys: openKeys,
   };
   if (busy) {

@@ -5,6 +5,15 @@ import { STRINGS } from "./strings.ts";
 import { HIGHEST, ROW } from "./tree.ts";
 import type { NodeId, Problem } from "./types.ts";
 
+/** At the end of an entry. For the mouse: on the keyboard it is `m`. */
+const fixButton = () =>
+  el("span", {
+    "data-fix": true,
+    title: STRINGS.fixTitle,
+    class:
+      "ml-auto shrink-0 rounded-control px-1.5 text-micro leading-5 font-semibold text-accent hover:bg-accent hover:text-accent-ink",
+  }, STRINGS.fix);
+
 export class ProblemList {
   readonly close = iconButton(() => STRINGS.closeProblems, "M6 6l12 12M18 6L6 18");
   private readonly place = el("span", { class: "font-semibold text-muted" });
@@ -95,7 +104,7 @@ export class ProblemList {
     const first = Math.max(0, Math.floor(top / ROW) - 10);
     const entries = this.problems(first, first + Math.ceil(clientHeight / ROW) + 20);
     this.layer.style.top = `${scrollTop - (top - first * ROW)}px`;
-    this.layer.replaceChildren(...entries.map(({ node, severity, message }, index) => {
+    this.layer.replaceChildren(...entries.map(({ node, severity, message, has_fix }, index) => {
       const at = first + index;
       return el(
         "div",
@@ -109,6 +118,7 @@ export class ProblemList {
         },
         problemMark(severity),
         el("span", { class: "truncate" }, message),
+        ...(has_fix ? [fixButton()] : []),
       );
     }));
     this.list.setAttribute("aria-activedescendant", `problem-${this.chosen}`);

@@ -366,8 +366,9 @@ Uses only the public **Session** interface and keeps no copy of document state.
 - `build.ts`: the only way to build. `wasm-pack` (into `crates/tagy-ffi/pkg/`), `esbuild`, and Tailwind
   with the design system's tokens (`design/system/tokens.ts`); output in `web/dist/`.
   The script, the styles, the core and the icon have a name made from their content, and `index.html` names them,
-  so the files of two builds never mix. The files of older builds are removed last. `CORE` (the name of the core)
-  and `BUILD` (date and commit, `+` for changes after it) are put into the script.
+  so the files of two builds never mix. The files of older builds are removed last. `CORE` (the name of the core),
+  `FILES` (the file names that open, by type, from the core) and `BUILD` (date and commit, `+` for changes after it) are
+  put into the script.
 - `dist/_headers`: what is sent with every file, written by `build.ts` in the form Cloudflare reads. Its policy
   lets the page load from and send to its own server only. Firefox reports each refusal as an error of the
   page, so the tests notice when the page needs something that is not allowed.
@@ -397,8 +398,10 @@ Uses only the public **Session** interface and keeps no copy of document state.
   chosen while a check is due. `check` leaves the **Detail panel** as it is, so that marked text stays marked. The list
   and the number are not shown with the text; on a phone the list takes the place of the **Detail panel**, and a
   field that is typed in takes that of the list. A message that the list cuts is whole in the bottom row, unless that
-  says something else. `check` answers each **Resource request** with `NoFiles`: a page has only the opened file.
-- `src/files.ts`: opening and saving. With a handle (Chromium, and only over https or on the same
+  says something else. `check` answers each **Resource request** with `NoFiles`: a page has only the opened file. An entry with a **Lint fix**
+  has **Fix** at its end (M34); by a click there or `m`, `fixProblem` checks again first when a check is due, and does
+  nothing when the entry is then of another **Node**.
+- `src/files.ts`: opening and saving, XML and HTML. With a handle (Chromium, and only over https or on the same
   computer) the file itself is written, after comparing its time and size; else Save is a download.
   `launched` gives the file that an installed tagy was started with, from the file manager (Chromium only).
 - `src/field.ts`: the one box that is typed in, in the **Detail panel**. A press elsewhere keeps what

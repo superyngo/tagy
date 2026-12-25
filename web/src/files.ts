@@ -32,9 +32,9 @@ interface DroppedItem extends DataTransferItem {
   getAsFileSystemHandle?(): Promise<FileSystemHandle | null>;
 }
 const chromium = globalThis as unknown as Chromium;
-/** The ends of the names of XML files; build.ts puts them here, from the core. */
-declare const XML_FILES: string[];
-const TYPES = { types: [{ description: "XML", accept: { "application/xml": XML_FILES } }] };
+/** The ends of the names of files that open, by type; build.ts puts them here, from the core. */
+declare const FILES: { "application/xml": string[]; "text/html": string[] };
+const TYPES = { types: [{ description: "XML, HTML", accept: FILES }] };
 
 const wasCancelled = (error: unknown) => error instanceof DOMException && error.name === "AbortError";
 
@@ -61,7 +61,7 @@ export async function pick(): Promise<PickedFile | null> {
   }
   const input = document.createElement("input");
   input.type = "file";
-  input.accept = XML_FILES.join();
+  input.accept = Object.values(FILES).join();
   return await new Promise((resolve) => {
     input.addEventListener("change", () => resolve(input.files?.[0] ? fromFile(input.files[0]) : null));
     input.addEventListener("cancel", () => resolve(null));
@@ -141,7 +141,9 @@ export class OpenFile {
 const stampOf = (file: File): Stamp => ({ modified: file.lastModified, size: file.size });
 
 export function download(name: string, bytes: Uint8Array): void {
-  const url = URL.createObjectURL(new Blob([bytes as Uint8Array<ArrayBuffer>], { type: "application/xml" }));
+  const isHtml = FILES["text/html"].some((end) => name.toLowerCase().endsWith(end));
+  const type = isHtml ? "text/html" : "application/xml";
+  const url = URL.createObjectURL(new Blob([bytes as Uint8Array<ArrayBuffer>], { type }));
   const link = document.createElement("a");
   link.href = url;
   link.download = name;

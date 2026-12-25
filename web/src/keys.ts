@@ -28,6 +28,7 @@ export interface Actions {
   closeProblems(): void;
   /** Chooses in the Problems list. */
   chooseProblem(to: (at: number, last: number, page: number) => number): void;
+  fixProblem(): void;
   showKeys(): void;
 }
 
@@ -135,6 +136,9 @@ function onProblemKey({ key, shiftKey }: KeyboardEvent, on: Actions): boolean {
       return true;
     case "Enter":
       on.focusTree();
+      return true;
+    case "m":
+      on.fixProblem();
       return true;
     case "ArrowUp":
     case "k":
