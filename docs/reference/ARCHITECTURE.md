@@ -19,12 +19,16 @@ No `tagy-tauri` yet — it lands with the plan that first needs it.
 ## tagy-core
 
 - `src/syntax/`: the rowan syntax layer. `mod.rs` holds the `SyntaxKind` vocabulary and the
-  `rowan::Language` impl (one vocabulary per Source format; XML-only so far). `xml.rs` is a
+  `rowan::Language` impl (one vocabulary for all Source formats). `xml.rs` is a
   hand-written strict-mode XML lexer/parser, ported from `spike/parse/src/xml.rs`'s strict
   profile — well-formedness only, no DTD validation. `faults` runs the same parser past every error with a sure
   fix, for a **Repair**. More than
   `MAX_DEPTH` (1,000) Elements inside each other is an error: the parser and the walks over the
   tree recurse, and a part parsed for an edit counts the levels around it.
+  `html.rs` (M34) parses HTML, any text without an error; no host reaches it yet. `html5gum` finds the tags, comments and
+  declarations, and what is between them is text. Its own rules build the tree: end tags HTML lets out, tags without
+  content, SVG and MathML. An end tag that closes nothing is one `STRAY_END_TAG` token, which `project` leaves out.
+  Elements deeper than `MAX_DEPTH` stand beside each other.
 - `src/tree/`: the Document tree. `node.rs` defines `Node`/`NodeId`/`NodeKind` (W8, §Document
   tree), plus a source span per editable span (a Leaf's content span — a Declaration's is its body
   only, delimiters excluded — an Element's open/close tag-name spans and whole open-tag span), and
@@ -499,7 +503,7 @@ Uses only the public **Session** interface and keeps no copy of document state.
 - `tests/wire.rs`: every **Intent** and every kind of **Snapshot** survives JSON and back.
 - `tests/no_fs_gate.rs`: fails if `tagy-core`'s runtime code uses `std::fs`, `std::process`, or
   `std::env`.
-- Unit tests under `src/syntax/xml.rs`, `src/tree/project.rs`, and `src/tree/view.rs` cover parser
+- Unit tests under `src/syntax/`, `src/tree/project.rs`, and `src/tree/view.rs` cover parser
   round-tripping and tree/view-layer behavior below the Session seam.
 - `crates/tagy-tui`: unit tests press keys on an `App` and draw on ratatui's in-memory
   `TestBackend`; `tests/cli.rs` runs the built `tagy` for every message printed before the screen

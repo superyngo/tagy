@@ -4,6 +4,7 @@
 
 ### 2026-12-25
 
+- feat(core): parse HTML into the Document tree, not reachable from a host yet (O63 task 1)
 - docs: plan HTML (O63)
 - docs: close Validate for DTDs (O62) and the kept rows (O71)
 - perf: keep the list of rows between Snapshots (kept rows plan, task 1)

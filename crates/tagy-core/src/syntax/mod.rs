@@ -1,8 +1,10 @@
 //! rowan syntax layer: the `SyntaxKind` vocabulary and `Language` impl shared
-//! by every Source format tagy-core parses. M1 only defines XML kinds; HTML
-//! and Markdown kinds land with their own parsers (deferred — see
-//! `docs/plan/2026-12-07-tagy-core-m1-plan.md`, "Not in M1").
+//! by every Source format tagy-core parses. HTML uses the kinds of XML and
+//! one more; Markdown kinds land with their own parser.
 
+// Not used by the Session yet: task 2 of `docs/plan/2026-12-25-html-plan.md`.
+#[cfg_attr(not(test), allow(dead_code))]
+pub mod html;
 pub mod xml;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -34,6 +36,7 @@ pub enum SyntaxKind {
     R_BRACKET,            // ']'
     DOCTYPE_INNER,        // raw bytes of a DOCTYPE's internal subset or external id,
     // opaque for M1 — no markup-declaration grammar
+    STRAY_END_TAG, // a whole HTML end tag that closes nothing
 
     // Nodes.
     DOCUMENT,

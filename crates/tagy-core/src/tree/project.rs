@@ -13,10 +13,7 @@ use std::ops::Range;
 /// its own id allocator (§Node identity) without walking the tree again.
 pub fn project(root: &SyntaxNode) -> (Vec<Node>, u32) {
     let mut next_id = 0u32;
-    let mut nodes: Vec<Node> = root
-        .children()
-        .filter_map(|child| top_level(&mut next_id, &child))
-        .collect();
+    let mut nodes = content(&mut next_id, root);
     mark_space(&mut nodes, false);
     (nodes, next_id)
 }
@@ -64,13 +61,27 @@ fn span(range: TextRange) -> Range<usize> {
     start..end
 }
 
-fn top_level(next_id: &mut u32, node: &SyntaxNode) -> Option<Node> {
-    match node.kind() {
-        ELEMENT => Some(element(next_id, node)),
-        COMMENT => Some(comment(next_id, node)),
-        XML_DECL | DOCTYPE_DECL | PI => Some(declaration(next_id, node)),
-        _ => None,
+/// The Nodes directly inside `node`. Beside the root of an XML document is no
+/// TEXT, only WHITESPACE, which is no Node.
+fn content(next_id: &mut u32, node: &SyntaxNode) -> Vec<Node> {
+    let mut nodes = Vec::new();
+    for child in node.children_with_tokens() {
+        match child {
+            NodeOrToken::Token(t) if t.kind() == TEXT => {
+                nodes.push(text(next_id, t.text().to_string(), span(t.text_range())));
+            }
+            NodeOrToken::Node(n) => match n.kind() {
+                ELEMENT => nodes.push(element(next_id, &n)),
+                COMMENT => nodes.push(comment(next_id, &n)),
+                XML_DECL | DOCTYPE_DECL | PI => nodes.push(declaration(next_id, &n)),
+                CDATA => nodes.push(cdata(next_id, &n)),
+                // START_TAG / END_TAG / EMPTY_TAG: the tag shell, not content.
+                _ => {}
+            },
+            _ => {}
+        }
     }
+    nodes
 }
 
 fn element(next_id: &mut u32, node: &SyntaxNode) -> Node {
@@ -96,23 +107,7 @@ fn element(next_id: &mut u32, node: &SyntaxNode) -> Node {
                 .map(|t| span(t.text_range()))
         });
 
-    let mut children = Vec::new();
-    for child in node.children_with_tokens() {
-        match child {
-            NodeOrToken::Token(t) if t.kind() == TEXT => {
-                children.push(text(next_id, t.text().to_string(), span(t.text_range())));
-            }
-            NodeOrToken::Node(n) => match n.kind() {
-                ELEMENT => children.push(element(next_id, &n)),
-                COMMENT => children.push(comment(next_id, &n)),
-                PI => children.push(declaration(next_id, &n)),
-                CDATA => children.push(cdata(next_id, &n)),
-                // START_TAG / END_TAG / EMPTY_TAG: the tag shell, not content.
-                _ => {}
-            },
-            _ => {}
-        }
-    }
+    let children = content(next_id, node);
     Node {
         found: Default::default(),
         id,
@@ -273,11 +268,11 @@ fn attribute(attr_node: &SyntaxNode) -> (String, String) {
                 NAME if name.is_empty() => name = t.text().to_string(),
                 STRING => {
                     let raw = t.text();
-                    // Quoted value: strip the surrounding quote characters.
-                    value = raw
-                        .get(1..raw.len().saturating_sub(1))
-                        .unwrap_or("")
-                        .to_string();
+                    // In HTML the quotes can be left out.
+                    value = match raw.starts_with(['"', '\'']) {
+                        true => raw.get(1..raw.len() - 1).unwrap_or("").to_string(),
+                        false => raw.to_string(),
+                    };
                 }
                 _ => {}
             }
@@ -359,6 +354,22 @@ mod tests {
             }
             _ => unreachable!(),
         }
+    }
+
+    /// What only HTML has: text beside the root, a DOCTYPE inside an Element,
+    /// and values without quotes.
+    #[test]
+    fn html_projects() {
+        let src = "a<p b c=d e='f'><!DOCTYPE x></p>";
+        let nodes = project(&SyntaxNode::new_root(crate::syntax::html::parse(src))).0;
+        assert_eq!(nodes.len(), 2);
+        assert_eq!(&src[nodes[0].span.clone()], "a");
+        let NodeKind::Element { attributes, .. } = &nodes[1].kind else {
+            panic!("no Element: {:?}", nodes[1]);
+        };
+        let shown: Vec<_> = attributes.iter().map(|(n, v)| (&**n, &**v)).collect();
+        assert_eq!(shown, [("b", ""), ("c", "d"), ("e", "f")]);
+        assert_eq!(&src[nodes[1].children[0].span.clone()], "<!DOCTYPE x>");
     }
 
     /// Task 1 acceptance: a Leaf's span slices the original source text to
