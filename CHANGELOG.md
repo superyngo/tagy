@@ -4,6 +4,7 @@
 
 ### 2026-12-25
 
+- docs: re-pin to repo-guides 5.4.0 (instructions v8): the `conduct.approve-change` pin exempts the in-repo records `conduct.record-now` requires; no new MUST, no hunk skipped
 - docs: plan Markdown (O64)
 - docs: the owner accepts the times of formatting a whole HTML file (O63)
 - perf: time HTML too, undo without parsing twice, and close HTML (O63 task 8)
