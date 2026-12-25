@@ -544,6 +544,10 @@ impl Session {
                 return Err(refusal(Reason::OneNodeOnly));
             }
         }
+        let intent = match intent {
+            Intent::FixProblem(index) => self.lint_fix(index)?,
+            _ => intent,
+        };
         if self.format == SourceFormat::Markdown && intent.edits_tree() {
             return self.edit_markdown(intent);
         }
@@ -573,13 +577,7 @@ impl Session {
                 Ok(())
             }
             Intent::SelectProblem(index) => self.select_problem(index),
-            Intent::FixProblem(index) => {
-                let fix = self.lint.fix(index).ok_or_else(|| refusal(Reason::NoFix))?;
-                let id = self.lint.node(index).expect("it has a fix");
-                match fix {
-                    Fix::RenameTag(tag) => self.rename_tag(id, tag),
-                }
-            }
+            Intent::FixProblem(_) => unreachable!("`lint_fix` gave another Intent"),
             Intent::ToggleCollapse(id) => {
                 if let Some(node) = find(&self.nodes, id) {
                     let collapsed = !self.view().is_collapsed(node);
@@ -1380,6 +1378,16 @@ impl Session {
         let edit = edit::apply(doc!(self), path, false, splices, allow)?;
         self.commit(edit, self.selected);
         Ok(())
+    }
+
+    /// What the **Lint fix** of the **Problem** with this number does.
+    fn lint_fix(&self, index: usize) -> Result<Intent, Refusal> {
+        let fix = self.lint.fix(index).ok_or_else(|| refusal(Reason::NoFix))?;
+        let id = self.lint.node(index).expect("it has a fix");
+        Ok(match fix {
+            Fix::RenameTag(tag) => Intent::RenameTag(id, tag),
+            Fix::SetLevel(level) => Intent::SetAttribute(id, "level".into(), level.to_string()),
+        })
     }
 
     /// `RenameTag`: replaces an Element's open (and, unless self-closing,

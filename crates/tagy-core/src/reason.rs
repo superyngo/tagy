@@ -132,6 +132,10 @@ pub enum Reason {
     Deprecated(String),
     /// What a link in the document leads to.
     NoAnchor(String),
+    /// The same, in Markdown.
+    NoHeading(String),
+    /// The level of a heading, and of the one before it.
+    HeadingSkips(usize, usize),
     NoFix,
     // What does not fit the DTD.
     OtherRoot(String, String),
@@ -470,6 +474,14 @@ impl Reason {
             Self::NoAnchor(a) => both(
                 &format!("this links to '#{a}', but nothing has that ID"),
                 &format!("這個連結指向「#{a}」，但沒有元素是這個 ID"),
+            ),
+            Self::NoHeading(a) => both(
+                &format!("this links to '#{a}', but no heading or ID has that name"),
+                &format!("這個連結指向「#{a}」，但沒有標題或 ID 是這個名稱"),
+            ),
+            Self::HeadingSkips(a, before) => both(
+                &format!("this heading of level {a} comes after one of level {before}"),
+                &format!("這個標題是第 {a} 級，前一個是第 {before} 級，中間跳級了"),
             ),
             Self::NoFix => both(
                 "there is no fix for this Problem",

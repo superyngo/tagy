@@ -105,7 +105,7 @@ Each ends with its tests, documents and one commit.
 - [x] **3. Changing the structure.** Insert, delete, move, cut, paste, **Remark**, **Wrap** and **Unwrap**, with behavior
       11 to 16. Verify: as in task 2, also inside quotes and nested lists; on the owner's files no random edit changes
       another **Node**.
-- [ ] **4. Lint and the Lint fix.** Behavior 17 and 18. Verify: for each rule one test that finds it and one that does
+- [x] **4. Lint and the Lint fix.** Behavior 17 and 18. Verify: for each rule one test that finds it and one that does
       not; the fix and its undo; the numbers of the trial on the owner's files.
 - [ ] **5. Design** of the rows of question 2, in the terminal, on a wide window and on a phone. Verify: screenshots.
       **The owner approves before task 6.**
@@ -149,6 +149,12 @@ Each ends with its tests, documents and one commit.
     for an empty one. Without any block left the **Raw pane** shows.
   - An ordered list keeps its first number, and items that move leave their numbers in place. Items after an inserted one
     are not numbered again; Markdown counts them itself.
+- **Task 4.** The owner's files give the numbers of the trial: 43 with a heading that skips a level (120 headings), 2 with
+  a link to a missing anchor. Of all 19,630 it is 678 and 145; the trial had 676 and 145. The fixes, one after another, leave
+  no skipped level in any of them. A check of 10 MB takes 6 ms.
+  - Names are compared without case and without signs beyond ASCII that are no letters: GitHub keeps an unseen part of
+    some emoji in the anchor, which nobody writes.
+  - The marks that can close a heading, as in `### a ###`, stay as they are.
 
 ## Risks
 

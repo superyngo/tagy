@@ -12,6 +12,8 @@ use std::collections::hash_map::{Entry, HashMap};
 use std::collections::HashSet;
 use std::ops::Range;
 
+mod markdown;
+
 /// What the last check found, **Lint** or **Validate**. It names Nodes by id,
 /// so it outlives edits until the next check.
 #[derive(Debug, Default)]
@@ -57,12 +59,14 @@ impl Found {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) enum Fix {
     RenameTag(String),
+    SetLevel(usize),
 }
 
 impl Fix {
     fn of(reason: &Reason) -> Option<Self> {
         match reason {
             Reason::TagCase(start, _) => Some(Self::RenameTag(start.to_ascii_lowercase())),
+            Reason::HeadingSkips(_, before) => Some(Self::SetLevel(before + 1)),
             _ => None,
         }
     }
@@ -294,7 +298,7 @@ impl Lint {
         match doc.format {
             SourceFormat::Xml => {}
             SourceFormat::Html => return Self::of_page(doc),
-            SourceFormat::Markdown => return Self::default(),
+            SourceFormat::Markdown => return Self::of_markdown(doc.nodes),
         }
         let nodes = doc.nodes;
         if let Some((dtd, root)) = schema.dtd() {

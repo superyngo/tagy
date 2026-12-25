@@ -31,7 +31,6 @@ impl Session {
             Intent::Move(..) if self.filter().is_some() => Err(refusal(Reason::EndFilterFirst)),
             Intent::Move(id, direction) => self.move_markdown(id, direction),
             Intent::MoveTo(id, target, position) => self.move_markdown_to(id, target, position),
-            Intent::FixProblem(_) => Err(refusal(Reason::NoFix)),
             _ => unreachable!("no other Intent edits the tree"),
         }
     }

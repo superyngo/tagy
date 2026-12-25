@@ -1,7 +1,10 @@
 //! Markdown through the Session: an edit changes only what it is meant to. A
 //! debug build compares the tree with a new load after each edit.
 
-use tagy_core::{Fold, InsertPosition, Intent, MoveDirection, NodeId, Session, ViewRow};
+use tagy_core::{
+    Fold, InsertPosition, Intent, MoveDirection, NodeId, Problem, Reason, Session, Severity,
+    ViewRow,
+};
 use InsertPosition::{After, Before, Inside};
 use MoveDirection::{Down, Up};
 
@@ -633,6 +636,80 @@ fn a_node_goes_to_another_place() {
         ),
         "change another",
     );
+}
+
+fn problems(text: &str) -> Vec<String> {
+    let mut session = load(text);
+    session.dispatch(Intent::Lint).unwrap();
+    let told = |problem: Problem| {
+        let sign = match problem.severity {
+            Severity::Info => "●",
+            _ => "▲",
+        };
+        let fix = if problem.has_fix { " (fix)" } else { "" };
+        format!("{sign} {}{fix}", problem.message)
+    };
+    session.problems(0..99).into_iter().map(told).collect()
+}
+
+#[test]
+fn a_heading_skips_a_level() {
+    let skips = |level, before| {
+        format!("● this heading of level {level} comes after one of level {before} (fix)")
+    };
+    assert_eq!(problems("# a\n\n### b\n\n#### c\n"), [skips(3, 1)]);
+    // In the order of the document, also inside others.
+    assert_eq!(
+        problems("a\n=\n\n> #### b\n\n- # c\n\n### d\n"),
+        [skips(4, 1), skips(3, 1)]
+    );
+    for fine in [
+        "### a\n",
+        "# a\n\n## b\n\n### c\n\n# d\n",
+        "# a\n\n<!--\n### b\n-->\n",
+        "",
+    ] {
+        assert_eq!(problems(fine), [""; 0], "{fine}");
+    }
+}
+
+#[test]
+fn a_link_to_a_missing_anchor() {
+    let missing =
+        |name: &str| format!("▲ this links to '#{name}', but no heading or ID has that name");
+    assert_eq!(problems("# a\n\n[b](#c)\n"), [missing("c")]);
+    assert_eq!(problems("[b]\n\n# a\n\n[b]: #c\n"), [missing("c")]);
+    assert_eq!(problems("# a\n\n[b](#a-1)\n"), [missing("a-1")]);
+    assert_eq!(problems("# a.b\n\n[b](#a.b)\n"), [missing("a.b")]);
+    for fine in [
+        "[b](#a-b)\n\n# A *b*!\n",
+        "# a\n\n# a\n\n[b](#a) [c](#a-1)\n",
+        "# `a_b` c.d & [e](f) &amp; g\n\n[b](#a_b-cd--e--g)\n",
+        "a b\n===\n\n[b](#A-B)\n",
+        "# 範例 一\n\n[b](#範例-一) [c](#%E7%AF%84%E4%BE%8B-%E4%B8%80)\n",
+        "# ⚙\u{fe0f} a\n\n[b](#-a) [c](#\u{fe0f}-a)\n",
+        "<a name=\"B\"></a>\n\n<div>\n<p ID=c>\n</div>\n\n[b](#b) [c](#c)\n",
+        "[b](#) [c](#top) [d](e#f) `[b](#c)`\n",
+    ] {
+        assert_eq!(problems(fine), [""; 0], "{fine}");
+    }
+}
+
+#[test]
+fn a_lint_fix_sets_the_level() {
+    let text = "# a\n\n> #### b\n\n[c](#d)\n";
+    let mut session = load(text);
+    session.dispatch(Intent::Lint).unwrap();
+    session.dispatch(Intent::FixProblem(0)).unwrap();
+    assert_eq!(session.serialize(), text.replace("####", "##"));
+    let no_fix = session.dispatch(Intent::FixProblem(1)).unwrap_err();
+    assert_eq!(no_fix.reason, Reason::NoFix);
+    session.dispatch(Intent::Undo).unwrap();
+    assert_eq!(session.serialize(), text);
+    let heading = id(&session, "heading level=\"4\"");
+    session.dispatch(Intent::DeleteNode(heading)).unwrap();
+    let gone = session.dispatch(Intent::FixProblem(0)).unwrap_err();
+    assert_eq!(gone.reason, Reason::NoSuchNode);
 }
 
 struct Random(u64);

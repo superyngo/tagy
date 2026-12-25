@@ -201,6 +201,9 @@ fn all() -> Vec<Reason> {
             .into_iter()
             .map(|problem| problem.message),
     );
+    let mut page = Session::load("# a\n\n### [b](#zz)\n", "a.md").expect("opens");
+    page.dispatch(Intent::Lint).expect("checks");
+    all.extend(page.problems(0..9).into_iter().map(|p| p.message));
     let mut session = Session::load(xml, "a.xml").expect("opens");
     let ids: Vec<_> = (session.snapshot(0..99).rows.iter())
         .map(|row| row.id)

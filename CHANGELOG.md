@@ -4,6 +4,7 @@
 
 ### 2026-12-25
 
+- feat(core): check headings and links of Markdown, and fix a skipped level (O64 task 4)
 - feat(core): insert, delete, move, wrap and remark in Markdown (O64 task 3)
 - feat(core): change text, Attributes, Comments and Declarations of Markdown (O64 task 2)
 - feat(core): parse Markdown into the Document tree, not reachable from a host yet (O64 task 1)
