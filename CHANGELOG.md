@@ -4,6 +4,7 @@
 
 ### 2026-12-25
 
+- docs: plan to keep the list of rows between Snapshots (O71)
 - docs: note what differs from the Validate spec, the times in the browsers, and XSD as its own item (Validate plan, task 6)
 - feat: the web page marks what does not fit the DTD of a file (Validate plan, task 5)
 - docs: draw errors on the web page, with two ways for a long message to choose from (Validate plan, task 4)

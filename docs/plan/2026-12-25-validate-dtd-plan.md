@@ -134,7 +134,7 @@ so with the check in it, median:
 | `.plist` | 38-39 ms | 46-50 ms |
 | SVG, an ID in every third **Element** | 52-53 ms | 64-66 ms |
 
-Above 50 ms, so the owner decides before the push. Part of it is not the check: O71.
+Above 50 ms. The owner decided, 2026-12-25: first O71, which makes it faster, then the push.
 
 ## Risks
 
