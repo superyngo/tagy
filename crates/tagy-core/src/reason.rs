@@ -271,8 +271,8 @@ impl Reason {
                 &format!("在 Markdown 裡，「{a}」不能這樣改"),
             ),
             Self::NoNewAttribute => both(
-                "Markdown has no place for a new Attribute",
-                "Markdown 沒有地方可以加上新屬性",
+                "Markdown has no place for this new Attribute, only for info on a code block and title on a link",
+                "Markdown 沒有地方放這個新屬性，只能在程式碼區塊加 info、在連結加 title",
             ),
             Self::BadLevel => both(
                 "the level of a heading is a number from 1 to 6",

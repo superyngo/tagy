@@ -61,7 +61,9 @@ fn another_extension_is_refused() {
     let path = file("note.txt", b"<a/>");
     fails(
         &path,
-        &format!("{path}: only XML and HTML files open for now, such as .xml, .svg and .html"),
+        &format!(
+            "{path}: only XML, HTML and Markdown files open, such as .xml, .svg, .html and .md"
+        ),
     );
 }
 
@@ -85,7 +87,7 @@ fn the_reasons_in_chinese() {
     fails_in(
         "zh-TW",
         &path,
-        &format!("{path}: 目前只能開啟 XML 和 HTML 檔，例如 .xml、.svg 和 .html"),
+        &format!("{path}: 只能開啟 XML、HTML 和 Markdown 檔，例如 .xml、.svg、.html 和 .md"),
     );
     let path = file("zh.xml", b"<a>\n  <b></a>");
     fails_in("zh-TW", &path, &format!("{path}:2:3: <b> 沒有結束標籤"));

@@ -918,7 +918,7 @@ impl Session {
     }
 }
 
-fn attribute<'a>(node: &'a Node, name: &str) -> Option<&'a str> {
+pub(super) fn attribute<'a>(node: &'a Node, name: &str) -> Option<&'a str> {
     match &node.kind {
         NodeKind::Element { attributes, .. } => {
             let found = attributes.iter().find(|(n, _)| n == name);

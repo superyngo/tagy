@@ -903,6 +903,12 @@ fn tree_row(
         from = place.end;
     }
     spans.push(Span::styled(text[from..].to_string(), style));
+    let used: usize = spans.iter().map(Span::width).sum();
+    // At least a letter and the sign that it is cut.
+    if !row.preview.is_empty() && used + 3 <= width {
+        let preview = fit(&row.preview, width - used - 1);
+        spans.push(Span::styled(format!(" {preview}"), palette.dim()));
+    }
     if let Some(selected) = selected {
         let used: usize = spans.iter().map(Span::width).sum();
         spans.push(Span::raw(" ".repeat(width.saturating_sub(used))));
@@ -1747,6 +1753,40 @@ mod tests {
         press(&mut app, &[Char('z')]);
         let rows = screen(&mut app, 80, 14).concat();
         assert_eq!(rows.matches("<P>").count(), 1, "one step each");
+    }
+
+    #[test]
+    fn a_closed_row_of_markdown_shows_its_text() {
+        let page = "# One\n\nTwo *three* four five six seven eight nine\n\n### 四\n";
+        let mut app = app_of("a.md", page, 80, 14);
+        app.check();
+        press(&mut app, &[Down]);
+        let rows = screen(&mut app, 80, 14);
+        let tree: Vec<&str> = (rows[3..6].iter())
+            .map(|row| row.split('│').next().unwrap().trim_end())
+            .collect();
+        assert_eq!(
+            tree,
+            [
+                " ▸ <heading level=\"1\"> One",
+                " ▸ <paragraph> Two three four five six seven eight n…",
+                " ▸ ● <heading level=\"3\"> 四",
+            ]
+        );
+        let buffer = buffer(&mut app, 80, 14);
+        let is_dim = |x, y| buffer[(x, y)].modifier.contains(Modifier::DIM);
+        assert!(!is_dim(3, 3) && is_dim(23, 3) && !is_dim(23, 4));
+
+        press(&mut app, &[Char('p'), Char('m')]);
+        let rows = screen(&mut app, 80, 14).concat();
+        assert!(rows.contains(" ▸ <heading level=\"2\"> 四"), "{rows}");
+        press(&mut app, &[Home, Right]);
+        let rows = screen(&mut app, 80, 14);
+        assert!(
+            rows[3].starts_with(" ▾ <heading level=\"1\">  "),
+            "{rows:#?}"
+        );
+        assert!(rows[4].starts_with("     One  "), "{rows:#?}");
     }
 
     #[test]

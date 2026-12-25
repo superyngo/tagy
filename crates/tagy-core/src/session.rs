@@ -1772,6 +1772,12 @@ impl Session {
         })
     }
 
+    /// Whether one Element holds all others, so that what is inserted at it
+    /// is meant for its inside. Markdown has blocks beside each other.
+    pub fn has_root(&self) -> bool {
+        self.format != SourceFormat::Markdown
+    }
+
     /// What an automatic **Wrap** proposes: empty where only the user knows.
     pub fn wrap_tag(&self) -> &'static str {
         match self.format {
@@ -2644,8 +2650,14 @@ impl Session {
             .iter()
             .map(|row| {
                 let closed = row.fold == Some(Fold::Collapsed);
-                let row = ViewRow::new(row, view::node_of(&self.nodes, all, row));
+                let node = view::node_of(&self.nodes, all, row);
+                let preview = match closed && self.format == SourceFormat::Markdown {
+                    true => crate::syntax::markdown::preview(node),
+                    false => String::new(),
+                };
+                let row = ViewRow::new(row, node);
                 ViewRow {
+                    preview,
                     matches: self.search.places(&row.text),
                     problem: self.lint.severity(row.id, closed),
                     ..row
@@ -2840,7 +2852,7 @@ impl Session {
     /// that is not there yet. `SetAttribute` would change an existing one.
     pub fn check_new_attribute(&self, element: NodeId, name: &str) -> Result<(), Refusal> {
         if self.format == SourceFormat::Markdown {
-            return Err(refusal(Reason::NoNewAttribute));
+            return self.check_new_markdown_attribute(element, name);
         }
         let (_, attributes, ..) = self.attributes_of(element, "SetAttribute")?;
         self.check_attribute(name)?;

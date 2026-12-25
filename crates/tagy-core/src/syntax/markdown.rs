@@ -151,6 +151,60 @@ pub fn prefix_at(text: &str, at: usize) -> String {
         .collect()
 }
 
+/// As much as a wide window can show of a row.
+const PREVIEW: usize = 200;
+
+/// The beginning of the text in `node`, in one line and without the marks.
+pub fn preview(node: &Node) -> String {
+    let mut out = String::new();
+    add_words(node, &mut out, &mut { PREVIEW });
+    out.truncate(out.trim_end().len());
+    out
+}
+
+/// Whether there is room for more; `left` counts the letters.
+fn add_words(node: &Node, out: &mut String, left: &mut usize) -> bool {
+    let space = |out: &mut String| {
+        if !out.is_empty() && !out.ends_with(' ') {
+            out.push(' ');
+        }
+    };
+    match &node.kind {
+        NodeKind::Leaf(LeafKind::Text { content, .. }) => {
+            for c in content.chars() {
+                if *left == 0 {
+                    return false;
+                }
+                *left -= 1;
+                match c.is_whitespace() {
+                    true => space(out),
+                    false => out.push(c),
+                }
+            }
+        }
+        NodeKind::Leaf(_) => {}
+        // `<b>` is a mark too.
+        NodeKind::Element { tag, .. } if tag == "html_inline" => {}
+        NodeKind::Element { tag, .. } => {
+            let is_apart = is_block(tag) || tag == "linebreak";
+            if is_apart {
+                space(out);
+            }
+            if !node
+                .children
+                .iter()
+                .all(|child| add_words(child, out, left))
+            {
+                return false;
+            }
+            if is_apart {
+                space(out);
+            }
+        }
+    }
+    true
+}
+
 /// The mark at the start of an item.
 pub fn mark_of(item: &str) -> &str {
     let end = item.find(['-', '+', '*', '.', ')']).map_or(0, |at| at + 1);

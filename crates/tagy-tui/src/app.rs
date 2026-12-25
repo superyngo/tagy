@@ -862,7 +862,7 @@ impl App {
     /// Element beside it.
     fn open_insert(&mut self, id: NodeId, text: &str) {
         let only_root = self.parent().is_none() && self.several().is_none();
-        let place = if only_root && self.is_element() {
+        let place = if only_root && self.is_element() && self.session.has_root() {
             InsertPosition::Inside
         } else {
             InsertPosition::After
@@ -1564,6 +1564,26 @@ pub mod tests {
         assert_eq!(app.field.as_ref().map(Field::text), Some("span".into()));
         press(&mut app, &[Enter]);
         assert_eq!(app.session.serialize(), "<p><span>a</span></p>");
+    }
+
+    #[test]
+    fn markdown_gets_a_block_after_the_selected_one() {
+        let mut app = app_of("a.md", "# a\n\n```\nb\n```\n", 80, 14);
+        press(&mut app, &[Char('a')]);
+        type_text(&mut app, "c");
+        press(&mut app, &[Enter]);
+        assert_eq!(app.session.serialize(), "# a\n\nc\n\n```\nb\n```\n");
+        // Only what Markdown has a place for can be added.
+        press(&mut app, &[Down, Tab, Char('a')]);
+        type_text(&mut app, "id");
+        press(&mut app, &[Enter]);
+        assert!(error(&app).unwrap().contains("no place for this new"));
+        press(&mut app, &[Esc, Char('a')]);
+        type_text(&mut app, "info");
+        press(&mut app, &[Enter]);
+        type_text(&mut app, "js");
+        press(&mut app, &[Enter]);
+        assert_eq!(app.session.serialize(), "# a\n\nc\n\n```js\nb\n```\n");
     }
 
     #[test]

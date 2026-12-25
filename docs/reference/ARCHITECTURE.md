@@ -235,7 +235,8 @@ No `tagy-tauri` yet — it lands with the plan that first needs it.
   and the selected one (M29): `ExtendSelection` and `SelectTo` set them, `targets` gives them to
   `DeleteNode`, `Wrap`, `Remark`, an insert beside, `copy` and `cut`, and any other Intent that is
   done ends them. The Snapshot gives their number and rows (`Several`), not each ID, so 100,000 of them stay fast.
-  Two Source formats: XML, parsed strictly, and HTML (M34).
+  Three Source formats: XML, parsed strictly, HTML (M34), and Markdown (M35), where a closed row also has a `preview`: the
+  beginning of the text inside. `has_root` tells a host whether an insert at the only top Element goes inside it.
   Intents: `SelectNode`/
   `ToggleCollapse` (read-only, M1); `ExpandAll`/`CollapseAll`/`ExpandLevel`/`CollapseLevel`
   (read-only, M28); `EditText`/`RenameTag`/`SetAttribute`/`RemoveAttribute` (M2);

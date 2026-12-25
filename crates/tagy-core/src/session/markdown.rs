@@ -3,6 +3,7 @@
 //! comes out is parsed, and refused unless it is what was asked for and
 //! nothing else has changed.
 
+use super::markdown_nodes::attribute;
 use super::*;
 use crate::edit::markdown as edit_markdown;
 use crate::syntax::markdown;
@@ -184,13 +185,22 @@ impl Session {
                 "SetAttribute targets an Element".into(),
             )));
         };
-        let Some(index) = attributes.iter().position(|(n, _)| n == name) else {
-            return match value {
-                Some(_) => Err(refusal(Reason::NoNewAttribute)),
-                None => Ok(()),
-            };
+        let mut wanted = attributes.clone();
+        let index = match attributes.iter().position(|(n, _)| n == name) {
+            Some(index) => index,
+            None => {
+                if value.is_some() {
+                    self.check_new_markdown_attribute(id, name)?;
+                }
+                if value.is_none_or(str::is_empty) {
+                    return Ok(());
+                }
+                wanted.push((name.to_string(), String::new()));
+                attributes.len()
+            }
         };
-        if value == Some(&*attributes[index].1) {
+        let old = wanted[index].1.clone();
+        if value == Some(&*old) {
             return Ok(());
         }
         let can_go = matches!(name, "info" | "title");
@@ -202,7 +212,6 @@ impl Session {
             }
             value => value,
         };
-        let mut wanted = attributes.clone();
         match value {
             Some(value) => wanted[index].1 = value.to_string(),
             None => drop(wanted.remove(index)),
@@ -210,7 +219,7 @@ impl Session {
         // Ways to write it; the first that is read as meant is taken.
         let value = value.unwrap_or_default();
         let ways = match (&**tag, name) {
-            ("heading", "level") => vec![self.heading_level(node, &attributes[index].1, value)?],
+            ("heading", "level") => vec![self.heading_level(node, &old, value)?],
             ("code_block", "info") => self.code_info(node, value),
             ("item", "completed") => vec![self.completed(node, value)?],
             ("link" | "image", "destination" | "title") => self.link_part(node, name, value)?,
@@ -241,6 +250,26 @@ impl Session {
             }
         }
         Err(refused.unwrap_or_else(|| refusal(Reason::OtherMarkdown)))
+    }
+
+    /// Only what Markdown has a place for can be added.
+    pub(super) fn check_new_markdown_attribute(
+        &self,
+        id: NodeId,
+        name: &str,
+    ) -> Result<(), Refusal> {
+        let node = node_at(&self.nodes, &self.locate(id)?);
+        if attribute(node, name).is_some() {
+            return Err(refusal(Reason::AttributeHere(name.to_string())));
+        }
+        let text = &self.text[node.span.clone()];
+        match (node.tag(), name) {
+            ("code_block", "info") if text.starts_with(['`', '~']) => Ok(()),
+            ("link", "title") if !text.starts_with('<') => {
+                self.link_part(node, name, "").map(|_| ())
+            }
+            _ => Err(refusal(Reason::NoNewAttribute)),
+        }
     }
 
     fn heading_level(&self, node: &Node, old: &str, new: &str) -> Result<Vec<Splice>, Refusal> {
@@ -355,6 +384,11 @@ impl Session {
         let end = start + address.len();
         let address = start..start + length;
         let title = end - title.len()..end;
+        let before = match (title.is_empty(), length) {
+            (false, _) => "",
+            (true, 0) => "<> ",
+            (true, _) => " ",
+        };
         let written = markdown::escaped(value);
         Ok(match name {
             "destination" => [value.to_string(), written.clone(), format!("<{written}>")]
@@ -362,9 +396,9 @@ impl Session {
                 .into(),
             _ if value.is_empty() => vec![vec![splice(address.end..title.end, "")]],
             _ => [
-                format!("\"{value}\""),
-                format!("'{value}'"),
-                format!("\"{written}\""),
+                format!("{before}\"{value}\""),
+                format!("{before}'{value}'"),
+                format!("{before}\"{written}\""),
             ]
             .map(|way| vec![splice(title.clone(), &way)])
             .into(),

@@ -12,7 +12,7 @@ current architecture in [docs/reference/ARCHITECTURE.md](docs/reference/ARCHITEC
 cargo run --release -p tagy-tui -- file.xml
 ```
 
-Opens an XML or HTML file in the terminal to browse and edit. The file changes only when you save.
+Opens an XML, HTML or Markdown file in the terminal to browse and edit. The file changes only when you save.
 
 | Key | In the tree | In the Detail panel |
 |---|---|---|
@@ -61,6 +61,11 @@ an ID that is not there. `●` is a note: a tag that is no longer part of HTML, 
 
 HTML opens whatever is wrong in it, and the tree shows the tags as written. An edit that would change other tags is
 refused, as a `<div>` in a `<p>`.
+
+Markdown is CommonMark with the tables, task lists, strikethrough and footnotes of GitHub. The tree has the names of
+CommonMark XML, such as `heading` and `item`; a closed row also shows the beginning of its text. tagy writes the marks:
+change `level` and the `#` follow. `●` marks a heading that skips a level, which tagy can fix, and `▲` a link to a heading
+that is not there. Attributes cannot be added, only `info` to a code block and `title` to a link.
 
 An XML file with a DOCTYPE is also checked against its DTD: `✖` marks what the DTD does not allow. The DTD can be inside the
 file, or be Apple's for `.plist` or that of SVG 1.1, which are built in; the terminal also reads one on your computer.

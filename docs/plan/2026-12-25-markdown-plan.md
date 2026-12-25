@@ -107,9 +107,9 @@ Each ends with its tests, documents and one commit.
       another **Node**.
 - [x] **4. Lint and the Lint fix.** Behavior 17 and 18. Verify: for each rule one test that finds it and one that does
       not; the fix and its undo; the numbers of the trial on the owner's files.
-- [ ] **5. Design** of the rows of question 2, in the terminal, on a wide window and on a phone. Verify: screenshots.
+- [x] **5. Design** of the rows of question 2, in the terminal, on a wide window and on a phone. Verify: screenshots.
       **The owner approves before task 6.**
-- [ ] **6. The terminal.** Opens the files; the rows as designed; the new reasons in both languages. Verify: tests, and by
+- [x] **6. The terminal.** Opens the files; the rows as designed; the new reasons in both languages. Verify: tests, and by
       hand in `tmux`.
 - [ ] **7. The web page.** Opening, the installed app, the rows. Verify: tests in Chrome and Firefox.
 - [ ] **8. Finish.** `deno task speed` with 10 MB of Markdown; documents; close O64; then ask for the push.
@@ -155,9 +155,13 @@ Each ends with its tests, documents and one commit.
   - Names are compared without case and without signs beyond ASCII that are no letters: GitHub keeps an unseen part of
     some emoji in the anchor, which nobody writes.
   - The marks that can close a heading, as in `### a ###`, stay as they are.
-- **Task 5, waiting for the owner (2026-12-25).** Drawn: `design/system/pages/14-markdown.tsx`, on a wide window, on a phone
-  and in the terminal, each beside the rows as they are now. Asked with it: may `info` be added to a code block without a
-  language, and `title` to a link without one?
+- **Task 5.** Approved by the owner 2026-12-25. Drawn: `design/system/pages/14-markdown.tsx`, on a wide window, on a phone
+  and in the terminal, each beside the rows as they are now. The owner also changed the answer to
+  question 4: `info` can be added to a code block without one, and `title` to a link. Nothing else can be added.
+- **Task 6.** The core gives a closed row of Markdown its `preview`, up to 200 letters. Tried by hand in `tmux`: opening, the
+  Lint fix, `info` for a code block, moving, the text and back, saving and undoing to the same bytes.
+  - `a` on a block at the top proposed "inside" it, as for the root of XML; Markdown refuses that nearly always. It now
+    proposes "after". `Tab` still changes it.
 
 ## Risks
 

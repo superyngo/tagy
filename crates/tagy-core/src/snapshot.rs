@@ -168,6 +168,9 @@ pub struct ViewRow {
     pub depth: u32,
     pub kind: ViewRowKind,
     pub text: String,
+    /// The beginning of the text inside a closed Element of Markdown, in one
+    /// line; else empty.
+    pub preview: String,
     /// Where in `text` the searched text is. Empty on a **Match** whose
     /// **Trailing comment** has it.
     pub matches: Vec<Range<usize>>,
@@ -261,6 +264,7 @@ impl ViewRow {
             depth: row.depth,
             kind,
             text: search::row_text(node),
+            preview: String::new(),
             matches: Vec::new(),
             fold: row.fold,
             problem: None,

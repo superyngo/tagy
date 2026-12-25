@@ -102,6 +102,27 @@ fn a_line_of_text_starts_closed() {
 }
 
 #[test]
+fn a_closed_row_shows_the_beginning_of_its_text() {
+    let page = "# *a* `b`<i>c</i>\n\nd\n  e  \nf<!-- g -->\n\n- h\n- i\n\n```\nj\n  k\n```\n\n![l](m)\n\n***\n";
+    let mut session = Session::load(page, "x.md").unwrap();
+    let list = id(&session, "list type=\"bullet\" tight=\"true\"");
+    session.dispatch(Intent::ToggleCollapse(list)).unwrap();
+    let previews = |session: &Session| -> Vec<String> {
+        rows(session).into_iter().map(|row| row.preview).collect()
+    };
+    assert_eq!(previews(&session), ["a bc", "d e f", "h i", "j k", "l", ""]);
+    // An open one has its text in the rows below.
+    open_all(&mut session);
+    assert!(previews(&session).iter().all(String::is_empty));
+
+    let long = Session::load(&"é ".repeat(5000), "x.md").unwrap();
+    assert_eq!(previews(&long)[0].chars().count(), 199);
+    let mut html = Session::load("<p>a</p>", "x.html").unwrap();
+    html.dispatch(Intent::CollapseAll).unwrap();
+    assert_eq!(previews(&html), [""]);
+}
+
+#[test]
 fn a_text_changes_without_its_marks() {
     assert_eq!(edit("# a *b*\n", "b", text("c")), ok("# a *c*\n"));
     assert_eq!(edit("a\nb\n", "a\nb", text("a\nc\nd")), ok("a\nc\nd\n"));
@@ -189,6 +210,15 @@ fn attributes_change_the_marks() {
         "change another",
     );
 
+    assert_eq!(
+        edit("> ~~~\n> a\n> ~~~\n", "code_block", set("info", "js")),
+        ok("> ~~~js\n> a\n> ~~~\n")
+    );
+    refused(
+        edit("    a\n", "code_block", set("info", "js")),
+        "new Attribute",
+    );
+
     let task = "item completed=\"false\"";
     assert_eq!(
         edit("- [ ] a\n", task, set("completed", "true")),
@@ -270,7 +300,25 @@ fn links_lead_elsewhere() {
         edit("[a]\n\n[a]: b\n", link, set("destination", "c")),
         "in the link definition",
     );
-    refused(edit("[a](b)", link, set("title", "c")), "new Attribute");
+    assert_eq!(edit("[a](b)", link, set("title", "c")), ok("[a](b \"c\")"));
+    assert_eq!(
+        edit("[a]( b )", link, set("title", "\"c\"")),
+        ok("[a]( b '\"c\"' )")
+    );
+    assert_eq!(
+        edit("[a]()", "link destination=\"\"", set("title", "c")),
+        ok("[a](<> \"c\")")
+    );
+    assert_eq!(edit("[a](b)", link, set("title", "")), ok("[a](b)"));
+    refused(
+        edit("[a]\n\n[a]: b\n", link, set("title", "c")),
+        "in the link definition",
+    );
+    refused(edit("[a](b)", link, set("id", "c")), "new Attribute");
+    refused(
+        edit("<ab:c>", "link destination=\"ab:c\"", set("title", "c")),
+        "new Attribute",
+    );
 }
 
 #[test]
