@@ -699,6 +699,51 @@ for (const name of Object.keys(BROWSERS) as Name[]) {
         await page.close();
       });
 
+      await t.step("Markdown: the text of closed rows, fixed, changed, and saved as it was", async () => {
+        const page = await visit(browser);
+        const before = "# One\n\nTwo *three*\nfour\n\n### Five\n\n- [ ] six\n\n```\n<b>\n```\n";
+        await open(page, await onDisk("page.md", before));
+        await waitStatus(page, "opened page.md");
+        await page.waitForFunction(() => document.querySelector("[role=tree]")!.textContent!.includes("●"));
+        assert.deepEqual(await rows(page), [
+          '*▸<heading level="1"> One',
+          "▸<paragraph> Two three four",
+          '▸●<heading level="3"> Five',
+          '▾<list type="bullet" tight="true">',
+          '▸<item completed="false"> six',
+          "▸<code_block> <b>",
+        ]);
+        await press(page, "ArrowRight", "p", "m");
+        assert.deepEqual((await rows(page)).slice(0, 4), [
+          '▾<heading level="1">',
+          "One",
+          "▸<paragraph> Two three four",
+          '*▸<heading level="2"> Five',
+        ]);
+        // What is inserted goes after the block, not into it.
+        await press(page, "Escape", "a");
+        await type(page, "new");
+        await press(page, "Enter");
+        const fixed = before.replace("###", "##");
+        assert.equal(await saved(page, "page.md"), fixed.replace("Five\n", "Five\n\nnew\n"));
+        await press(page, "z", "End", "Tab", "a");
+        await type(page, "info");
+        await press(page, "Enter");
+        await type(page, "html");
+        await press(page, "Enter");
+        assert.equal(await saved(page, "page.md"), fixed.replace("```\n<", "```html\n<"));
+        await press(page, "Escape", "z", "z");
+        assert.equal(await saved(page, "page.md"), before);
+
+        // A long text is cut where the row ends.
+        await page.setViewport({ width: 360, height: 640 });
+        await open(page, await onDisk("long.md", `${"word ".repeat(100)}\n`));
+        await waitStatus(page, "opened long.md");
+        const ends = await page.$eval("[role=treeitem]", (row) => row.getBoundingClientRect().right <= innerWidth);
+        assert(ends);
+        await page.close();
+      });
+
       await t.step("a press and marked text outlive a check", async () => {
         const page = await visit(browser);
         await open(page, await onDisk("press.xml", '<r>\n  <a id="x"/>\n  <b id="x"/>\n</r>\n'));
@@ -1307,7 +1352,7 @@ for (const name of Object.keys(BROWSERS) as Name[]) {
         await open(page, await onDisk("latin.xml", new Uint8Array([60, 114, 62, 233, 60, 47, 114, 62])));
         await waitStatus(page, "not a UTF-8 file");
         await open(page, await onDisk("a.txt", "<r/>"));
-        await waitStatus(page, "only XML and HTML files");
+        await waitStatus(page, "only XML, HTML and Markdown files");
         // The start page is still there.
         await click(page, "Try an example");
         await waitStatus(page, "opened example.xml");
@@ -1494,7 +1539,7 @@ async function inChinese(t: Deno.TestContext, browser: Browser): Promise<void> {
     const page = await start();
     await isHere(page, "試用範例");
     assert.equal(await page.evaluate(() => document.documentElement.lang), "zh-TW");
-    assert.doesNotMatch(await words(page), /\b(?!XML|HTML)[a-z]{2,}/i);
+    assert.doesNotMatch(await words(page), /\b(?!XML|HTML|Markdown)[a-z]{2,}/i);
     await click(page, "試用範例");
     await waitStatus(page, "已開啟 example.xml");
     // Every word left is markup, a name or a key.
@@ -1800,7 +1845,10 @@ async function chromeOnly(t: Deno.TestContext, browser: Browser): Promise<void> 
 
     const { errors: complaints, data } = await client.send("Page.getAppManifest");
     assert.deepEqual(complaints, []);
-    assert.match(data!, /"file_handlers".*"\.xml","\.svg".*"text\/html":\["\.html","\.htm"\]/);
+    assert.match(
+      data!,
+      /"file_handlers".*"\.xml","\.svg".*"text\/html":\["\.html","\.htm"\],"text\/markdown":\["\.md","\.markdown"\]/,
+    );
     const { installabilityErrors } = await client.send("Page.getInstallabilityErrors");
     assert.deepEqual(installabilityErrors, []);
     await page.close();

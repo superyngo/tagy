@@ -30,6 +30,12 @@ pub fn html_files() -> Vec<String> {
     tagy_core::HTML_FILES.map(String::from).into()
 }
 
+/// Those that open as Markdown.
+#[wasm_bindgen(js_name = markdownFiles)]
+pub fn markdown_files() -> Vec<String> {
+    tagy_core::MARKDOWN_FILES.map(String::from).into()
+}
+
 #[wasm_bindgen]
 pub struct Session {
     core: tagy_core::Session,
@@ -136,6 +142,13 @@ impl Session {
     pub fn check_new_attribute(&self, id: JsValue, name: &str) -> Answer {
         let id: NodeId = from_value(id)?;
         self.refused(self.core.check_new_attribute(id, name))
+    }
+
+    /// Whether what is inserted at the only Element at the top is meant for
+    /// its inside.
+    #[wasm_bindgen(js_name = hasRoot)]
+    pub fn has_root(&self) -> bool {
+        self.core.has_root()
     }
 
     /// What to propose as the tag of a **Wrap** that the user did not ask for.

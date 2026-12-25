@@ -666,7 +666,7 @@ function editPart(part: Part): void {
 /** After the selected Node; inside the root Element, which can have no Element beside it. */
 function insert(markup: string): void {
   const { breadcrumb, detail: { body } } = snapshot!.selection!;
-  const inside = breadcrumb.length === 1 && "Element" in body && !several();
+  const inside = breadcrumb.length === 1 && "Element" in body && !several() && session!.hasRoot();
   openField({ Insert: inside ? "Inside" : "After" }, null, markup);
 }
 

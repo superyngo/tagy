@@ -146,6 +146,15 @@ Deno.test("tags that differ in case have a fix", () => {
   assert.equal(saved(session), `<!doctype html><div>${WIDE}</div>`);
 });
 
+Deno.test("a closed row of Markdown has its text", () => {
+  const session = open(encode(`# ${WIDE} *${ASTRAL}*\n\n### b\n`), "a.md");
+  assert.equal(session.hasRoot(), false);
+  assert.deepEqual(look(session).rows.map((row) => row.preview), [`${WIDE} ${ASTRAL}`, "b"]);
+  send(session, "Lint");
+  send(session, { FixProblem: 0 });
+  assert.equal(saved(session), `# ${WIDE} *${ASTRAL}*\n\n## b\n`);
+});
+
 Deno.test("the files of a DTD are asked for", () => {
   const session = load(`<!DOCTYPE r SYSTEM "${WIDE}.dtd"><r/>`);
   send(session, "Lint");

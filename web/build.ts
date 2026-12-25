@@ -43,9 +43,9 @@ if (!pack.success) Deno.exit(1);
 const wasm = await Deno.readFile(here("../crates/tagy-ffi/pkg/tagy_ffi_bg.wasm"));
 const core = await named("tagy_ffi", wasm, "wasm");
 await write(core, wasm);
-const { htmlFiles, initSync, xmlFiles } = await import("../crates/tagy-ffi/pkg/tagy_ffi.js");
+const { htmlFiles, initSync, markdownFiles, xmlFiles } = await import("../crates/tagy-ffi/pkg/tagy_ffi.js");
 initSync({ module: wasm });
-const opened = { "application/xml": xmlFiles(), "text/html": htmlFiles() };
+const opened = { "application/xml": xmlFiles(), "text/html": htmlFiles(), "text/markdown": markdownFiles() };
 
 // `+` when there are changes after that commit.
 const commit = git("describe", "--always", "--exclude=*", "--abbrev=7", "--dirty=+");
@@ -104,7 +104,7 @@ async function image(name: string): Promise<string> {
 const manifest = JSON.stringify({
   id: "./",
   name: "tagy",
-  description: "A tree editor for XML and HTML files.",
+  description: "A tree editor for XML, HTML and Markdown files.",
   start_url: "./",
   scope: "./",
   display: "standalone",

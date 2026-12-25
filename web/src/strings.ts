@@ -78,7 +78,7 @@ const ENGLISH = {
   hideComments: "Hide comments",
   notSearched: "nothing searched for yet: / searches",
 
-  dropHere: "Drop an XML or HTML file here",
+  dropHere: "Drop an XML, HTML or Markdown file here",
   dropToOpen: "Drop to open",
   openFile: "Open a file",
   example: "Try an example",
@@ -87,7 +87,7 @@ const ENGLISH = {
   opening: (name: string) => `opening ${name}…`,
   opened: (name: string) => `opened ${name}`,
   notOpened: (name: string, reason: string) => `${name} was not opened: ${reason}`,
-  UnrecognizedExtension: "only XML and HTML files open for now, such as .xml, .svg and .html",
+  UnrecognizedExtension: "only XML, HTML and Markdown files open, such as .xml, .svg, .html and .md",
   NotUtf8: "it is not a UTF-8 file",
 
   view: "View",
@@ -229,7 +229,7 @@ const CHINESE: Texts = {
   hideComments: "隱藏註解",
   notSearched: "還沒有搜尋：按 / 搜尋",
 
-  dropHere: "把 XML 或 HTML 檔案拖到這裡",
+  dropHere: "把 XML、HTML 或 Markdown 檔案拖到這裡",
   dropToOpen: "放開即可開啟",
   openFile: "開啟檔案",
   example: "試用範例",
@@ -238,7 +238,7 @@ const CHINESE: Texts = {
   opening: (name) => `正在開啟 ${name}…`,
   opened: (name) => `已開啟 ${name}`,
   notOpened: (name, reason) => `沒有開啟 ${name}：${reason}`,
-  UnrecognizedExtension: "目前只能開啟 XML 和 HTML 檔，例如 .xml、.svg 和 .html",
+  UnrecognizedExtension: "只能開啟 XML、HTML 和 Markdown 檔，例如 .xml、.svg、.html 和 .md",
   NotUtf8: "不是 UTF-8 檔案",
 
   view: "檢視",

@@ -17,6 +17,8 @@ export interface Session {
   /** Takes the Node out, with its comments, and gives their text. */
   cut(id: NodeId): string | Refusal;
   checkNewAttribute(id: NodeId, name: string): Refusal | null;
+  /** Whether what is inserted at the only Element at the top is meant for its inside. */
+  hasRoot(): boolean;
   /** What to propose as the tag of a Wrap that the user did not ask for; empty when there is nothing. */
   wrapTag(): string;
   usesCrlf(): boolean;

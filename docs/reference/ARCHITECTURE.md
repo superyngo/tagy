@@ -414,7 +414,7 @@ Uses only the public **Session** interface and keeps no copy of document state.
   says something else. `check` answers each **Resource request** with `NoFiles`: a page has only the opened file. An entry with a **Lint fix**
   has **Fix** at its end (M34); by a click there or `m`, `fixProblem` checks again first when a check is due, and does
   nothing when the entry is then of another **Node**.
-- `src/files.ts`: opening and saving, XML and HTML. With a handle (Chromium, and only over https or on the same
+- `src/files.ts`: opening and saving, XML, HTML and Markdown. With a handle (Chromium, and only over https or on the same
   computer) the file itself is written, after comparing its time and size; else Save is a download.
   `launched` gives the file that an installed tagy was started with, from the file manager (Chromium only).
 - `src/field.ts`: the one box that is typed in, in the **Detail panel**. A press elsewhere keeps what

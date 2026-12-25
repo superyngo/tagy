@@ -111,7 +111,7 @@ Each ends with its tests, documents and one commit.
       **The owner approves before task 6.**
 - [x] **6. The terminal.** Opens the files; the rows as designed; the new reasons in both languages. Verify: tests, and by
       hand in `tmux`.
-- [ ] **7. The web page.** Opening, the installed app, the rows. Verify: tests in Chrome and Firefox.
+- [x] **7. The web page.** Opening, the installed app, the rows. Verify: tests in Chrome and Firefox.
 - [ ] **8. Finish.** `deno task speed` with 10 MB of Markdown; documents; close O64; then ask for the push.
 
 ## Results
@@ -162,6 +162,8 @@ Each ends with its tests, documents and one commit.
   Lint fix, `info` for a code block, moving, the text and back, saving and undoing to the same bytes.
   - `a` on a block at the top proposed "inside" it, as for the root of XML; Markdown refuses that nearly always. It now
     proposes "after". `Tab` still changes it.
+- **Task 7.** Opening by button, by drop and from the file manager; the rows as drawn; an insert goes after a block here too.
+  The tests in Chrome and Firefox open, fix, insert, add `info`, save and undo to the same bytes.
 
 ## Risks
 

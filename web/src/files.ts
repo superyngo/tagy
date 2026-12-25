@@ -33,8 +33,8 @@ interface DroppedItem extends DataTransferItem {
 }
 const chromium = globalThis as unknown as Chromium;
 /** The ends of the names of files that open, by type; build.ts puts them here, from the core. */
-declare const FILES: { "application/xml": string[]; "text/html": string[] };
-const TYPES = { types: [{ description: "XML, HTML", accept: FILES }] };
+declare const FILES: { "application/xml": string[]; "text/html": string[]; "text/markdown": string[] };
+const TYPES = { types: [{ description: "XML, HTML, Markdown", accept: FILES }] };
 
 const wasCancelled = (error: unknown) => error instanceof DOMException && error.name === "AbortError";
 
@@ -141,8 +141,8 @@ export class OpenFile {
 const stampOf = (file: File): Stamp => ({ modified: file.lastModified, size: file.size });
 
 export function download(name: string, bytes: Uint8Array): void {
-  const isHtml = FILES["text/html"].some((end) => name.toLowerCase().endsWith(end));
-  const type = isHtml ? "text/html" : "application/xml";
+  const isOf = ([, ends]: [string, string[]]) => ends.some((end) => name.toLowerCase().endsWith(end));
+  const type = Object.entries(FILES).find(isOf)?.[0] ?? "application/xml";
   const url = URL.createObjectURL(new Blob([bytes as Uint8Array<ArrayBuffer>], { type }));
   const link = document.createElement("a");
   link.href = url;

@@ -173,6 +173,7 @@ function drawRow(row: ViewRow, selected: boolean, current: boolean): HTMLElement
     at = end;
   }
   text.append(shows(shown.slice(at)), after);
+  if (row.preview) text.append(el("span", { class: "text-muted" }, ` ${row.preview}`));
   const element = el(
     "div",
     {

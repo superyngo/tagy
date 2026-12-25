@@ -86,6 +86,8 @@ export interface ViewRow {
   depth: number;
   kind: ViewRowKind;
   text: string;
+  /** The beginning of the text inside a closed Element of Markdown; else empty. */
+  preview: string;
   matches: Range[];
   fold: "Expanded" | "Collapsed" | null;
   problem: Severity | null;
