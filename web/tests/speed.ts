@@ -53,6 +53,19 @@ for (let length = 0; length < 10_000_000; length += sections.at(-1)!.length) {
 const html = `<!DOCTYPE html>\n<html><head><title>Big</title></head><body>\n${"<DIV>a</div>\n".repeat(50)}` +
   `${sections.join("")}</body></html>\n`;
 
+/** 10 MB of Markdown, with about as many rows as the same length of real files: one for 20 letters. */
+const parts: string[] = [];
+for (let length = 0; length < 10_000_000; length += parts.at(-1)!.length) {
+  const at = parts.length;
+  parts.push(
+    `# Part ${at} 範例\n\nSome *words* in a line of the length that people write, up to here,\n` +
+      `and then goes on with [a link](#part-${at}-範例) to its own heading.\n\n` +
+      // Headings with a fix, more than are used up here.
+      `${at < 50 ? "###" : "##"} More\n\n- [ ] one\n- two\n  - three\n\n> four\n\n\`\`\`js\nfive()\n\`\`\`\n\n`,
+  );
+}
+const markdown = parts.join("");
+
 const server = serve(0, "127.0.0.1");
 const downloads = await Deno.makeTempDir({ prefix: "tagy-web-speed-" });
 let missed = false;
@@ -236,6 +249,44 @@ for (const name of Object.keys(BROWSERS) as Name[]) {
     on,
   );
   await on.close();
+  const noted = await browser.newPage();
+  await noted.goto(`http://127.0.0.1:${server.addr.port}/`);
+  await noted.waitForSelector("text/Try an example");
+  report("Markdown: opening", [await openIn(noted, markdown, "big.md")], OPENING);
+  await measure(
+    [["Markdown: check, then open", "Escape", "J", "p"], ["Markdown: fix a Problem", "Home", "m"]],
+    ACTION,
+    noted,
+  );
+  await act(noted, "Escape");
+  await act(noted, "/");
+  await act(noted, `text=Part ${parts.length >> 1} `);
+  for (const key of ["Enter", "Escape"]) await act(noted, key);
+  await measure(
+    [
+      ["Markdown: change a text", "Enter", "text=x", "Enter"],
+      ["Markdown: undo", "z"],
+    ],
+    ACTION,
+    noted,
+  );
+  // From the text to its heading.
+  await act(noted, "ArrowLeft");
+  await measure(
+    [
+      ["Markdown: insert", "a", "text=y", "Enter"],
+      ["Markdown: undo the insert", "z"],
+      ["Markdown: move down", "J"],
+      ["Markdown: move up", "K"],
+      ["Markdown: to a comment", "r"],
+      ["Markdown: and back", "r"],
+      ["Markdown: delete", "d"],
+      ["Markdown: undo the delete", "z"],
+    ],
+    ACTION,
+    noted,
+  );
+  await noted.close();
   await browser.close();
 }
 await server.shutdown();

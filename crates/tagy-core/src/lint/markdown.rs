@@ -16,6 +16,9 @@ struct Walk<'a> {
     level: Option<usize>,
     /// How many headings have which name.
     names: HashMap<String, usize>,
+    /// The name of the last one, for its memory.
+    name: String,
+    /// What HTML names.
     anchors: HashSet<String>,
     /// Which Element links to which place in the document.
     links: Vec<(u32, &'a str)>,
@@ -25,13 +28,14 @@ impl Lint {
     pub(super) fn of_markdown(nodes: &[Node]) -> Self {
         let mut walk = Walk::default();
         walk.siblings(nodes, None);
+        let missing: Vec<_> = (walk.links.iter())
+            .filter(|(_, target)| !walk.has(&key(&html::fragment(target))))
+            .collect();
         let mut found = walk.found;
-        for (element, target) in walk.links {
-            if !walk.anchors.contains(&key(&html::fragment(target))) {
-                let node = walk.elements[element as usize].0;
-                let reason = Reason::NoHeading(target.into());
-                found.push((element, Found::new(node, Severity::Warning, reason)));
-            }
+        for &&(element, target) in &missing {
+            let node = walk.elements[element as usize].0;
+            let reason = Reason::NoHeading(target.into());
+            found.push((element, Found::new(node, Severity::Warning, reason)));
         }
         found.sort_by_key(|(element, _)| *element);
         let mut lint = Self::default();
@@ -88,19 +92,25 @@ impl<'a> Walk<'a> {
         }
     }
 
-    /// The anchor that GitHub gives a heading.
+    /// Counts the name that GitHub gives a heading.
     fn heading(&mut self, node: &Node) {
-        let mut text = String::new();
-        words(&node.children, &mut text);
+        self.name.clear();
+        words(&node.children, &mut self.name);
         let is_kept = |c: &char| !c.is_ascii() || c.is_ascii_alphanumeric() || " -_".contains(*c);
-        let name: String = text.chars().filter(is_kept).collect();
-        let name = key(&name.trim().replace(' ', "-"));
-        let count = self.names.entry(name.clone()).or_default();
-        self.anchors.insert(match *count {
-            0 => name,
-            count => format!("{name}-{count}"),
-        });
-        *count += 1;
+        let name = self.name.trim().chars().filter(is_kept);
+        let name = key_of(name.map(|c| if c == ' ' { '-' } else { c }));
+        *self.names.entry(name).or_default() += 1;
+    }
+
+    /// Whether something has this name. The second heading `a` is `a-1`.
+    fn has(&self, name: &str) -> bool {
+        let is_repeated = || {
+            let (name, nth) = name.rsplit_once('-')?;
+            let count = *self.names.get(name)?;
+            let is_there = nth.parse().is_ok_and(|n: usize| 0 < n && n < count);
+            (is_there && !nth.starts_with(['0', '+'])).then_some(())
+        };
+        self.names.contains_key(name) || self.anchors.contains(name) || is_repeated().is_some()
     }
 
     /// The anchors in `text`, which is HTML.
@@ -162,9 +172,17 @@ fn words(nodes: &[Node], out: &mut String) {
 /// `name` for comparing: without case, and without the signs beyond ASCII that
 /// are no letter, such as emoji. Of these GitHub keeps parts nobody sees.
 fn key(name: &str) -> String {
-    let is_kept = |c: &char| c.is_ascii() || c.is_alphanumeric();
-    name.chars()
-        .filter(is_kept)
-        .flat_map(char::to_lowercase)
-        .collect()
+    key_of(name.chars())
+}
+
+fn key_of(name: impl Iterator<Item = char>) -> String {
+    let mut key = String::new();
+    for c in name {
+        if c.is_ascii() {
+            key.push(c.to_ascii_lowercase());
+        } else if c.is_alphanumeric() {
+            key.extend(c.to_lowercase());
+        }
+    }
+    key
 }

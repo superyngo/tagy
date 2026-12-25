@@ -4,6 +4,7 @@
 
 ### 2026-12-25
 
+- perf: time Markdown too, check headings faster, and close Markdown (O64 task 8)
 - feat: the web page opens Markdown and shows the text of closed rows (O64 task 7)
 - feat(tui): open Markdown, show the text of closed rows, and add `info` and `title` (O64 task 6)
 - design: the text of closed rows in Markdown (O64 task 5)

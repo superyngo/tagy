@@ -112,7 +112,7 @@ Each ends with its tests, documents and one commit.
 - [x] **6. The terminal.** Opens the files; the rows as designed; the new reasons in both languages. Verify: tests, and by
       hand in `tmux`.
 - [x] **7. The web page.** Opening, the installed app, the rows. Verify: tests in Chrome and Firefox.
-- [ ] **8. Finish.** `deno task speed` with 10 MB of Markdown; documents; close O64; then ask for the push.
+- [x] **8. Finish.** `deno task speed` with 10 MB of Markdown; documents; close O64; then ask for the push.
 
 ## Results
 
@@ -164,6 +164,13 @@ Each ends with its tests, documents and one commit.
     proposes "after". `Tab` still changes it.
 - **Task 7.** Opening by button, by drop and from the file manager; the rows as drawn; an insert goes after a block here too.
   The tests in Chrome and Firefox open, fix, insert, add `info`, save and undo to the same bytes.
+- **Task 8.** `deno task speed` with 10 MB of Markdown, medians in Chrome and Firefox: opening 392 and 370 ms, most actions 19
+  to 33 ms, a check 40 ms. XML and HTML are as fast as before.
+  - The check itself took 75 ms (native) in a file with 138,000 headings, and now takes 43.
+  - Above 50 ms, for the owner to decide: a **Lint fix**, 66 and 68 ms, as it checks the whole file and edits it; changing a
+    link definition, about 130 ms (native), as it can change links anywhere; an edit in one list that fills the file, about
+    240 ms (native), as the whole list is parsed again.
+  - The wasm is 1,608 KB now, 376 KB with Brotli; before Markdown 1,179 and 258 KB.
 
 ## Risks
 

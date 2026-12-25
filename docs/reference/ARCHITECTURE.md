@@ -546,6 +546,6 @@ Uses only the public **Session** interface and keeps no copy of document state.
   keys and clicks. The browser's own windows (choosing a file, allowing to write to it) cannot be
   driven, so writing is tested with a file in Chrome's own storage.
 - `web/tests/strings_test.ts`: every text of the page differs between the languages and names the same things.
-- `web/tests/speed.ts`: `deno task speed`, not part of the tests. It times each kind of action with 10 MB of XML and
-  of HTML in both browsers, from the key or click to the drawn window, and fails when a median is above the
+- `web/tests/speed.ts`: `deno task speed`, not part of the tests. It times each kind of action with 10 MB of XML,
+  of HTML and of Markdown in both browsers, from the key or click to the drawn window, and fails when a median is above the
   goals of the spec.

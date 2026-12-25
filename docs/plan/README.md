@@ -8,9 +8,7 @@ Older Done rows archive to [BACKLOG-done.md](BACKLOG-done.md).
 
 ## In progress
 
-| Date | Document | Status |
-|---|---|---|
-| 2026-12-25 | [tagy-core M35: Markdown](2026-12-25-markdown-plan.md) | In progress, approved 2026-12-25 |
+None.
 
 ## Landed
 
@@ -55,3 +53,4 @@ Older Done rows archive to [BACKLOG-done.md](BACKLOG-done.md).
 | 2026-12-25 | [tagy-core M32: Validate against a DTD](2026-12-25-validate-dtd-plan.md) | Done |
 | 2026-12-25 | [tagy-core M33: Keep the list of rows between Snapshots](2026-12-25-kept-rows-plan.md) | Done |
 | 2026-12-25 | [tagy-core M34: HTML](2026-12-25-html-plan.md) | Done |
+| 2026-12-25 | [tagy-core M35: Markdown](2026-12-25-markdown-plan.md) | Done |

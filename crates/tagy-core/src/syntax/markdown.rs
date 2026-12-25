@@ -18,23 +18,6 @@ const OPTIONS: Options = Options::ENABLE_TABLES
     .union(Options::ENABLE_TASKLISTS)
     .union(Options::ENABLE_FOOTNOTES);
 
-/// The Elements that stand on their own lines.
-const BLOCKS: &[&str] = &[
-    "block_quote",
-    "code_block",
-    "footnote_definition",
-    "heading",
-    "html_block",
-    "item",
-    "list",
-    "paragraph",
-    "table",
-    "table_cell",
-    "table_header",
-    "table_row",
-    "thematic_break",
-];
-
 /// The Nodes of `text`, and the next never-yet-used id.
 pub fn parse(text: &str) -> (Vec<Node>, u32) {
     let mut nodes = parse_at(
@@ -282,7 +265,22 @@ pub fn unquoted(block: &str) -> String {
 
 /// Whether it is the tag of an Element on its own lines.
 pub fn is_block(tag: &str) -> bool {
-    BLOCKS.contains(&tag)
+    matches!(
+        tag,
+        "block_quote"
+            | "code_block"
+            | "footnote_definition"
+            | "heading"
+            | "html_block"
+            | "item"
+            | "list"
+            | "paragraph"
+            | "table"
+            | "table_cell"
+            | "table_header"
+            | "table_row"
+            | "thematic_break"
+    )
 }
 
 /// Whether blocks stand in it.
@@ -300,11 +298,11 @@ pub fn is_inline(node: &Node) -> bool {
 
 /// Whether `node` holds only text and marks inside a line.
 pub fn is_line(node: &Node) -> bool {
-    let is_block = |child: &Node| match &child.kind {
-        NodeKind::Element { tag, .. } => BLOCKS.contains(&&**tag),
+    let is_own = |child: &Node| match &child.kind {
+        NodeKind::Element { tag, .. } => is_block(tag),
         NodeKind::Leaf(_) => false,
     };
-    matches!(node.kind, NodeKind::Element { .. }) && !node.children.iter().any(is_block)
+    matches!(node.kind, NodeKind::Element { .. }) && !node.children.iter().any(is_own)
 }
 
 fn number(nodes: &mut [Node], next_id: &mut u32) {
