@@ -4,6 +4,7 @@ import {
   AppWindow,
   Breadcrumb,
   DetailField,
+  FixButton,
   GhostRow,
   ProblemRow,
   Region,
@@ -174,6 +175,66 @@ function NoDtd(props: { phone?: boolean; whole?: boolean }): Markup {
   );
 }
 
+/// A page with two Problems that tagy can fix. `inTitle`: one button, for the chosen entry.
+function Fixable(props: { phone?: boolean; inTitle?: boolean; other?: boolean }): Markup {
+  const own = !props.inTitle;
+  const chosen = (at: boolean) => at ? "selected" : undefined;
+  return (
+    <AppWindow width={props.phone ? 360 : 620} height={360}>
+      <Header file="index.html" view="tree" />
+      <Breadcrumb path={props.other ? ["html", "body", "center"] : ["html", "body", "DIV"]} />
+      <Region title="Document tree" end={<TreeButtons />} grow>
+        <SearchBar query="" matchIndex={0} matchCount={0} />
+        <TreeRow depth={0} label="<html>" state="default" disclosure="expanded" />
+        <TreeRow depth={1} label="<body>" state="default" disclosure="expanded" />
+        <TreeRow
+          depth={2}
+          label='<DIV class="card">'
+          state={props.other ? "default" : "selected"}
+          disclosure="collapsed"
+          severity="info"
+          menu={!props.other}
+        />
+        <TreeRow
+          depth={2}
+          label="<center>"
+          state={props.other ? "selected" : "default"}
+          disclosure="collapsed"
+          severity="info"
+          menu={props.other}
+        />
+        <TreeRow depth={2} label="<P>" state="default" disclosure="collapsed" severity="info" />
+      </Region>
+      <div class="shrink-0 border-t border-border">
+        <Region
+          title="Problems"
+          end={
+            <>
+              {props.inTitle ? <FixButton off={props.other} /> : null}
+              <span>{props.other ? "2/3" : "1/3"}</span>
+              <span>✕</span>
+            </>
+          }
+        >
+          <ProblemRow
+            severity="info"
+            message="<DIV> and </div> differ in upper and lower case"
+            state={chosen(!props.other)}
+            fix={own}
+          />
+          <ProblemRow
+            severity="info"
+            message="<center> is no longer part of HTML"
+            state={chosen(props.other ?? false)}
+          />
+          <ProblemRow severity="info" message="<P> and </p> differ in upper and lower case" fix={own} />
+        </Region>
+      </div>
+      <StatusRow problems={3} worst="info" open />
+    </AppWindow>
+  );
+}
+
 export default function ProblemsPage(): Markup {
   return (
     <Page
@@ -259,6 +320,33 @@ export default function ProblemsPage(): Markup {
             caption="When the chosen entry is cut, the bottom row has it whole, on more lines if needed."
           >
             <NoDtd phone whole />
+          </Figure>
+        </Row>
+      </Section>
+      <Section
+        title="A Problem that tagy can fix"
+        description="So far one kind: a start and an end tag that differ in case. Both are then written in lower case. The key m does the same, and Undo takes it back. Two places for the button, to choose from."
+      >
+        <Row columns={2}>
+          <Figure
+            title="A. At the end of the entry (recommended)"
+            caption="It shows at once which ones can be fixed, and fixes any with one click. Entries without a fix stay as they are."
+          >
+            <Fixable />
+          </Figure>
+          <Figure
+            title="B. In the title of the list"
+            caption="One button for the chosen entry: first choose, then fix. It is off when there is no fix, as here."
+          >
+            <Fixable inTitle other />
+          </Figure>
+        </Row>
+        <Row columns={3}>
+          <Figure title="A. On a phone" caption="A long message is cut before the button.">
+            <Fixable phone />
+          </Figure>
+          <Figure title="B. On a phone" caption="The button stays in one place, but the title has one more thing in it.">
+            <Fixable phone inTitle />
           </Figure>
         </Row>
       </Section>

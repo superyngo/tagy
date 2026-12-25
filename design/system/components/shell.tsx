@@ -179,13 +179,25 @@ export function Refusal(props: { reason: string }): Markup {
   );
 }
 
-/// One Problems list entry: severity mark, message, selectable.
-export function ProblemRow(props: { severity: Severity; message: string; state?: RowState }): Markup {
+/// Does something about a Problem: at the end of its entry, or in the title of the list.
+export function FixButton(props: { off?: boolean }): Markup {
+  return (
+    <span class={`shrink-0 rounded-control px-1 text-micro font-semibold ${props.off ? "text-dim" : "text-accent"}`}>
+      Fix
+    </span>
+  );
+}
+
+/// One Problems list entry: severity mark, message, selectable. `fix` is for one that tagy can fix.
+export function ProblemRow(
+  props: { severity: Severity; message: string; state?: RowState; fix?: boolean },
+): Markup {
   const background = props.state === "selected" ? "bg-selected" : "";
   return (
     <div class={`flex items-center gap-1 rounded-control px-1 py-0.5 text-label ${background}`}>
       <SeverityMark level={props.severity} />
-      <span class="truncate text-text">{props.message}</span>
+      <span class="min-w-0 flex-1 truncate text-text">{props.message}</span>
+      {props.fix ? <FixButton /> : null}
     </div>
   );
 }
