@@ -8,9 +8,7 @@ Older Done rows archive to [BACKLOG-done.md](BACKLOG-done.md).
 
 ## In progress
 
-| Date | Document | Status |
-|---|---|---|
-| 2026-12-25 | [tagy-core M31: Lint and the Problems list](2026-12-25-lint-plan.md) | In progress |
+None.
 
 ## Landed
 
@@ -51,3 +49,4 @@ Older Done rows archive to [BACKLOG-done.md](BACKLOG-done.md).
 | 2026-12-24 | [tagy-core M28: open and close the whole tree, or one level](2026-12-24-open-close-tree-plan.md) | Done |
 | 2026-12-24 | [tagy-core M29: complete the XML editing](2026-12-24-xml-editing-gaps-plan.md) | Done |
 | 2026-12-24 | [tagy-core M30: Format](2026-12-24-format-plan.md) | Done |
+| 2026-12-25 | [tagy-core M31: Lint and the Problems list](2026-12-25-lint-plan.md) | Done |
