@@ -10,6 +10,7 @@ Older Done rows archive to [BACKLOG-done.md](BACKLOG-done.md).
 
 | Date | Document | Status |
 |---|---|---|
+| 2026-12-25 | [tagy-core M31: Lint and the Problems list](2026-12-25-lint-plan.md) | Draft |
 
 ## Landed
 

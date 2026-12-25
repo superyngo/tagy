@@ -7,7 +7,7 @@ last checked against the tree — not when it was opened.
 
 ## Open
 
-Order, set by the owner 2026-12-24: O61, O62, O63, O64.
+Order, set by the owner 2026-12-24: O61, O62, O63, O64. O61 has a [plan](2026-12-25-lint-plan.md).
 
 | ID | Opened | Verified | Pri | Finding | Evidence | Effort | Acceptance |
 |---|---|---|---|---|---|---|---|

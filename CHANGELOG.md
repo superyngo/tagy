@@ -4,6 +4,7 @@
 
 ### 2026-12-25
 
+- docs: draft plan for Lint and the Problems list (O61)
 - docs: Format is complete for XML (O60), with its times in the browsers for a 10 MB file (Format plan, task 6)
 - feat: format the document by a button or `F`, and the selected Nodes by their menu or `=`, on the web page (Format plan, task 5)
 - docs: draw Format on the web page, with three places to choose from (Format plan, task 4)
