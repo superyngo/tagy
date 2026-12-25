@@ -4,6 +4,7 @@
 
 ### 2026-12-25
 
+- perf: time HTML too, undo without parsing twice, and close HTML (O63 task 8)
 - feat: the web page opens HTML, and fixes a Problem by a click or `m` (O63 task 7)
 - design: two places for the button of a Lint fix (O63 task 6)
 - feat(tui): open HTML, and fix a Problem with `m` (O63 task 5)

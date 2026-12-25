@@ -526,8 +526,18 @@ function fixProblem(index: number): void {
   // The list was of the text before the last change.
   if (snapshot!.problems.check_due) check();
   if (node() !== meant) return;
-  chooseProblem(() => index);
-  if (send({ FixProblem: index })) chooseProblem((at) => at);
+  // Drawn once, at the end.
+  problems.chosen = index;
+  session!.dispatch({ SelectProblem: index });
+  const refusal = session!.dispatch({ FixProblem: index });
+  if (refusal) {
+    refresh(true);
+    tell(refusal.message, true);
+    return;
+  }
+  check();
+  if (snapshot!.problems.total === 0) refresh();
+  else chooseProblem((at) => at);
 }
 
 const select = (id: NodeId) => send({ SelectNode: id }, true);

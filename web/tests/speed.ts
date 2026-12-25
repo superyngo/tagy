@@ -40,6 +40,19 @@ const VALIDATED = {
   ),
 };
 
+/** 10 MB of HTML: tags without an end tag, inline tags that touch, and on every line something to format. */
+const sections: string[] = [];
+for (let length = 0; length < 10_000_000; length += sections.at(-1)!.length) {
+  const id = `s${sections.length}`;
+  sections.push(
+    `<section id="${id}" class=card><h2>Title 範例</h2>\n<p>A <b>bold</b><i>word</i><br>and <a href="#${id}">a link</a>\n` +
+      "<ul><li>one<li>two</ul><img src=a.png alt></section>\n",
+  );
+}
+// Tags with a fix, more than are used up here.
+const html = `<!DOCTYPE html>\n<html><head><title>Big</title></head><body>\n${"<DIV>a</div>\n".repeat(50)}` +
+  `${sections.join("")}</body></html>\n`;
+
 const server = serve(0, "127.0.0.1");
 const downloads = await Deno.makeTempDir({ prefix: "tagy-web-speed-" });
 let missed = false;
@@ -186,21 +199,62 @@ for (const name of Object.keys(BROWSERS) as Name[]) {
     await measure([[`${kind}: check, then open`, "Escape", "J", "p"]], ACTION, on);
     await on.close();
   }
+  const on = await browser.newPage();
+  await on.goto(`http://127.0.0.1:${server.addr.port}/`);
+  await on.waitForSelector("text/Try an example");
+  report("HTML: opening", [await openIn(on, html, "big.html")], OPENING);
+  await measure([["HTML: check, then open", "Escape", "J", "p"], ["HTML: fix a Problem", "Home", "m"]], ACTION, on);
+  await act(on, "Escape");
+  await act(on, "/");
+  await act(on, `text="s${sections.length >> 1}"`);
+  for (const key of ["Enter", "Escape"]) await act(on, key);
+  await measure(
+    [
+      ["HTML: rename a tag", "Enter", "text=x", "Enter"],
+      ["HTML: undo", "z"],
+      ["HTML: move up", "K"],
+      ["HTML: move down", "J"],
+      ["HTML: to a comment", "r"],
+      ["HTML: and back", "r"],
+      ["HTML: delete", "d"],
+      ["HTML: undo the delete", "z"],
+      ["HTML: format one Node", "="],
+      ["HTML: undo the format", "z"],
+    ],
+    ACTION,
+    on,
+  );
+  await measure([["HTML: format the document", "F"], ["HTML: undo that", "z"]], WHOLE, on);
+  await measure(
+    [
+      ["HTML: show the text", "x"],
+      ["HTML: a letter in the text", "End", "a"],
+      ["HTML: Apply", "click=Apply"],
+      ["HTML: back to the tree", "Escape"],
+    ],
+    ACTION,
+    on,
+  );
+  await on.close();
   await browser.close();
 }
 await server.shutdown();
 Deno.exit(missed ? 1 : 0);
 
 /** Drops a file with `content` on the page: how long until its rows are there. */
-function openIn(page: Page, content: string): Promise<number> {
-  return page.evaluate(async (content) => {
-    const data = new DataTransfer();
-    data.items.add(new File([content], "big.xml"));
-    const start = performance.now();
-    document.body.dispatchEvent(new DragEvent("drop", { dataTransfer: data, bubbles: true, cancelable: true }));
-    while (!document.querySelector("[role=treeitem]")) await new Promise(requestAnimationFrame);
-    return performance.now() - start;
-  }, content);
+function openIn(page: Page, content: string, name = "big.xml"): Promise<number> {
+  return page.evaluate(
+    async (content, name) => {
+      const data = new DataTransfer();
+      data.items.add(new File([content], name));
+      const start = performance.now();
+      document.body.dispatchEvent(new DragEvent("drop", { dataTransfer: data, bubbles: true, cancelable: true }));
+      while (!document.querySelector("[role=treeitem]")) await new Promise(requestAnimationFrame);
+      return performance.now() - start;
+    },
+    content,
+    name,
+  );
 }
 
 async function act(page: Page, key: string): Promise<void> {

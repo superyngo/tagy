@@ -8,9 +8,7 @@ Older Done rows archive to [BACKLOG-done.md](BACKLOG-done.md).
 
 ## In progress
 
-| Date | Document | Status |
-|---|---|---|
-| 2026-12-25 | [tagy-core M34: HTML](2026-12-25-html-plan.md) | Tasks 1 to 7 done; task 8, the times and the end, is in progress |
+None.
 
 ## Landed
 
@@ -54,3 +52,4 @@ Older Done rows archive to [BACKLOG-done.md](BACKLOG-done.md).
 | 2026-12-25 | [tagy-core M31: Lint and the Problems list](2026-12-25-lint-plan.md) | Done |
 | 2026-12-25 | [tagy-core M32: Validate against a DTD](2026-12-25-validate-dtd-plan.md) | Done |
 | 2026-12-25 | [tagy-core M33: Keep the list of rows between Snapshots](2026-12-25-kept-rows-plan.md) | Done |
+| 2026-12-25 | [tagy-core M34: HTML](2026-12-25-html-plan.md) | Done |

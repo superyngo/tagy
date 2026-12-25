@@ -122,27 +122,6 @@ impl Part {
             nodes,
             format,
         };
-        if edit::parse_run(doc, run, splices).is_err() {
-            {
-                let r = &splices[0].range;
-                let (a, b) = (
-                    doc.text.floor_char_boundary(r.start.saturating_sub(60)),
-                    doc.text
-                        .ceil_char_boundary((r.end + 60).min(doc.text.len())),
-                );
-                eprintln!(
-                    "RUN {run:?} {splices:?}
-BEFORE {:?}
-CUT {:?}
-AFTER {:?}
-OLD {:?}",
-                    &doc.text[a..r.start],
-                    &doc.text[r.clone()],
-                    &doc.text[r.end..b],
-                    &edit::children_at(nodes, &run.parent_path)[run.range.clone()]
-                );
-            }
-        }
         let mut new = edit::parse_run(doc, run, splices)
             .expect("this exact text parsed when it was first reached");
         if !run.tags_only {

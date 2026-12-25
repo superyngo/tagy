@@ -223,7 +223,7 @@ No `tagy-tauri` yet — it lands with the plan that first needs it.
   and the selected one (M29): `ExtendSelection` and `SelectTo` set them, `targets` gives them to
   `DeleteNode`, `Wrap`, `Remark`, an insert beside, `copy` and `cut`, and any other Intent that is
   done ends them. The Snapshot gives their number and rows (`Several`), not each ID, so 100,000 of them stay fast.
-  Current scope: one Source format (XML, strict parse).
+  Two Source formats: XML, parsed strictly, and HTML (M34).
   Intents: `SelectNode`/
   `ToggleCollapse` (read-only, M1); `ExpandAll`/`CollapseAll`/`ExpandLevel`/`CollapseLevel`
   (read-only, M28); `EditText`/`RenameTag`/`SetAttribute`/`RemoveAttribute` (M2);
@@ -531,6 +531,6 @@ Uses only the public **Session** interface and keeps no copy of document state.
   keys and clicks. The browser's own windows (choosing a file, allowing to write to it) cannot be
   driven, so writing is tested with a file in Chrome's own storage.
 - `web/tests/strings_test.ts`: every text of the page differs between the languages and names the same things.
-- `web/tests/speed.ts`: `deno task speed`, not part of the tests. It times each kind of action with a 10 MB file
-  in both browsers, from the key or click to the drawn window, and fails when a median is above the
+- `web/tests/speed.ts`: `deno task speed`, not part of the tests. It times each kind of action with 10 MB of XML and
+  of HTML in both browsers, from the key or click to the drawn window, and fails when a median is above the
   goals of the spec.
