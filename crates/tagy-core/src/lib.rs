@@ -1,4 +1,5 @@
 mod buffer;
+mod dtd;
 mod edit;
 mod format;
 mod history;
@@ -10,6 +11,7 @@ mod snapshot;
 mod syntax;
 mod tree;
 
+pub use dtd::ResourceError;
 pub use edit::Refusal;
 pub use format::FormatStyle;
 pub use reason::{Language, Reason};

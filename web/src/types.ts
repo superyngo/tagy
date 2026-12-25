@@ -49,7 +49,10 @@ export type Intent =
   | "DeclineRepair"
   | "ToggleWhitespace"
   | "Lint"
-  | { SelectProblem: number };
+  | { SelectProblem: number }
+  | { ResourceLoaded: [path: string, { Ok: number[] } | { Err: ResourceError }] };
+
+export type ResourceError = "NotFound" | "Unreadable" | "NoFiles";
 
 export type LoadError = "UnrecognizedExtension" | "NotUtf8";
 
@@ -72,6 +75,7 @@ export interface Snapshot {
   search: SearchState | null;
   comments_hidden: boolean;
   problems: Problems;
+  resource_request: string | null;
   raw: RawPane | null;
   repair: RepairPane | null;
 }

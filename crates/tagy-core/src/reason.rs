@@ -108,6 +108,15 @@ pub enum Reason {
     /// What **Lint** found: the ID, which of the Elements with it this one
     /// is, from 1, and how many there are.
     DuplicateId(String, usize, usize),
+    // Why nothing is checked against a DTD.
+    DoctypeBroken,
+    SubsetBroken(usize),
+    DtdBroken(String, usize),
+    DtdTooLarge,
+    DtdNotFetched(String),
+    DtdNotFound(String),
+    DtdUnreadable(String),
+    DtdNoFiles(String),
     /// The reason belongs to this line, from 1.
     AtLine(usize, Box<Reason>),
     /// What only a mistake in a host or in the core can cause: always English.
@@ -340,6 +349,38 @@ impl Reason {
             Self::DuplicateId(a, nth, count) => both(
                 &format!("the ID '{a}' is not unique ({nth} of {count})"),
                 &format!("ID「{a}」重複了（第 {nth} 個，共 {count} 個）"),
+            ),
+            Self::DoctypeBroken => both(
+                "the DOCTYPE is not understood; the document is not checked against its DTD",
+                "看不懂 DOCTYPE；沒有用 DTD 檢查這份文件",
+            ),
+            Self::SubsetBroken(line) => both(
+                &format!("the DTD in the document has an error on its line {line}; nothing is checked against it"),
+                &format!("文件裡的 DTD 第 {line} 行有錯；沒有用它檢查"),
+            ),
+            Self::DtdBroken(a, line) => both(
+                &format!("the DTD {a} has an error on line {line}; nothing is checked against it"),
+                &format!("DTD {a} 第 {line} 行有錯；沒有用它檢查"),
+            ),
+            Self::DtdTooLarge => both(
+                "the DTD is too large; nothing is checked against it",
+                "DTD 太大；沒有用它檢查",
+            ),
+            Self::DtdNotFetched(a) => both(
+                &format!("tagy does not fetch a DTD from the network: {a}; nothing is checked against it"),
+                &format!("tagy 不會從網路下載 DTD：{a}；沒有用它檢查"),
+            ),
+            Self::DtdNotFound(a) => both(
+                &format!("the DTD {a} was not found; nothing is checked against it"),
+                &format!("找不到 DTD {a}；沒有用它檢查"),
+            ),
+            Self::DtdUnreadable(a) => both(
+                &format!("the DTD {a} cannot be read; nothing is checked against it"),
+                &format!("無法讀取 DTD {a}；沒有用它檢查"),
+            ),
+            Self::DtdNoFiles(a) => both(
+                &format!("a web page cannot read the DTD {a} beside the file; nothing is checked against it"),
+                &format!("網頁讀不到檔案旁邊的 DTD {a}；沒有用它檢查"),
             ),
             Self::AtLine(line, reason) => {
                 let reason = reason.text(language);

@@ -3,7 +3,9 @@
 use serde::de::DeserializeOwned;
 use serde::Serialize;
 use serde_json::Value;
-use tagy_core::{InsertPosition, Intent, MoveDirection, Reason, Refusal, Session, Snapshot};
+use tagy_core::{
+    InsertPosition, Intent, MoveDirection, Reason, Refusal, ResourceError, Session, Snapshot,
+};
 
 /// Returns the JSON, after checking that reading it gives the same again.
 #[track_caller]
@@ -66,6 +68,8 @@ fn every_intent() {
         Intent::ToggleWhitespace,
         Intent::Lint,
         Intent::SelectProblem(1),
+        Intent::ResourceLoaded(s(), Ok(vec![1])),
+        Intent::ResourceLoaded(s(), Err(ResourceError::NoFiles)),
     ];
     for intent in &intents {
         survives(intent);

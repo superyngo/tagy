@@ -137,6 +137,17 @@ Deno.test("two Elements with one ID are Problems", () => {
   assert.deepEqual(session.problems(2, 9), []);
 });
 
+Deno.test("the files of a DTD are asked for", () => {
+  const session = load(`<!DOCTYPE r SYSTEM "${WIDE}.dtd"><r/>`);
+  send(session, "Lint");
+  assert.equal(look(session).resource_request, `${WIDE}.dtd`);
+  const text = encode('<!ENTITY % b SYSTEM "b.dtd"> %b;');
+  send(session, { ResourceLoaded: [`${WIDE}.dtd`, { Ok: [...text] }] });
+  assert.equal(look(session).resource_request, "b.dtd");
+  send(session, { ResourceLoaded: ["b.dtd", { Err: "NoFiles" }] });
+  assert.equal(look(session).resource_request, null);
+});
+
 Deno.test("a match is where JavaScript finds it", () => {
   const session = load(`<r><a k="${ASTRAL}${WIDE}key${WIDE}key"/></r>`);
   send(session, { Search: "key" });

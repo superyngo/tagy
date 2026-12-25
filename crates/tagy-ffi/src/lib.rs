@@ -171,6 +171,7 @@ struct WireSnapshot {
     search: Option<SearchState>,
     comments_hidden: bool,
     problems: Problems,
+    resource_request: Option<String>,
     raw: Option<WireRawPane>,
     repair: Option<WireRepairPane>,
 }
@@ -256,6 +257,7 @@ impl Session {
             search,
             comments_hidden,
             problems,
+            resource_request,
             raw,
             repair,
         } = snapshot;
@@ -272,6 +274,7 @@ impl Session {
             search,
             comments_hidden,
             problems,
+            resource_request,
             raw: raw.map(|raw| self.wire_raw(raw)),
             repair: repair.map(|repair| wire_repair(repair, self.language)),
         }

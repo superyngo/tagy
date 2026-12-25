@@ -32,6 +32,7 @@
 //! later work.
 
 use crate::buffer::Buffer;
+use crate::dtd::{ResourceError, Schema};
 use crate::edit::{self, children_at, node_at, Edit, Kept, Refusal, Run, Splice};
 use crate::format::{self, FormatStyle, Style};
 use crate::history::{History, Part};
@@ -229,6 +230,9 @@ pub enum Intent {
     /// opens what is closed around it; the **Filter** shows it too. Refused
     /// when the Node was deleted after the check.
     SelectProblem(usize),
+    /// Answers `Snapshot::resource_request`: the path it gave, and the bytes
+    /// of the file or why there are none. Ignored for any other path.
+    ResourceLoaded(String, Result<Vec<u8>, ResourceError>),
 }
 
 impl Intent {
@@ -311,11 +315,16 @@ pub struct Session {
     repair: Option<Repair>,
     format_style: FormatStyle,
     lint: Lint,
+    /// Where the document is, as the host said: the files its DTD names are
+    /// looked for beside it.
+    place: String,
+    schema: Schema,
 }
 
 impl Session {
     /// `load` for the bytes of a file: they must be UTF-8, and a byte order
-    /// mark is kept aside, not part of the text.
+    /// mark is kept aside, not part of the text. `file_name` is its path, or
+    /// only its name where the host knows no more.
     pub fn open(bytes: &[u8], file_name: &str) -> Result<Self, LoadError> {
         let text = std::str::from_utf8(bytes).map_err(|_| LoadError::NotUtf8)?;
         let body = text.strip_prefix(BOM);
@@ -349,6 +358,8 @@ impl Session {
             repair: None,
             format_style: FormatStyle::default(),
             lint: Lint::default(),
+            place: file_name.to_string(),
+            schema: Schema::default(),
         };
         if let Err(errors) = session.first_tree(text) {
             // The Raw pane marks them; the reason is no refusal here.
@@ -449,6 +460,7 @@ impl Session {
                 | Intent::FormatDocument
                 | Intent::Format(_)
                 | Intent::Lint
+                | Intent::ResourceLoaded(..)
         );
         self.perform(intent)?;
         if !keeps_several {
@@ -488,6 +500,12 @@ impl Session {
             }
             Intent::Lint => {
                 self.lint = Lint::run(&self.nodes);
+                let doctype = doctype(&self.nodes, &self.text);
+                self.schema.update(doctype, &self.place);
+                Ok(())
+            }
+            Intent::ResourceLoaded(path, answer) => {
+                self.schema.loaded(path, answer, &self.place);
                 Ok(())
             }
             Intent::SelectProblem(index) => self.select_problem(index),
@@ -2441,6 +2459,11 @@ impl Session {
                 check_due: self.lint.due && self.repair.is_none(),
                 ..self.lint.state(self.selected)
             },
+            resource_request: self
+                .schema
+                .request()
+                .filter(|_| self.repair.is_none())
+                .map(String::from),
             repair: (self.repair.as_ref())
                 .map(|repair| repair.pane(range.clone(), !self.has_tree())),
             raw: (self.repair.is_none())
@@ -2675,6 +2698,18 @@ fn no_raw_pane() -> Refusal {
 
 fn refusal(reason: Reason) -> Refusal {
     Refusal { reason }
+}
+
+/// What is between the `<!DOCTYPE` and its `>`.
+fn doctype<'a>(nodes: &[Node], text: &'a str) -> Option<&'a str> {
+    nodes.iter().find_map(|node| match &node.kind {
+        NodeKind::Leaf(LeafKind::Declaration { content, span, .. })
+            if content.starts_with("<!DOCTYPE") =>
+        {
+            Some(&text[span.clone()])
+        }
+        _ => None,
+    })
 }
 
 /// Refuses what cannot be a tag or an **Attribute** name. For a host that

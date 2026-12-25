@@ -7,7 +7,7 @@ last checked against the tree — not when it was opened.
 
 ## Open
 
-Order, set by the owner 2026-12-24: O62, O63, O64. O62 has a [draft plan](2026-12-25-validate-dtd-plan.md).
+Order, set by the owner 2026-12-24: O62, O63, O64. O62 has a [plan](2026-12-25-validate-dtd-plan.md).
 
 | ID | Opened | Verified | Pri | Finding | Evidence | Effort | Acceptance |
 |---|---|---|---|---|---|---|---|
@@ -16,7 +16,7 @@ Order, set by the owner 2026-12-24: O62, O63, O64. O62 has a [draft plan](2026-1
 | O38 | 2026-12-23 | 2026-12-23 | P3 | The `tagy-tui` **Detail panel** has a fixed width, and hiding it is forgotten on quit | `crates/tagy-tui/src/ui.rs` `areas` | M | Width adjustable by key; width and visibility kept between runs |
 | O50 | 2026-12-23 | 2026-12-23 | P3 | `Move` guesses the IDs by content first and then corrects them, which caused O49. `mv` knows where every **Node** lands and could set all IDs itself; then several of the `move_*_shape` functions may go | `crates/tagy-core/src/edit.rs` `splice`, `move_shape` and its siblings; `session.rs` `mv` | M | `mv` needs no `move_*_shape`; `moving_among_equal_comments_keeps_every_id` and the random sequences pass |
 | O52 | 2026-12-23 | 2026-12-23 | P3 | On one very long line with wide characters, a key in the **Raw pane** gets slower with the distance from the line's start: 0.26 s at the end of 10 MB, against 17 ms when the line is ASCII. Each key counts the columns before the caret again, twice | `crates/tagy-tui/src/raw.rs` `column_of`, `offset_of`; the speed test in `ui.rs` prints it | S | Under 50 ms there too, or the owner accepts it |
-| O62 | 2026-12-24 | 2026-12-24 | P3 | **Validate** (DTD and XSD) is specified but not built | `docs/spec/2026-11-30-validate.md`; no code for it. Its way for DTDs, turned into an XSD, refuses correct XHTML | L | [Draft plan](2026-12-25-validate-dtd-plan.md); shares the marks and the **Problems list** of O61 |
+| O62 | 2026-12-24 | 2026-12-24 | P3 | **Validate** (DTD and XSD) is specified but not built | `docs/spec/2026-11-30-validate.md`; no code for it. Its way for DTDs, turned into an XSD, refuses correct XHTML | L | [Plan](2026-12-25-validate-dtd-plan.md); shares the marks and the **Problems list** of O61 |
 | O63 | 2026-12-24 | 2026-12-24 | P3 | HTML is specified but cannot be opened as HTML | `docs/spec/2026-11-27-document-tree.md` stories 2, 31, 37; of the Format and Lint spec, **Lint** stories 22, 24, 25, 28, 33 and 35; `crates/tagy-core/src/syntax/` has `xml.rs` only | L | Own plan; the stories pass |
 | O64 | 2026-12-24 | 2026-12-24 | P3 | Markdown with **Front matter** is specified but cannot be opened | `docs/spec/2026-11-27-document-tree.md` stories 3, 4, 41, 75, 85-87; of the Format and Lint spec, **Lint** stories 26, 28, 34 and 35; `crates/tagy-core/src/syntax/` has `xml.rs` only | L | Own plan; the stories pass |
 | O66 | 2026-12-24 | 2026-12-24 | P3 | Move a **Node** into another parent by dragging it. `MoveTo` is in the core, but no host uses it, and it needs repair first: it does not re-indent (story 54), leaves a line of spaces where the **Node** was, and a leading comment moved right after a **Node** becomes that **Node**'s **Trailing comment**. Until then the way is cut and paste (owner, 2026-12-24) | `crates/tagy-core/src/session.rs` `move_to`, `place_moved` | M | A dragged **Node** looks hand-written in its new place, on the web page |

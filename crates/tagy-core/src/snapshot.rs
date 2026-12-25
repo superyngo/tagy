@@ -2,8 +2,7 @@
 //!
 //! This is a strict subset of the spec's full Snapshot (§The Session seam):
 //! windowed View rows, the total count, and the selection with its
-//! Breadcrumb and Detail panel content. Resource-request fields are later
-//! work.
+//! Breadcrumb and Detail panel content.
 
 use crate::reason::Reason;
 pub use crate::tree::node::{DeclarationKind, NodeId};
@@ -30,6 +29,9 @@ pub struct Snapshot {
     pub search: Option<SearchState>,
     pub comments_hidden: bool,
     pub problems: Problems,
+    /// The path of a file the check needs. The host answers with
+    /// `Intent::ResourceLoaded`; then there may be a next one.
+    pub resource_request: Option<String>,
     /// While the **Raw pane** is shown in the tree's place. There are no
     /// `rows` then, and the asked range is one of its lines.
     pub raw: Option<RawPane>,

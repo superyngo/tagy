@@ -1,6 +1,6 @@
 # tagy-core M32: Validate against a DTD
 
-Status: Draft; waits for the owner
+Status: In progress; approved by the owner 2026-12-25, with the recommended answer to each question
 
 **Goal:** tagy checks an XML document against the DTD that it names or contains, and lists what does not fit (BACKLOG O62).
 
@@ -80,7 +80,7 @@ for the number of files.
 
 Each ends with its tests, documents and one commit.
 
-- [ ] **1. Reading a DTD.** Entities, conditional sections, the inner and the outer part, the **Resource requests**
+- [x] **1. Reading a DTD.** Entities, conditional sections, the inner and the outer part, the **Resource requests**
       in the **Snapshot** and the **Intent** that answers them. Verify: Apple's, SVG 1.1 and XHTML 1.0 Strict are read
       whole; a file asked for once; a missing, a broken and a harmful one.
 - [ ] **2. The check.** Behavior 2 to 7 and 9. Verify: a test for each kind of mistake and its **Node**; the W3C test
@@ -92,6 +92,12 @@ Each ends with its tests, documents and one commit.
 - [ ] **5. The web page.** Verify: tests in both browsers, also without a network.
 - [ ] **6. Finish.** 10 MB in both browsers; what changed against the spec noted in the documents; XSD as a new item in the
       BACKLOG with the times above; close O62; push, and check the public page.
+
+## Done so far
+
+**Task 1, 2026-12-25.** The built-in SVG 1.1 DTD declares the same as the modules at W3C, and `plist.dtd` the same as
+Apple's: compared **Element** by **Element**. XHTML 1.0 Strict is read whole. Of the W3C test files every DTD of a valid
+document is read; three of invalid ones are not, as an entity there ends in the middle of a declaration or a group.
 
 ## Risks
 

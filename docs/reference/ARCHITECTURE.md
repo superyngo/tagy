@@ -158,6 +158,12 @@ No `tagy-tauri` yet — it lands with the plan that first needs it.
   clock: `Problems::check_due` in the **Snapshot** says that the document has changed since the last check, and the host
   sends the Intent when nothing was done for a moment. The marks are in a list by Node ID, for the Node itself and for
   what is inside it, so a drawn row only looks one up. `Session::problems` gives the entries of a window.
+- `src/dtd/`: the DTD of the document, for **Validate** (M32); what it declares is not checked against yet. `mod.rs`
+  has `Schema`: with `Intent::Lint` it looks at the DOCTYPE, and reads the DTD again only when that is another text. A
+  file it needs is a **Resource request**, `resource_request` in the **Snapshot**, one after the other; the host answers
+  with `Intent::ResourceLoaded`, and no path is asked for twice. An address in the network is never asked for: Apple's
+  DTD for `.plist` and that of SVG 1.1 are built in (`plist.dtd`, `svg11.dtd`), any other gives a reason. `read.rs` puts
+  the parameter entities in and reads the declarations, with limits for size, files and depth; `model.rs` is the result.
 - `src/history.rs`: undo and redo (M22). A `Step` is one `Part`, or two for
   `MoveTo`, plus both selections. A `Part` is one edit's `Run`, with the changed stretch of its text
   and of its document-order id list, before and after, so no Intent needs undo code of its own. Undo
@@ -470,6 +476,7 @@ Uses only the public **Session** interface and keeps no copy of document state.
 - `tests/format.rs`: **Format** — each rule, and generated documents: only white space changes, IDs stay, a
   second time changes nothing.
 - `tests/lint.rs`: **Lint** — the rule, when a check is due, the marks, the entries. An ignored test times 10 MB.
+- `tests/validate.rs`: **Validate** — each file of a DTD is asked for once. `src/dtd/tests.rs` has the reading itself.
 - `tests/raw.rs`: the **Raw pane** — typing, undo, ids, the caret's Node, and random changes of the
   text, each compared with a new load in a debug build.
 - `tests/repair.rs`: every error with its fix, the rows, accepting and declining, and that every

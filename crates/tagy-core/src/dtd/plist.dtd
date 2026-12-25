@@ -1,0 +1,14 @@
+<!-- What http://www.apple.com/DTDs/PropertyList-1.0.dtd declares. -->
+<!ENTITY % value "(array | data | date | dict | real | integer | string | true | false)">
+<!ELEMENT plist %value;>
+<!ATTLIST plist version CDATA "1.0">
+<!ELEMENT array (%value;)*>
+<!ELEMENT dict (key, %value;)*>
+<!ELEMENT key (#PCDATA)>
+<!ELEMENT string (#PCDATA)>
+<!ELEMENT data (#PCDATA)>
+<!ELEMENT date (#PCDATA)>
+<!ELEMENT true EMPTY>
+<!ELEMENT false EMPTY>
+<!ELEMENT real (#PCDATA)>
+<!ELEMENT integer (#PCDATA)>
