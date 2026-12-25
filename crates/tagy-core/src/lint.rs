@@ -1,14 +1,16 @@
 //! **Lint**: checks the whole document and changes nothing (M31). The host
 //! says when, as the core has no clock.
 
+use crate::dtd::Schema;
 use crate::reason::Reason;
 use crate::snapshot::{Problem, Problems, Severity};
 use crate::tree::node::{Node, NodeId, NodeKind};
+use crate::validate;
 use std::collections::hash_map::{Entry, HashMap};
 use std::ops::Range;
 
-/// What the last check found. It names Nodes by id, so it outlives edits
-/// until the next check.
+/// What the last check found, **Lint** or **Validate**. It names Nodes by id,
+/// so it outlives edits until the next check.
 #[derive(Debug, Default)]
 pub(crate) struct Lint {
     /// The document has changed since.
@@ -21,14 +23,19 @@ pub(crate) struct Lint {
     marks: Vec<Mark>,
 }
 
-/// An Element with an ID that others have too.
 #[derive(Debug)]
-struct Found {
-    node: NodeId,
-    /// Which of `Lint::ids`.
-    id: u32,
-    /// Which one of those with this ID, from 1.
-    nth: u32,
+pub(crate) struct Found {
+    pub node: NodeId,
+    pub severity: Severity,
+    pub message: Message,
+}
+
+#[derive(Debug)]
+pub(crate) enum Message {
+    /// An ID that others have too: which of `Lint::ids`, and which one of
+    /// those with it, from 1.
+    Duplicate(u32, u32),
+    Other(Box<Reason>),
 }
 
 #[derive(Debug, Clone, Copy, Default)]
@@ -37,8 +44,9 @@ struct Mark {
     inside: Option<Severity>,
 }
 
-/// An Element, and the place of its parent in `Walk::elements`.
-type Element = (NodeId, Option<u32>);
+/// An Element, and the place of its parent in the list of them all, which is
+/// in document order.
+pub(crate) type Element = (NodeId, Option<u32>);
 
 #[derive(Default)]
 struct Walk<'a> {
@@ -70,15 +78,46 @@ impl<'a> Walk<'a> {
 }
 
 impl Lint {
-    pub fn run(nodes: &[Node]) -> Self {
+    /// Checks against the DTD, or, without one, for style.
+    pub fn run(nodes: &[Node], schema: &Schema) -> Self {
+        if let Some((dtd, root)) = schema.dtd() {
+            return validate::run(nodes, dtd, root);
+        }
         let mut walk = Walk::default();
         walk.siblings(nodes, None);
+        let mut lint = Self::default();
+        if let (Some(reason), Some(&(node, _))) = (schema.failure(), walk.elements.first()) {
+            let message = Message::Other(Box::new(reason.clone()));
+            let severity = Severity::Warning;
+            lint.add(
+                &walk.elements,
+                0,
+                Found {
+                    node,
+                    severity,
+                    message,
+                },
+            );
+        }
+        for (element, found) in lint.duplicates(&walk.elements, &walk.ids, Severity::Warning) {
+            lint.add(&walk.elements, element, found);
+        }
+        lint
+    }
 
+    /// The Elements with an ID that others have too, each with its place in
+    /// `elements`.
+    pub fn duplicates(
+        &mut self,
+        elements: &[Element],
+        ids: &[(u32, &str)],
+        severity: Severity,
+    ) -> Vec<(u32, Found)> {
         // Each different ID gets a number, and how often it is there.
-        let mut numbers = HashMap::with_capacity(walk.ids.len());
+        let mut numbers = HashMap::with_capacity(ids.len());
         let mut counts: Vec<(usize, u32)> = Vec::new();
-        let mut numbered = Vec::with_capacity(walk.ids.len());
-        for &(_, id) in &walk.ids {
+        let mut numbered = Vec::with_capacity(ids.len());
+        for &(_, id) in ids {
             let number = match numbers.entry(id) {
                 Entry::Occupied(entry) => *entry.get(),
                 Entry::Vacant(entry) => {
@@ -90,40 +129,55 @@ impl Lint {
             numbered.push(number);
         }
 
-        let mut lint = Self::default();
+        let mut all = Vec::new();
         let mut seen: Vec<u32> = Vec::new();
-        for (&(element, id), number) in walk.ids.iter().zip(numbered) {
+        for (&(element, id), number) in ids.iter().zip(numbered) {
             let (count, place) = &mut counts[number];
             if *count < 2 {
                 continue;
             }
             if *place == 0 {
-                lint.ids.push((id.to_string(), *count));
+                self.ids.push((id.to_string(), *count));
                 seen.push(0);
-                *place = lint.ids.len() as u32;
+                *place = self.ids.len() as u32;
             }
-            let node = walk.elements[element as usize].0;
             let id = *place - 1;
             seen[id as usize] += 1;
-            let nth = seen[id as usize];
-            lint.found.push(Found { node, id, nth });
-            lint.mark(&walk.elements, element, Severity::Warning);
+            let node = elements[element as usize].0;
+            let message = Message::Duplicate(id, seen[id as usize]);
+            all.push((
+                element,
+                Found {
+                    node,
+                    severity,
+                    message,
+                },
+            ));
         }
-        lint
+        all
     }
 
-    fn mark(&mut self, elements: &[Element], element: u32, severity: Severity) {
-        let (id, mut parent) = elements[element as usize];
-        let own = &mut self.mark_of(id).own;
+    /// Adds what was found at an Element, or at a Leaf node right in it. Has
+    /// to come in document order.
+    pub fn add(&mut self, elements: &[Element], element: u32, found: Found) {
+        let severity = found.severity;
+        let (id, parent) = elements[element as usize];
+        let own = &mut self.mark_of(found.node).own;
         *own = (*own).max(Some(severity));
-        while let Some(element) = parent {
+        let mut around = if found.node == id {
+            parent
+        } else {
+            Some(element)
+        };
+        self.found.push(found);
+        while let Some(element) = around {
             let (id, next) = elements[element as usize];
             let inside = &mut self.mark_of(id).inside;
             if *inside >= Some(severity) {
                 return; // and so have all around it
             }
             *inside = Some(severity);
-            parent = next;
+            around = next;
         }
     }
 
@@ -164,13 +218,16 @@ impl Lint {
         let start = range.start.min(end);
         let found = self.found[start..end].iter();
         found
-            .map(|&Found { node, id, nth }| {
-                let (id, count) = &self.ids[id as usize];
-                Problem {
-                    node,
-                    severity: Severity::Warning,
-                    message: Reason::DuplicateId(id.clone(), nth as usize, *count),
-                }
+            .map(|found| Problem {
+                node: found.node,
+                severity: found.severity,
+                message: match &found.message {
+                    &Message::Duplicate(id, nth) => {
+                        let (id, count) = &self.ids[id as usize];
+                        Reason::DuplicateId(id.clone(), nth as usize, *count)
+                    }
+                    Message::Other(reason) => (**reason).clone(),
+                },
             })
             .collect()
     }

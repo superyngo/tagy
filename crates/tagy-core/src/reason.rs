@@ -108,6 +108,21 @@ pub enum Reason {
     /// What **Lint** found: the ID, which of the Elements with it this one
     /// is, from 1, and how many there are.
     DuplicateId(String, usize, usize),
+    // What does not fit the DTD.
+    OtherRoot(String, String),
+    ElementNotDeclared(String),
+    /// The child, its parent, and what could be in its place; that is empty
+    /// when there are many.
+    ElementNotAllowed(String, String, Vec<String>),
+    ChildMissing(String, Vec<String>),
+    MustBeEmpty(String),
+    TextNotAllowed(String),
+    AttributeNotDeclared(String, String),
+    AttributeMissing(String, String),
+    ValueNotInList(String, String, Vec<String>),
+    ValueFixed(String, String),
+    ValueNoName(String, String),
+    NoSuchId(String),
     // Why nothing is checked against a DTD.
     DoctypeBroken,
     SubsetBroken(usize),
@@ -350,6 +365,66 @@ impl Reason {
                 &format!("the ID '{a}' is not unique ({nth} of {count})"),
                 &format!("ID「{a}」重複了（第 {nth} 個，共 {count} 個）"),
             ),
+            Self::OtherRoot(a, b) => both(
+                &format!("the DOCTYPE says the root is <{a}>, not <{b}>"),
+                &format!("DOCTYPE 說根元素是 <{a}>，不是 <{b}>"),
+            ),
+            Self::ElementNotDeclared(a) => both(
+                &format!("<{a}> is not declared in the DTD"),
+                &format!("DTD 沒有宣告 <{a}>"),
+            ),
+            Self::ElementNotAllowed(a, b, expected) => both(
+                &match &expected[..] {
+                    [] => format!("<{a}> is not allowed here in <{b}>"),
+                    names => format!("<{a}> is not allowed here in <{b}>; expected {}", tags(names, " or ")),
+                },
+                &match &expected[..] {
+                    [] => format!("<{b}> 裡的這個位置不能放 <{a}>"),
+                    names => format!("<{b}> 裡的這個位置不能放 <{a}>；應該是 {}", tags(names, " 或 ")),
+                },
+            ),
+            Self::ChildMissing(a, expected) => both(
+                &match &expected[..] {
+                    [] => format!("<{a}> is not complete"),
+                    names => format!("<{a}> is not complete: {} is missing", tags(names, " or ")),
+                },
+                &match &expected[..] {
+                    [] => format!("<{a}> 的內容不完整"),
+                    names => format!("<{a}> 的內容不完整：缺少 {}", tags(names, " 或 ")),
+                },
+            ),
+            Self::MustBeEmpty(a) => both(
+                &format!("<{a}> must be empty"),
+                &format!("<{a}> 裡面不能有任何東西"),
+            ),
+            Self::TextNotAllowed(a) => both(
+                &format!("text is not allowed in <{a}>"),
+                &format!("<{a}> 裡面不能直接放文字"),
+            ),
+            Self::AttributeNotDeclared(a, b) => both(
+                &format!("the Attribute '{a}' is not declared for <{b}>"),
+                &format!("DTD 沒有為 <{b}> 宣告「{a}」屬性"),
+            ),
+            Self::AttributeMissing(a, b) => both(
+                &format!("<{b}> needs the Attribute '{a}'"),
+                &format!("<{b}> 必須有「{a}」屬性"),
+            ),
+            Self::ValueNotInList(a, value, values) => both(
+                &format!("'{a}' cannot be '{value}'; it can be {}", listed(values, " or ")),
+                &format!("「{a}」不能是「{value}」；可以是 {}", listed(values, " 或 ")),
+            ),
+            Self::ValueFixed(a, value) => both(
+                &format!("'{a}' must be '{value}'"),
+                &format!("「{a}」必須是「{value}」"),
+            ),
+            Self::ValueNoName(a, value) => both(
+                &format!("'{a}' cannot be '{value}': it has to be a name"),
+                &format!("「{a}」不能是「{value}」：必須是合法的名稱"),
+            ),
+            Self::NoSuchId(a) => both(
+                &format!("no Element has the ID '{a}'"),
+                &format!("沒有元素的 ID 是「{a}」"),
+            ),
             Self::DoctypeBroken => both(
                 "the DOCTYPE is not understood; the document is not checked against its DTD",
                 "看不懂 DOCTYPE；沒有用 DTD 檢查這份文件",
@@ -391,6 +466,21 @@ impl Reason {
             }
             Self::Internal(text) => text.clone(),
         }
+    }
+}
+
+fn tags(names: &[String], or: &str) -> String {
+    let tags: Vec<_> = names.iter().map(|name| format!("<{name}>")).collect();
+    listed(&tags, or)
+}
+
+fn listed(names: &[String], or: &str) -> String {
+    match names {
+        [first @ .., before, last] => {
+            let first: String = first.iter().map(|name| format!("{name}, ")).collect();
+            format!("{first}{before}{or}{last}")
+        }
+        names => names.concat(),
     }
 }
 

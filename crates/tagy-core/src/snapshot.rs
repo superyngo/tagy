@@ -151,6 +151,7 @@ pub struct Problem {
 )]
 pub enum Severity {
     Warning,
+    Error,
 }
 
 /// One row of the flattened Document tree. An Element row shows the tag and

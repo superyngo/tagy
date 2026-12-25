@@ -83,7 +83,7 @@ Each ends with its tests, documents and one commit.
 - [x] **1. Reading a DTD.** Entities, conditional sections, the inner and the outer part, the **Resource requests**
       in the **Snapshot** and the **Intent** that answers them. Verify: Apple's, SVG 1.1 and XHTML 1.0 Strict are read
       whole; a file asked for once; a missing, a broken and a harmful one.
-- [ ] **2. The check.** Behavior 2 to 7 and 9. Verify: a test for each kind of mistake and its **Node**; the W3C test
+- [x] **2. The check.** Behavior 2 to 7 and 9. Verify: a test for each kind of mistake and its **Node**; the W3C test
       collection: its valid files have no **Problem**, its invalid ones have, and every exception is named here; the 173
       files of the owner are looked at for false alarms; 10 MB measured, also as wasm.
 - [ ] **3. The terminal.** The ✖ in the tree, the number and the list; DTDs on the computer. Both languages. Verify:
@@ -98,6 +98,20 @@ Each ends with its tests, documents and one commit.
 **Task 1, 2026-12-25.** The built-in SVG 1.1 DTD declares the same as the modules at W3C, and `plist.dtd` the same as
 Apple's: compared **Element** by **Element**. XHTML 1.0 Strict is read whole. Of the W3C test files every DTD of a valid
 document is read; three of invalid ones are not, as an entity there ends in the middle of a declaration or a group.
+
+**Task 2, 2026-12-25.** Of the W3C files the 384 valid ones have no **Problem**. Of the 125 invalid ones 72 have; each of the
+other 53 was looked at, and `NOT_FOUND` in `tests/validate.rs` lists them by why: the mistake is in the DTD and the
+document fits; `standalone="yes"` is not true; a notation or an unparsed entity is not declared; no **Element** is
+declared. Of the owner's 173 files 167 have no **Problem**, and what is found in the other six, SVG files, is right:
+**Attributes** and **Elements** that the DTD of SVG 1.1 does not have. A check of 10 MB, median, wasm in V8:
+
+| | |
+|---|---|
+| `.plist`, no mistakes | 20 ms |
+| `.plist`, 119,048 mistakes | 24 ms |
+| SVG, no mistakes | 36 ms |
+| SVG, 126,583 mistakes | 42 ms |
+| SVG, an ID in every **Element** | 49 ms |
 
 ## Risks
 

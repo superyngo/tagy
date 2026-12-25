@@ -1,23 +1,36 @@
 //! What a DTD declares, with every name as a number.
 
-use std::collections::HashMap;
+use super::order::Order;
+use std::collections::{HashMap, HashSet};
 
-/// The number of an Element's name in its `Dtd`.
+/// The number of a name, of an Element or an Attribute, in its `Dtd`.
 pub(crate) type Name = u32;
 
 #[derive(Debug, Default, PartialEq)]
 pub(crate) struct Dtd {
     names: HashMap<Box<str>, Name>,
-    /// By `Name`. One that is only named elsewhere has no `content`.
+    /// By `Name`. One that is not declared, or no Element, has no `content`.
     pub elements: Vec<Element>,
     /// The entities whose content is only text, by name.
-    pub texts: Vec<Box<str>>,
+    pub texts: HashSet<Box<str>>,
 }
 
 #[derive(Debug, Default, PartialEq)]
 pub(crate) struct Element {
     pub content: Option<Content>,
+    /// For a `Content::Children`.
+    pub order: Option<Order>,
+    /// By name.
     pub attributes: Vec<Attribute>,
+    /// The places in `attributes` of those that must be there.
+    pub required: Vec<usize>,
+}
+
+impl Element {
+    pub fn attribute(&self, name: Name) -> Option<&Attribute> {
+        let at = self.attributes.binary_search_by_key(&name, |a| a.name);
+        Some(&self.attributes[at.ok()?])
+    }
 }
 
 #[derive(Debug, PartialEq)]
@@ -55,7 +68,7 @@ pub(crate) enum Occurs {
 
 #[derive(Debug, PartialEq)]
 pub(crate) struct Attribute {
-    pub name: Box<str>,
+    pub name: Name,
     pub kind: AttributeKind,
     pub default: AttributeDefault,
 }
@@ -88,6 +101,11 @@ pub(crate) enum AttributeDefault {
 }
 
 impl Dtd {
+    /// The number of a name, if the DTD has it anywhere.
+    pub fn number_of(&self, name: &str) -> Option<Name> {
+        self.names.get(name).copied()
+    }
+
     /// The number of a name, a new one when it has none.
     pub fn number(&mut self, name: &str) -> Name {
         if let Some(&number) = self.names.get(name) {
@@ -99,10 +117,12 @@ impl Dtd {
         number
     }
 
-    #[cfg(test)]
-    pub fn each_name(&self, mut done: impl FnMut(&str)) {
-        let mut names: Vec<_> = self.names.iter().collect();
-        names.sort_by_key(|(_, &number)| number);
-        names.into_iter().for_each(|(name, _)| done(name));
+    /// By number.
+    pub fn names(&self) -> Vec<&str> {
+        let mut names = vec![""; self.names.len()];
+        for (name, &number) in &self.names {
+            names[number as usize] = name;
+        }
+        names
     }
 }

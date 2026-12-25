@@ -179,7 +179,7 @@ fn is_almost(wrong: &str, right: &str) -> bool {
 fn is_name_start(c: char) -> bool {
     unicode_ident::is_xid_start(c) || c == '_' || c == ':'
 }
-fn is_name_char(c: char) -> bool {
+pub fn is_name_char(c: char) -> bool {
     is_name_start(c) || unicode_ident::is_xid_continue(c) || c == '-' || c == '.' || c == '\u{B7}'
 }
 

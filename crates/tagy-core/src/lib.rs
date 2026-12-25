@@ -10,6 +10,7 @@ mod session;
 mod snapshot;
 mod syntax;
 mod tree;
+mod validate;
 
 pub use dtd::ResourceError;
 pub use edit::Refusal;

@@ -75,6 +75,7 @@ impl Palette {
     fn severity(&self, severity: Severity) -> (char, Style) {
         let (sign, color) = match severity {
             Severity::Warning => ('▲', Color::Yellow),
+            Severity::Error => ('✖', Color::Red),
         };
         match self.color {
             true => (sign, Style::new().fg(color)),

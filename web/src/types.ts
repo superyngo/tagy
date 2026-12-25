@@ -90,7 +90,7 @@ export interface ViewRow {
   problem: Severity | null;
 }
 
-export type Severity = "Warning";
+export type Severity = "Warning" | "Error";
 
 /** `total` of the last check; one is due when nothing was done for a moment. */
 export interface Problems {

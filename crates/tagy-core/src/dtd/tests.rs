@@ -39,8 +39,7 @@ fn content(dtd: &mut Dtd, name: &str) -> String {
         None => return "not declared".into(),
         Some(content) => content,
     };
-    let mut names: Vec<String> = Vec::new();
-    dtd.each_name(|name| names.push(name.into()));
+    let names: Vec<String> = dtd.names().into_iter().map(String::from).collect();
     match content {
         Content::Empty => "EMPTY".into(),
         Content::Any => "ANY".into(),
@@ -96,7 +95,8 @@ fn each_kind_of_declaration() {
     assert_eq!(content(&mut dtd, "no"), "not declared");
     let a = dtd.number("a") as usize;
     let attributes = &dtd.elements[a].attributes;
-    let names: Vec<&str> = attributes.iter().map(|a| &*a.name).collect();
+    let names = dtd.names();
+    let names: Vec<&str> = attributes.iter().map(|a| names[a.name as usize]).collect();
     assert_eq!(names, ["one", "two", "three", "four", "five"]);
     assert_eq!(
         attributes[0].kind,
@@ -109,6 +109,7 @@ fn each_kind_of_declaration() {
     assert_eq!(attributes[2].kind, values);
     assert_eq!(attributes[2].default, AttributeDefault::Value);
     assert_eq!(attributes[3].default, AttributeDefault::Fixed("p q".into()));
+    assert_eq!(dtd.elements[a].required, [1]);
 }
 
 #[test]
@@ -142,8 +143,9 @@ fn entities_and_sections() {
     assert_eq!(content(&mut dtd, "q"), "not declared");
     assert_eq!(content(&mut dtd, "made"), "EMPTY");
     assert_eq!(content(&mut dtd, "next"), "EMPTY");
-    let texts: Vec<&str> = dtd.texts.iter().map(|text| &**text).collect();
-    assert_eq!(texts, ["nbsp", "lt", "both"]);
+    let mut texts: Vec<&str> = dtd.texts.iter().map(|text| &**text).collect();
+    texts.sort();
+    assert_eq!(texts, ["both", "lt", "nbsp"]);
 }
 
 #[test]
@@ -153,8 +155,8 @@ fn the_large_ones() {
     assert_eq!(content(&mut svg, "title"), "#PCDATA");
     assert!(content(&mut svg, "svg").contains("|linearGradient|"));
     let link = svg.number("use") as usize;
-    let attributes = &svg.elements[link].attributes;
-    assert!(attributes.iter().any(|a| *a.name == *"xlink:href"));
+    let href = svg.number_of("xlink:href").expect("declared");
+    assert!(svg.elements[link].attribute(href).is_some());
 
     let plist = r#"plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "https://www.apple.com/DTDs/PropertyList-1.0.dtd""#;
     let mut plist = read(plist, &[]);
@@ -256,4 +258,81 @@ fn how_a_file_is_written() {
     assert_eq!(decode(b"\xe9"), None);
     let latin = b"<?xml encoding='ISO-8859-1'?>\xe9";
     assert!(decode(latin).is_some_and(|text| text.ends_with('é')));
+}
+
+/// Each content against every list of up to five children, and what it says
+/// with a plain search for a way through.
+#[test]
+fn which_children_may_follow() {
+    fn ends(particle: &Particle, children: &[Name], from: usize) -> Vec<usize> {
+        let once = |from: usize| -> Vec<usize> {
+            match &particle.kind {
+                ParticleKind::Name(name) if children.get(from) == Some(name) => vec![from + 1],
+                ParticleKind::Name(_) => Vec::new(),
+                ParticleKind::Choice(parts) => parts
+                    .iter()
+                    .flat_map(|part| ends(part, children, from))
+                    .collect(),
+                ParticleKind::Sequence(parts) => parts.iter().fold(vec![from], |all, part| {
+                    all.iter()
+                        .flat_map(|&at| ends(part, children, at))
+                        .collect()
+                }),
+            }
+        };
+        let mut found = once(from);
+        if matches!(particle.occurs, Occurs::Any | Occurs::Some) {
+            let mut at = 0;
+            while at < found.len() {
+                for next in once(found[at]) {
+                    if !found.contains(&next) {
+                        found.push(next);
+                    }
+                }
+                at += 1;
+            }
+        }
+        if matches!(particle.occurs, Occurs::Any | Occurs::Optional) {
+            found.push(from);
+        }
+        found.sort();
+        found.dedup();
+        found
+    }
+    for content in [
+        "(a)",
+        "(a,b,c)",
+        "(a|b|c)*",
+        "(a?,b*,c+)",
+        "((a,b)|(a,c))",
+        "((a,b)*,a)",
+        "(a+)?",
+        "((a?,b?)+,c)",
+        "((a|b)*,(b|c)+)",
+        "((a*)*,b)",
+        "(a,(b|(c,a)?)*)",
+        "(a,a?,a?)",
+    ] {
+        let dtd = read(
+            &format!("r [<!ELEMENT a (b|c)> <!ELEMENT r {content}>]"),
+            &[],
+        );
+        let element = &dtd.elements[dtd.number_of("r").expect("declared") as usize];
+        let (Some(Content::Children(particle)), Some(order)) = (&element.content, &element.order)
+        else {
+            panic!("no children");
+        };
+        let names = ["a", "b", "c"].map(|name| dtd.number_of(name).expect("named"));
+        for length in 0..=5 {
+            for number in 0..3usize.pow(length) {
+                let child = |at| names[number / 3usize.pow(at) % 3];
+                let children: Vec<Name> = (0..length).map(child).collect();
+                let step = |state, &child: &Name| order.after(state, child);
+                let state = children.iter().try_fold(START, step);
+                let fits = state.is_some_and(|state| order.is_done(state));
+                let expected = ends(particle, &children, 0).contains(&children.len());
+                assert_eq!(fits, expected, "{content} {children:?}");
+            }
+        }
+    }
 }

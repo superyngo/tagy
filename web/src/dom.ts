@@ -90,7 +90,7 @@ export function button(label: Words, variant: "primary" | "secondary"): HTMLButt
   }, label);
 }
 
-const MARKS: Record<Severity, string> = { Warning: "▲" };
+const MARKS: Record<Severity, string> = { Warning: "▲", Error: "✖" };
 /** The sign says the same without color. */
 export function problemMark(severity: Severity): HTMLElement {
   const name = STRINGS.problem;

@@ -3,11 +3,12 @@
 //! the part inside the document is read before the one outside.
 
 use super::model::{
-    Attribute, AttributeDefault, AttributeKind, Content, Dtd, Occurs, Particle, ParticleKind,
+    Attribute, AttributeDefault, AttributeKind, Content, Dtd, Name, Occurs, Particle, ParticleKind,
 };
+use super::order::{Order, MAX_WORK};
 use super::{Files, Place};
 use crate::reason::Reason;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
 
 /// How many bytes all entities together may put in. That of SVG 1.1, a
@@ -47,6 +48,7 @@ pub(super) fn read(
         files,
         parameters: HashMap::new(),
         dtd: Dtd::default(),
+        attributes: HashSet::new(),
         put_in: 0,
         opened: 0,
     };
@@ -60,6 +62,17 @@ pub(super) fn read(
     if let Some(outside) = outside {
         reader.file(outside, document, 0)?;
     }
+    let mut work = MAX_WORK;
+    for element in &mut reader.dtd.elements {
+        if let Some(Content::Children(content)) = &element.content {
+            let order = Order::new(content, &mut work);
+            element.order = Some(order.ok_or(Stop::Failed(Reason::DtdTooLarge))?);
+        }
+        let attributes = &mut element.attributes;
+        attributes.sort_unstable_by_key(|attribute| attribute.name);
+        let required = |at: &usize| attributes[*at].default == AttributeDefault::Required;
+        element.required = (0..attributes.len()).filter(required).collect();
+    }
     Ok(reader.dtd)
 }
 
@@ -71,6 +84,8 @@ struct Reader<'a> {
     files: &'a Files,
     parameters: HashMap<Box<str>, Parameter>,
     dtd: Dtd,
+    /// Those that are declared, with their Element.
+    attributes: HashSet<(Name, Name)>,
     put_in: usize,
     opened: usize,
 }
@@ -298,7 +313,7 @@ impl Reader<'_> {
         cursor.end()?;
         if let Parameter::Text(text) = value {
             if self.is_text(&text) {
-                self.dtd.texts.push(name.into());
+                self.dtd.texts.insert(name.into());
             }
         }
         Ok(())
@@ -308,7 +323,7 @@ impl Reader<'_> {
     fn is_text(&self, value: &str) -> bool {
         let known = |rest: &str| {
             let name = rest.split(';').next().unwrap_or_default();
-            name.starts_with('#') || self.dtd.texts.iter().any(|text| **text == *name)
+            name.starts_with('#') || self.dtd.texts.contains(name)
         };
         !value.contains('<') && value.split('&').skip(1).all(known)
     }
@@ -388,9 +403,9 @@ impl Reader<'_> {
                 cursor.quoted()?;
                 AttributeDefault::Value
             };
-            let attributes = &mut self.dtd.elements[element as usize].attributes;
-            if attributes.iter().all(|attribute| *attribute.name != *name) {
-                let name = name.into();
+            let name = self.dtd.number(name);
+            if self.attributes.insert((element, name)) {
+                let attributes = &mut self.dtd.elements[element as usize].attributes;
                 attributes.push(Attribute {
                     name,
                     kind,

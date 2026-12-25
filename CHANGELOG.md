@@ -4,6 +4,7 @@
 
 ### 2026-12-25
 
+- feat: check a document against its DTD in the core (Validate plan, task 2)
 - feat: read the DTD of a document in the core, and ask the host for its files (Validate plan, task 1)
 - docs: draft plan for Validate against a DTD (O62)
 - docs: Lint is complete for XML (O61); the rules for HTML and Markdown go to O63 and O64 (Lint plan, task 5)

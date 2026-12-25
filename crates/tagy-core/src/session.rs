@@ -499,13 +499,16 @@ impl Session {
                 Ok(())
             }
             Intent::Lint => {
-                self.lint = Lint::run(&self.nodes);
                 let doctype = doctype(&self.nodes, &self.text);
                 self.schema.update(doctype, &self.place);
+                self.lint = Lint::run(&self.nodes, &self.schema);
                 Ok(())
             }
             Intent::ResourceLoaded(path, answer) => {
-                self.schema.loaded(path, answer, &self.place);
+                let is_last = self.schema.loaded(path, answer, &self.place);
+                if is_last && !self.lint.due {
+                    self.lint = Lint::run(&self.nodes, &self.schema);
+                }
                 Ok(())
             }
             Intent::SelectProblem(index) => self.select_problem(index),

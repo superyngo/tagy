@@ -3,10 +3,12 @@
 //! it asks the host for one after the other.
 
 mod model;
+mod order;
 mod read;
 
 use crate::reason::Reason;
-use model::Dtd;
+pub(crate) use model::{Attribute, AttributeDefault, AttributeKind, Content, Dtd, Element, Name};
+pub(crate) use order::START;
 use read::{Cursor, Stop};
 use std::collections::HashMap;
 use std::rc::Rc;
@@ -160,7 +162,6 @@ pub(crate) struct Schema {
 }
 
 #[derive(Debug, Default)]
-#[allow(dead_code, reason = "the check, the next task of the plan, reads it")]
 enum State {
     /// The document names no DTD and has none.
     #[default]
@@ -179,6 +180,30 @@ impl Schema {
         }
     }
 
+    /// The DTD, and the root Element that the DOCTYPE names. None when it
+    /// declares no Element: a DOCTYPE only for entities says nothing about
+    /// the others.
+    pub fn dtd(&self) -> Option<(&Dtd, &str)> {
+        let State::Read(dtd) = &self.state else {
+            return None;
+        };
+        let declares = dtd.elements.iter().any(|element| element.content.is_some());
+        let root = Cursor {
+            rest: self.doctype.as_deref()?,
+        }
+        .name()
+        .ok()?;
+        declares.then_some((dtd, root))
+    }
+
+    /// Why there is no DTD, though the document wants one.
+    pub fn failure(&self) -> Option<&Reason> {
+        match &self.state {
+            State::Failed(reason) => Some(reason),
+            _ => None,
+        }
+    }
+
     /// Reads the DTD when the DOCTYPE is another than before. `doctype` is
     /// what is between `<!DOCTYPE` and its `>`, and `document` the place of
     /// the document.
@@ -189,14 +214,21 @@ impl Schema {
         }
     }
 
-    /// Takes the answer to `request`, and no other.
-    pub fn loaded(&mut self, path: String, answer: Result<Vec<u8>, ResourceError>, document: &str) {
+    /// Takes the answer to `request`, and no other. Whether that was the last
+    /// one needed.
+    pub fn loaded(
+        &mut self,
+        path: String,
+        answer: Result<Vec<u8>, ResourceError>,
+        document: &str,
+    ) -> bool {
         if self.request() != Some(&path) {
-            return;
+            return false;
         }
         let text = answer.and_then(|bytes| decode(&bytes).ok_or(ResourceError::Unreadable));
         self.files.0.insert(path, text.map(Rc::from));
         self.read(document);
+        self.request().is_none()
     }
 
     fn read(&mut self, document: &str) {
