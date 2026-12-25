@@ -4,6 +4,7 @@
 
 ### 2026-12-25
 
+- docs: plan Markdown (O64)
 - docs: the owner accepts the times of formatting a whole HTML file (O63)
 - perf: time HTML too, undo without parsing twice, and close HTML (O63 task 8)
 - feat: the web page opens HTML, and fixes a Problem by a click or `m` (O63 task 7)
