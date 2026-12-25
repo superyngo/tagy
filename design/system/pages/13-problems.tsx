@@ -345,7 +345,10 @@ export default function ProblemsPage(): Markup {
           <Figure title="A. On a phone" caption="A long message is cut before the button.">
             <Fixable phone />
           </Figure>
-          <Figure title="B. On a phone" caption="The button stays in one place, but the title has one more thing in it.">
+          <Figure
+            title="B. On a phone"
+            caption="The button stays in one place, but the title has one more thing in it."
+          >
             <Fixable phone inTitle />
           </Figure>
         </Row>
