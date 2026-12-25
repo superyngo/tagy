@@ -60,7 +60,7 @@ const ENGLISH = {
   formatted: "formatted",
   nothingToFormat: "nothing to format",
 
-  severity: { Warning: "Warning", Error: "Error" },
+  severity: { Info: "Note", Warning: "Warning", Error: "Error" },
   problems: "Problems",
   problemCount: (count: number) => `${count} ${count === 1 ? "Problem" : "Problems"} (p)`,
   noProblems: "no Problems",
@@ -209,7 +209,7 @@ const CHINESE: Texts = {
   formatted: "已整理",
   nothingToFormat: "沒有需要整理的地方",
 
-  severity: { Warning: "警告", Error: "錯誤" },
+  severity: { Info: "提示", Warning: "警告", Error: "錯誤" },
   problems: "問題",
   problemCount: (count) => `${count} 個問題 (p)`,
   noProblems: "沒有問題",

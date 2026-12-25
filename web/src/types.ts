@@ -50,6 +50,7 @@ export type Intent =
   | "ToggleWhitespace"
   | "Lint"
   | { SelectProblem: number }
+  | { FixProblem: number }
   | { ResourceLoaded: [path: string, { Ok: number[] } | { Err: ResourceError }] };
 
 export type ResourceError = "NotFound" | "Unreadable" | "NoFiles";
@@ -90,7 +91,7 @@ export interface ViewRow {
   problem: Severity | null;
 }
 
-export type Severity = "Warning" | "Error";
+export type Severity = "Info" | "Warning" | "Error";
 
 /** `total` of the last check; one is due when nothing was done for a moment. */
 export interface Problems {
@@ -105,6 +106,8 @@ export interface Problem {
   node: NodeId;
   severity: Severity;
   message: string;
+  /** `FixProblem` does something about it. */
+  has_fix: boolean;
 }
 
 export type DeclarationKind = "Generic";

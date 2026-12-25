@@ -102,6 +102,33 @@ pub fn is_cut_off(text: &str) -> bool {
     !matches!(mark, Some(Ok(mark)) if mark.range.start == text.len())
 }
 
+/// The end tags in `gap`, which has nothing else but white space.
+pub fn end_tags(gap: &str) -> Vec<String> {
+    let marks = tokenizer(gap, None, Rc::default()).filter_map(Result::ok);
+    let names = marks.map(|mark| tag_name(&gap[mark.range][2..]));
+    names.map(|name| format!("</{name}>")).collect()
+}
+
+/// The ID that `target`, the part of a link after its `#`, means.
+pub fn fragment(target: &str) -> Cow<'_, str> {
+    if !target.contains(['%', '&']) {
+        return Cow::Borrowed(target);
+    }
+    let target = target.replace("&amp;", "&");
+    let mut bytes = Vec::with_capacity(target.len());
+    let mut rest = target.as_bytes();
+    while let [first, after @ ..] = rest {
+        let hex = |byte: u8| (byte as char).to_digit(16);
+        let code = match (first, after) {
+            (b'%', [a, b, ..]) => hex(*a).zip(hex(*b)),
+            _ => None,
+        };
+        bytes.push(code.map_or(*first, |(a, b)| (a * 16 + b) as u8));
+        rest = &after[if code.is_some() { 2 } else { 0 }..];
+    }
+    Cow::Owned(String::from_utf8(bytes).unwrap_or(target))
+}
+
 /// The first end tag in `src` that closes nothing there.
 pub fn stray_end_tag(src: &str) -> Option<String> {
     let root = SyntaxNode::new_root(parse(src));
@@ -459,7 +486,8 @@ fn is_blank(c: char) -> bool {
     matches!(c, ' ' | '\t' | '\n' | '\r' | '\x0c')
 }
 
-fn lower(name: &str) -> Cow<'_, str> {
+/// `name` in lower case.
+pub fn lower(name: &str) -> Cow<'_, str> {
     match name.bytes().any(|b| b.is_ascii_uppercase()) {
         true => Cow::Owned(name.to_ascii_lowercase()),
         false => Cow::Borrowed(name),

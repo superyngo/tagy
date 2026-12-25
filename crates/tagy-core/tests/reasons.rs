@@ -171,7 +171,15 @@ fn all() -> Vec<Reason> {
         html(3, &|id| Intent::EditText(id, s("</script>"))),
         html(4, &|id| Intent::InsertNode(id, Inside, s("a"))),
         html(5, &|id| Intent::EditComment(id, s("-->"))),
+        html(0, &|_| Intent::FixProblem(9)),
     ]);
+    let mut page = Session::load("<A href='#zz'>a</a><tt></tt>", "a.html").expect("opens");
+    page.dispatch(Intent::Lint).expect("checks");
+    all.extend(
+        page.problems(0..9)
+            .into_iter()
+            .map(|problem| problem.message),
+    );
     let mut session = Session::load(xml, "a.xml").expect("opens");
     let ids: Vec<_> = (session.snapshot(0..99).rows.iter())
         .map(|row| row.id)

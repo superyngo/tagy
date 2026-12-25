@@ -112,6 +112,12 @@ pub enum Reason {
     /// What **Lint** found: the ID, which of the Elements with it this one
     /// is, from 1, and how many there are.
     DuplicateId(String, usize, usize),
+    /// The names in the start tag and in the end tag.
+    TagCase(String, String),
+    Deprecated(String),
+    /// What a link in the document leads to.
+    NoAnchor(String),
+    NoFix,
     // What does not fit the DTD.
     OtherRoot(String, String),
     ElementNotDeclared(String),
@@ -381,6 +387,22 @@ impl Reason {
             Self::DuplicateId(a, nth, count) => both(
                 &format!("the ID '{a}' is not unique ({nth} of {count})"),
                 &format!("ID「{a}」重複了（第 {nth} 個，共 {count} 個）"),
+            ),
+            Self::TagCase(a, b) => both(
+                &format!("<{a}> and </{b}> differ in upper and lower case"),
+                &format!("<{a}> 和 </{b}> 的大小寫不一致"),
+            ),
+            Self::Deprecated(a) => both(
+                &format!("<{a}> is no longer part of HTML"),
+                &format!("<{a}> 已經不是 HTML 標準的標籤"),
+            ),
+            Self::NoAnchor(a) => both(
+                &format!("this links to '#{a}', but nothing has that ID"),
+                &format!("這個連結指向「#{a}」，但沒有元素是這個 ID"),
+            ),
+            Self::NoFix => both(
+                "there is no fix for this Problem",
+                "這個問題沒有可以套用的修正",
             ),
             Self::OtherRoot(a, b) => both(
                 &format!("the DOCTYPE says the root is <{a}>, not <{b}>"),

@@ -90,13 +90,14 @@ export function button(label: Words, variant: "primary" | "secondary"): HTMLButt
   }, label);
 }
 
-const MARKS: Record<Severity, string> = { Warning: "▲", Error: "✖" };
+const MARKS: Record<Severity, string> = { Info: "●", Warning: "▲", Error: "✖" };
+const MARK_COLORS: Record<Severity, string> = { Info: "text-info", Warning: "text-warning", Error: "text-error" };
 /** The sign says the same without color. */
 export function problemMark(severity: Severity): HTMLElement {
   return el("span", {
     role: "img",
     "aria-label": STRINGS.severity[severity],
-    class: `shrink-0 text-caption leading-none ${severity === "Error" ? "text-error" : "text-warning"}`,
+    class: `shrink-0 text-caption leading-none ${MARK_COLORS[severity]}`,
   }, MARKS[severity]);
 }
 

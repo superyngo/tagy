@@ -137,6 +137,15 @@ Deno.test("two Elements with one ID are Problems", () => {
   assert.deepEqual(session.problems(2, 9), []);
 });
 
+Deno.test("tags that differ in case have a fix", () => {
+  const session = open(encode(`<!doctype html><DIV>${WIDE}</div>`), "a.html");
+  send(session, "Lint");
+  assert.equal(look(session).problems.worst, "Info");
+  assert.equal(session.problems(0, 1)[0].has_fix, true);
+  send(session, { FixProblem: 0 });
+  assert.equal(saved(session), `<!doctype html><div>${WIDE}</div>`);
+});
+
 Deno.test("the files of a DTD are asked for", () => {
   const session = load(`<!DOCTYPE r SYSTEM "${WIDE}.dtd"><r/>`);
   send(session, "Lint");

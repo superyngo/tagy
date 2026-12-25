@@ -2,7 +2,10 @@
 //! only what it is meant to. A debug build compares the tree with a new load
 //! after each edit.
 
-use tagy_core::{Fold, InsertPosition, Intent, MoveDirection, NodeId, Session, ViewRow};
+use tagy_core::{
+    Fold, InsertPosition, Intent, MoveDirection, NodeId, Problem, Reason, Session, Severity,
+    ViewRow,
+};
 use InsertPosition::{After, Before, Inside};
 
 fn load(text: &str) -> Session {
@@ -303,6 +306,118 @@ fn format_adds_no_space_a_reader_sees() {
     }
 }
 
+#[test]
+fn lint_finds_what_a_page_has_wrong() {
+    let check = |text: &str| -> Vec<String> {
+        let mut session = load(text);
+        session.dispatch(Intent::Lint).unwrap();
+        let problems = session.problems(0..99);
+        let sign = |severity| match severity {
+            Severity::Info => "●",
+            Severity::Warning => "▲",
+            Severity::Error => "✖",
+        };
+        let told = |problem: Problem| {
+            let fix = if problem.has_fix { " (fix)" } else { "" };
+            format!("{} {}{fix}", sign(problem.severity), problem.message)
+        };
+        problems.into_iter().map(told).collect()
+    };
+    for (text, expected) in [
+        ("<div><b>a</div>", vec!["▲ <b> has no end tag"]),
+        (
+            "<div>a</b></i ></div>",
+            vec!["▲ </b> closes nothing", "▲ </i> closes nothing"],
+        ),
+        ("a</b>c", vec!["▲ </b> closes nothing"]),
+        ("<p>a</p></b>", vec!["▲ </b> closes nothing"]),
+        ("<svg><g></svg>", vec!["▲ <g> has no end tag"]),
+        (
+            "<a b c B=1 b></a>",
+            vec!["▲ attribute 'B' appears more than once"],
+        ),
+        (
+            "<a id=x></a><b ID='x'></b>",
+            vec![
+                "▲ the ID 'x' is not unique (1 of 2)",
+                "▲ the ID 'x' is not unique (2 of 2)",
+            ],
+        ),
+        (
+            "<a href='#x'></a>",
+            vec!["▲ this links to '#x', but nothing has that ID"],
+        ),
+        (
+            "<DIV>a</div>",
+            vec!["● <DIV> and </div> differ in upper and lower case (fix)"],
+        ),
+        (
+            "<center>a</center>",
+            vec!["● <center> is no longer part of HTML"],
+        ),
+        // In the order of the document.
+        (
+            "<a href='#y'><i id=z></i></a><tt id=z></tt>",
+            vec![
+                "▲ this links to '#y', but nothing has that ID",
+                "▲ the ID 'z' is not unique (1 of 2)",
+                "● <tt> is no longer part of HTML",
+                "▲ the ID 'z' is not unique (2 of 2)",
+            ],
+        ),
+        // What is fine.
+        (
+            "<!doctype html><ul><li>a<li>b</ul><p>c<table><tr><td>d</table>",
+            vec![],
+        ),
+        ("<P>a</P><br><IMG><svg><font></font><path/></svg>", vec![]),
+        ("<b id=''></b><b id=''></b><b id=a></b><b id=A></b>", vec![]),
+        (
+            "<a href='#'></a><a href=#Top></a><a href=x#y></a><a href=#n></a><a name=n></a>",
+            vec![],
+        ),
+        ("<a href='#a%20%C3%A9&amp;'></a><b id='a é&'></b>", vec![]),
+        ("<a href='#a%3C'></a><b id='a%3C'></b>", vec![]),
+        ("", vec![]),
+    ] {
+        assert_eq!(check(text), expected, "{text}");
+    }
+}
+
+#[test]
+fn a_lint_fix_is_one_step() {
+    let text = "<div><DIV>a</div><Svg></svg></div>";
+    let mut session = load(text);
+    assert_eq!(
+        session.dispatch(Intent::FixProblem(0)).unwrap_err().reason,
+        Reason::NoFix
+    );
+    session.dispatch(Intent::Lint).unwrap();
+    assert_eq!(session.snapshot(0..0).problems.total, 2);
+    session.dispatch(Intent::FixProblem(1)).unwrap();
+    session.dispatch(Intent::FixProblem(0)).unwrap();
+    assert_eq!(session.serialize(), "<div><div>a</div><svg></svg></div>");
+    session.dispatch(Intent::Lint).unwrap();
+    assert_eq!(session.snapshot(0..0).problems.total, 0);
+    session.dispatch(Intent::Undo).unwrap();
+    session.dispatch(Intent::Undo).unwrap();
+    assert_eq!(session.serialize(), text);
+
+    // One whose Node has gone, and one without a fix.
+    let mut session = load("<b></B><tt></tt>");
+    session.dispatch(Intent::Lint).unwrap();
+    assert_eq!(
+        session.dispatch(Intent::FixProblem(1)).unwrap_err().reason,
+        Reason::NoFix
+    );
+    let b = id(&session, "b");
+    session.dispatch(Intent::DeleteNode(b)).unwrap();
+    assert_eq!(
+        session.dispatch(Intent::FixProblem(0)).unwrap_err().reason,
+        Reason::NoSuchNode
+    );
+}
+
 /// xorshift: the same sequence on every run and platform.
 struct Random(u64);
 
@@ -398,7 +513,7 @@ fn random_intent(session: &Session, random: &mut Random) -> Intent {
     let other = rows[random.below(rows.len())].id;
     let position = random.of(&[Before, After, Inside]);
     let name = random.of(&["k", "href", "disabled", "K"]).to_string();
-    match random.below(17) {
+    match random.below(19) {
         0 => Intent::EditText(id, random.of(PIECES).to_string() + random.of(PIECES)),
         1 => Intent::RenameTag(id, random.of(TAGS).into()),
         2 => Intent::SetAttribute(id, name, random.of(&["1", "it's", ">", ""]).into()),
@@ -413,6 +528,8 @@ fn random_intent(session: &Session, random: &mut Random) -> Intent {
         12 => Intent::Unremark(id),
         14 => Intent::Format(id),
         15 => Intent::FormatDocument,
+        16 => Intent::Lint,
+        17 => Intent::FixProblem(random.below(3)),
         13 => Intent::Move(id, random.of(&[MoveDirection::Up, MoveDirection::Down])),
         _ => Intent::MoveTo(id, other, position),
     }

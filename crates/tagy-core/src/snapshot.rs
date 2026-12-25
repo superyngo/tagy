@@ -145,6 +145,8 @@ pub struct Problem {
     pub node: NodeId,
     pub severity: Severity,
     pub message: Reason,
+    /// `Intent::FixProblem` does something about it.
+    pub has_fix: bool,
 }
 
 /// The more severe is the greater.
@@ -152,6 +154,7 @@ pub struct Problem {
     Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, serde::Serialize, serde::Deserialize,
 )]
 pub enum Severity {
+    Info,
     Warning,
     Error,
 }

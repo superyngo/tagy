@@ -170,6 +170,9 @@ No `tagy-tauri` yet — it lands with the plan that first needs it.
   clock: `Problems::check_due` in the **Snapshot** says that the document has changed since the last check, and the host
   sends the Intent when nothing was done for a moment. The marks are in a list by Node ID, for the Node itself and for
   what is inside it, so a drawn row only looks one up. `Session::problems` gives the entries of a window.
+  In HTML `Page` walks instead (M34): it also looks at the text between the Nodes, where end tags that close nothing are,
+  and reports them at the Element around. `Intent::FixProblem` is the **Lint fix** of an entry, which `Problem::has_fix`
+  announces.
 - `src/dtd/`: the DTD of the document, for **Validate** (M32). `mod.rs`
   has `Schema`: with `Intent::Lint` it looks at the DOCTYPE, and reads the DTD again only when that is another text. A
   file it needs is a **Resource request**, `resource_request` in the **Snapshot**, one after the other; the host answers

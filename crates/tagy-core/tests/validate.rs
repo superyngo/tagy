@@ -81,6 +81,7 @@ fn problems(session: &Session) -> Vec<String> {
         let row = rows.iter().find(|row| row.id == problem.node);
         let row = row.map_or("?", |row| row.text.split(' ').next().unwrap_or_default());
         let sign = match problem.severity {
+            Severity::Info => "●",
             Severity::Warning => "▲",
             Severity::Error => "✖",
         };

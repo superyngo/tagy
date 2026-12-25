@@ -2,11 +2,14 @@
 //! says when, as the core has no clock.
 
 use crate::dtd::Schema;
+use crate::edit::{self, is_left_open, Doc};
 use crate::reason::Reason;
 use crate::snapshot::{Problem, Problems, Severity};
+use crate::syntax::{html, SourceFormat};
 use crate::tree::node::{Node, NodeId, NodeKind};
 use crate::validate;
 use std::collections::hash_map::{Entry, HashMap};
+use std::collections::HashSet;
 use std::ops::Range;
 
 /// What the last check found, **Lint** or **Validate**. It names Nodes by id,
@@ -37,6 +40,32 @@ pub(crate) enum Message {
     /// those with it, from 1.
     Duplicate(u32, u32),
     Other(Box<Reason>),
+}
+
+impl Found {
+    fn new(node: NodeId, severity: Severity, reason: Reason) -> Self {
+        let message = Message::Other(Box::new(reason));
+        Self {
+            node,
+            severity,
+            message,
+        }
+    }
+}
+
+/// What a **Lint fix** does to the Node of its **Problem**.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) enum Fix {
+    RenameTag(String),
+}
+
+impl Fix {
+    fn of(reason: &Reason) -> Option<Self> {
+        match reason {
+            Reason::TagCase(start, _) => Some(Self::RenameTag(start.to_ascii_lowercase())),
+            _ => None,
+        }
+    }
 }
 
 #[derive(Debug, Clone, Copy, Default)]
@@ -78,9 +107,194 @@ impl<'a> Walk<'a> {
     }
 }
 
+/// Elements whose end tag HTML lets out. The parser ends them only where that
+/// is allowed.
+const OPTIONAL_END: &[&str] = &[
+    "body", "caption", "colgroup", "dd", "dt", "head", "html", "li", "optgroup", "option", "p",
+    "rb", "rp", "rt", "rtc", "tbody", "td", "tfoot", "th", "thead", "tr",
+];
+
+/// Section "Obsolete features" of the WHATWG HTML Living Standard.
+const DEPRECATED: &[&str] = &[
+    "acronym",
+    "applet",
+    "basefont",
+    "bgsound",
+    "big",
+    "blink",
+    "center",
+    "dir",
+    "font",
+    "frame",
+    "frameset",
+    "isindex",
+    "keygen",
+    "listing",
+    "marquee",
+    "menuitem",
+    "multicol",
+    "nextid",
+    "nobr",
+    "noembed",
+    "noframes",
+    "param",
+    "plaintext",
+    "rb",
+    "rtc",
+    "spacer",
+    "strike",
+    "tt",
+    "xmp",
+];
+
+/// The walk over an HTML document.
+struct Page<'a> {
+    doc: Doc<'a>,
+    elements: Vec<Element>,
+    found: Vec<(u32, Found)>,
+    ids: Vec<(u32, &'a str)>,
+    /// Anchors as in `<a name="here">`.
+    names: Vec<&'a str>,
+    /// Which Element links to which place in the document.
+    links: Vec<(u32, &'a str)>,
+}
+
+impl<'a> Page<'a> {
+    fn new(doc: Doc<'a>) -> Self {
+        Self {
+            doc,
+            elements: Vec::new(),
+            found: Vec::new(),
+            ids: Vec::new(),
+            names: Vec::new(),
+            links: Vec::new(),
+        }
+    }
+
+    /// `inside`: the part of the text these `nodes` are in; `drawing`: in an
+    /// SVG or MathML.
+    fn siblings(
+        &mut self,
+        nodes: &'a [Node],
+        parent: Option<u32>,
+        inside: Range<usize>,
+        drawing: bool,
+    ) {
+        let mut end = inside.start;
+        for node in nodes {
+            self.end_tags(end..node.span.start, parent, node.id);
+            end = node.span.end;
+            if let NodeKind::Element { .. } = node.kind {
+                self.element(node, parent, drawing);
+            }
+        }
+        // With no Node at all there is none to report anything at.
+        let around = parent.map(|parent| self.elements[parent as usize].0);
+        if let Some(beside) = around.or(nodes.last().map(|node| node.id)) {
+            self.end_tags(end..inside.end, parent, beside);
+        }
+    }
+
+    /// Reports the end tags in `gap`, where no Node is, at the Element around
+    /// them; outside of any at the last Element, or at `beside`.
+    fn end_tags(&mut self, gap: Range<usize>, parent: Option<u32>, beside: NodeId) {
+        let gap = &self.doc.text[gap];
+        if gap.trim_ascii().is_empty() {
+            return;
+        }
+        for tag in html::end_tags(gap) {
+            if self.elements.is_empty() {
+                self.elements.push((beside, None));
+            }
+            let element = parent.unwrap_or(self.elements.len() as u32 - 1);
+            self.report(element, Severity::Warning, Reason::ClosesNothing(tag));
+        }
+    }
+
+    fn report(&mut self, element: u32, severity: Severity, reason: Reason) {
+        let node = self.elements[element as usize].0;
+        let found = Found::new(node, severity, reason);
+        self.found.push((element, found));
+    }
+
+    fn element(&mut self, node: &'a Node, parent: Option<u32>, drawing: bool) {
+        let NodeKind::Element {
+            tag,
+            attributes,
+            close_tag_name_span,
+            ..
+        } = &node.kind
+        else {
+            return;
+        };
+        let element = self.elements.len() as u32;
+        self.elements.push((node.id, parent));
+        let name = html::lower(tag);
+        let drawing = drawing || matches!(&*name, "svg" | "math");
+
+        if is_left_open(node) && (drawing || !OPTIONAL_END.contains(&&*name)) {
+            self.report(element, Severity::Warning, Reason::NoEndTag(tag.clone()));
+        }
+        for (index, (attribute, _)) in attributes.iter().enumerate() {
+            let is_same = |(other, _): &&(String, String)| other.eq_ignore_ascii_case(attribute);
+            // Only at the second: a third is the same mistake.
+            if attributes[..index].iter().filter(is_same).count() == 1 {
+                let reason = Reason::AttributeTwice(attribute.clone());
+                self.report(element, Severity::Warning, reason);
+            }
+        }
+        if let Some(close) = close_tag_name_span {
+            let close = &self.doc.text[close.clone()];
+            if close != tag {
+                let reason = Reason::TagCase(tag.clone(), close.to_string());
+                self.report(element, Severity::Info, reason);
+            }
+        }
+        if !drawing && DEPRECATED.contains(&&*name) {
+            self.report(element, Severity::Info, Reason::Deprecated(tag.clone()));
+        }
+
+        // Browsers take the first of two.
+        let value = |name: &str| {
+            let found = attributes
+                .iter()
+                .find(|(n, _)| n.eq_ignore_ascii_case(name));
+            found.map(|(_, value)| value.as_str())
+        };
+        if let Some(id) = value("id").filter(|id| !id.is_empty()) {
+            self.ids.push((element, id));
+        }
+        if &*name == "a" {
+            self.names.extend(value("name"));
+        }
+        if matches!(&*name, "a" | "area") {
+            let target = value("href").and_then(|href| href.trim().strip_prefix('#'));
+            // The start of the page is always there.
+            let is_start = |target: &&str| target.is_empty() || target.eq_ignore_ascii_case("top");
+            if let Some(target) = target.filter(|target| !is_start(target)) {
+                self.links.push((element, target));
+            }
+        }
+
+        let (open, close) = edit::tag_spans(node);
+        // What stands in a `<foreignObject>` is HTML again.
+        let drawing = drawing && !html::has_html_inside(&name);
+        self.siblings(
+            &node.children,
+            Some(element),
+            open.end..close.start,
+            drawing,
+        );
+    }
+}
+
 impl Lint {
     /// Checks against the DTD, or, without one, for style.
-    pub fn run(nodes: &[Node], schema: &Schema) -> Self {
+    pub fn run(doc: Doc, schema: &Schema) -> Self {
+        if doc.format == SourceFormat::Html {
+            return Self::of_page(doc);
+        }
+        let nodes = doc.nodes;
         if let Some((dtd, root)) = schema.dtd() {
             return validate::run(nodes, dtd, root);
         }
@@ -104,6 +318,37 @@ impl Lint {
             lint.add(&walk.elements, element, found);
         }
         lint
+    }
+
+    fn of_page(doc: Doc) -> Self {
+        let mut page = Page::new(doc);
+        page.siblings(doc.nodes, None, 0..doc.text.len(), false);
+        let mut lint = Self::default();
+        let mut found = page.found;
+        found.extend(lint.duplicates(&page.elements, &page.ids, Severity::Warning));
+        let ids = page.ids.iter().map(|(_, id)| *id);
+        let anchors: HashSet<_> = ids.chain(page.names).collect();
+        for (element, target) in page.links {
+            // As browsers do: as it is written, then without the escapes.
+            if !anchors.contains(target) && !anchors.contains(&*html::fragment(target)) {
+                let node = page.elements[element as usize].0;
+                let reason = Reason::NoAnchor(target.into());
+                found.push((element, Found::new(node, Severity::Warning, reason)));
+            }
+        }
+        found.sort_by_key(|(element, _)| *element);
+        for (element, found) in found {
+            lint.add(&page.elements, element, found);
+        }
+        lint
+    }
+
+    /// Whether there is a **Lint fix** for the **Problem** with this number.
+    pub fn fix(&self, index: usize) -> Option<Fix> {
+        match &self.found.get(index)?.message {
+            Message::Other(reason) => Fix::of(reason),
+            Message::Duplicate(..) => None,
+        }
     }
 
     /// The Elements with an ID that others have too, each with its place in
@@ -224,6 +469,7 @@ impl Lint {
             .map(|found| Problem {
                 node: found.node,
                 severity: found.severity,
+                has_fix: matches!(&found.message, Message::Other(reason) if Fix::of(reason).is_some()),
                 message: match &found.message {
                     &Message::Duplicate(id, nth) => {
                         let (id, count) = &self.ids[id as usize];

@@ -97,10 +97,12 @@ impl Session {
                         node,
                         severity,
                         message,
+                        has_fix,
                     }| WireProblem {
             node,
             severity,
             message: message.text(self.language),
+            has_fix,
         };
         send(&problems.map(wire).collect::<Vec<_>>())
     }
@@ -157,6 +159,7 @@ struct WireProblem {
     node: NodeId,
     severity: Severity,
     message: String,
+    has_fix: bool,
 }
 
 /// `Snapshot`, with the places in it for JavaScript.

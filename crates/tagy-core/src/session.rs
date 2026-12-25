@@ -36,7 +36,7 @@ use crate::dtd::{ResourceError, Schema};
 use crate::edit::{self, children_at, node_at, Doc, Edit, Kept, Refusal, Run, Splice};
 use crate::format::{self, FormatStyle, Style};
 use crate::history::{History, Part};
-use crate::lint::Lint;
+use crate::lint::{Fix, Lint};
 use crate::reason::Reason;
 use crate::repair::{self, Repair};
 use crate::snapshot::{
@@ -246,6 +246,9 @@ pub enum Intent {
     /// opens what is closed around it; the **Filter** shows it too. Refused
     /// when the Node was deleted after the check.
     SelectProblem(usize),
+    /// The **Lint fix** for the **Problem** with this number, as one undo
+    /// step. Refused when it has none, or its Node was deleted.
+    FixProblem(usize),
     /// Answers `Snapshot::resource_request`: the path it gave, and the bytes
     /// of the file or why there are none. Ignored for any other path.
     ResourceLoaded(String, Result<Vec<u8>, ResourceError>),
@@ -273,6 +276,7 @@ impl Intent {
                 | Self::MoveTo(..)
                 | Self::FormatDocument
                 | Self::Format(..)
+                | Self::FixProblem(..)
         )
     }
 }
@@ -545,17 +549,24 @@ impl Session {
                     SourceFormat::Html => None,
                 };
                 self.schema.update(doctype, &self.place);
-                self.lint = Lint::run(&self.nodes, &self.schema);
+                self.lint = Lint::run(doc!(self), &self.schema);
                 Ok(())
             }
             Intent::ResourceLoaded(path, answer) => {
                 let is_last = self.schema.loaded(path, answer, &self.place);
                 if is_last && !self.lint.due {
-                    self.lint = Lint::run(&self.nodes, &self.schema);
+                    self.lint = Lint::run(doc!(self), &self.schema);
                 }
                 Ok(())
             }
             Intent::SelectProblem(index) => self.select_problem(index),
+            Intent::FixProblem(index) => {
+                let fix = self.lint.fix(index).ok_or_else(|| refusal(Reason::NoFix))?;
+                let id = self.lint.node(index).expect("it has a fix");
+                match fix {
+                    Fix::RenameTag(tag) => self.rename_tag(id, tag),
+                }
+            }
             Intent::ToggleCollapse(id) => {
                 if let Some(node) = find(&self.nodes, id) {
                     let collapsed = !self.view().is_collapsed(node);

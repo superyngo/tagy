@@ -74,6 +74,7 @@ impl Palette {
     /// The sign of a **Problem** says the same without color.
     fn severity(&self, severity: Severity) -> (char, Style) {
         let (sign, color) = match severity {
+            Severity::Info => ('●', Color::Blue),
             Severity::Warning => ('▲', Color::Yellow),
             Severity::Error => ('✖', Color::Red),
         };
