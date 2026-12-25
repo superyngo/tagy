@@ -30,6 +30,10 @@ No `tagy-tauri` yet — it lands with the plan that first needs it.
   declarations, and what is between them is text. Its own rules build the tree: end tags HTML lets out, tags without
   content, SVG and MathML. An end tag that closes nothing is one `STRAY_END_TAG` token, which `project` leaves out.
   Elements deeper than `MAX_DEPTH` stand beside each other.
+  `markdown.rs` (M35) parses Markdown, any text without an error; the **Session** does not use it yet. `pulldown-cmark`
+  finds what is where, and the Nodes are made straight from that, without a syntax tree. Marks and blank lines are in no
+  Node. A text in a quote or an item has its lines without the marks before them, so there its `content` is not the same as
+  the source at its span.
 - `src/tree/`: the Document tree. `node.rs` defines `Node`/`NodeId`/`NodeKind` (W8, §Document
   tree), plus a source span per editable span (a Leaf's content span — a Declaration's is its body
   only, delimiters excluded — an Element's open/close tag-name spans and whole open-tag span), and

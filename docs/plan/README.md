@@ -10,7 +10,7 @@ Older Done rows archive to [BACKLOG-done.md](BACKLOG-done.md).
 
 | Date | Document | Status |
 |---|---|---|
-| 2026-12-25 | [tagy-core M35: Markdown](2026-12-25-markdown-plan.md) | Waiting for the owner's approval |
+| 2026-12-25 | [tagy-core M35: Markdown](2026-12-25-markdown-plan.md) | In progress, approved 2026-12-25 |
 
 ## Landed
 

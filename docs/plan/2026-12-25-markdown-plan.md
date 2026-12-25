@@ -1,6 +1,6 @@
 # tagy-core M35: Markdown
 
-Status: Waiting for the owner's approval
+Status: In progress. Approved by the owner 2026-12-25, all questions as recommended
 
 **Goal:** `.md` and `.markdown` files open as a tree, and are edited and checked, in the terminal and on the web page
 (BACKLOG O64).
@@ -78,6 +78,8 @@ from the whole computer, most of them from installed packages. The parser was `p
 
 ## Questions for the owner
 
+Answered 2026-12-25: all as recommended.
+
 | # | Question | Recommended |
 |---|---|---|
 | 1 | The spec names only CommonMark, which has no tables, task lists, strikethrough or footnotes. A table would be one paragraph of text. | Read these four, as GitHub does. 943 of your 2,273 files need it |
@@ -92,14 +94,14 @@ from the whole computer, most of them from installed packages. The parser was `p
 
 Each ends with its tests, documents and one commit.
 
-- [ ] **1. The parser and the tree.** Behavior 1 to 9 in `crates/tagy-core/src/syntax/markdown.rs`; not reachable from a
+- [x] **1. The parser and the tree.** Behavior 1 to 9 in `crates/tagy-core/src/syntax/markdown.rs`; not reachable from a
       host yet. It makes the **Nodes** straight from what the package gives, with their places in the file; a syntax
       tree of its own, as for XML, would have no reader. Verify: the 652 examples of CommonMark; on the owner's files each
       place lies inside its parent and after its sibling, and the trees are again those of the trial; load time with 10 MB;
       size of the wasm.
-- [ ] **2. Changing content.** Text, the **Attributes** of question 4, **Comments**, **Declarations**, the **Raw pane**.
-      Only the block around the edit is parsed again. Verify: a test for each, refused ones too; random edits, each
-      compared with a new load; undo gives back every byte.
+- [ ] **2. Changing content.** The **Session** knows the format, and behavior 9 decides its rows. Text, the
+      **Attributes** of question 4, **Comments**, **Declarations**, the **Raw pane**. Only the block around the edit is parsed again. Verify: a test for each, refused ones too; random edits, each
+      compared with a new load; undo gives back every byte; size of the wasm.
 - [ ] **3. Changing the structure.** Insert, delete, move, cut, paste, **Remark**, **Wrap** and **Unwrap**, with behavior
       11 to 16. Verify: as in task 2, also inside quotes and nested lists; on the owner's files no random edit changes
       another **Node**.
@@ -112,12 +114,23 @@ Each ends with its tests, documents and one commit.
 - [ ] **7. The web page.** Opening, the installed app, the rows. Verify: tests in Chrome and Firefox.
 - [ ] **8. Finish.** `deno task speed` with 10 MB of Markdown; documents; close O64; then ask for the push.
 
+## Results
+
+- **Task 1.** The 652 examples of CommonMark and all 28,946 files of the trial (its 19,630 were without copies) give its
+  trees. In each, and in 3 million random mixtures of the examples, every place lies inside its parent and after its
+  sibling, and between blocks is nothing but blanks and the `>` of quotes. 10 MB with 490,680 **Nodes** take 68 to 88 ms
+  (native).
+  - A text in a quote or an item is shown without the `>` and the indentation of its lines. Each shown line is the end of
+    its line in the file, so an edit can find what to put back.
+  - The empty line at the end of a code block is not part of its text.
+  - A row with fewer cells than its table has only the cells that are written.
+  - The size of the wasm moved to task 2: before it, nothing calls the parser, so the build leaves it out.
+
 ## Risks
 
 - **Quotes and lists.** Their lines begin with `>` or spaces that belong to the quote or the list, not to the text
-  inside. A text over several lines in one of them, in 23,744 and 25,361 places of the owner's files, has these marks between its
-  lines. Task 1 decides how such a text is shown; whatever is shown, an edit must keep the marks. This is the hardest part, and
-  the random tests have to cover it.
+  inside. A text over several lines in one of them, in 23,744 and 25,361 places of the owner's files, has these marks
+  between its lines. An edit must keep them. This is the hardest part, and the random tests have to cover it.
 - **Edits that reach far.** Changing a link definition can change links anywhere, so the whole file is parsed: with 10 MB
   that can take longer than 50 ms. The same goes for one list that fills the file. What is above 50 ms is shown to the
   owner with its time.

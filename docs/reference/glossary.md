@@ -195,7 +195,7 @@ _Avoid_: Comment out, disable.
 
 **Declaration**:
 A **Leaf node** with a kind and a raw body: XML declaration, processing instruction, doctype
-(XML or HTML), or **Front matter**. Carries a body language (e.g. `yaml`, `toml`, `dtd`) so
+(XML or HTML), **Front matter**, or a link definition of Markdown. Carries a body language (e.g. `yaml`, `toml`, `dtd`) so
 language-aware editors and formatters can be added later; the first wave edits it as raw text.
 **Format** and **Lint** never touch it.
 _Avoid_: Metadata node, header, prolog.

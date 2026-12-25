@@ -110,7 +110,7 @@ export interface Problem {
   has_fix: boolean;
 }
 
-export type DeclarationKind = "Generic";
+export type DeclarationKind = "Generic" | "YamlFrontMatter" | "TomlFrontMatter" | "LinkDefinition";
 export type ViewRowKind = "Element" | { Text: { cdata: boolean } } | "Comment" | { Declaration: DeclarationKind };
 
 export interface Selection {

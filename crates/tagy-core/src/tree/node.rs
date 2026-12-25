@@ -87,13 +87,14 @@ pub enum LeafKind {
     },
 }
 
-/// M1 has exactly one kind, covering every `<? ?>`/`<!DOCTYPE>` construct the
-/// XML parser produces. Splitting the full kind table (XML declaration,
-/// DOCTYPE, processing instruction, front matter, ...) is later work — see
-/// `docs/plan/2026-12-07-tagy-core-m1-plan.md`, "Not in M1".
+/// `Generic` covers every `<? ?>` and `<!DOCTYPE>`; telling these apart is
+/// later work. The others are in Markdown only.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum DeclarationKind {
     Generic,
+    YamlFrontMatter,
+    TomlFrontMatter,
+    LinkDefinition,
 }
 
 /// What the search found (`search.rs`). All zero while there is none.

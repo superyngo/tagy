@@ -1,8 +1,10 @@
 //! rowan syntax layer: the `SyntaxKind` vocabulary and `Language` impl shared
 //! by every Source format tagy-core parses. HTML uses the kinds of XML and
-//! one more; Markdown kinds land with their own parser.
+//! one more; Markdown needs no syntax tree.
 
 pub mod html;
+#[allow(dead_code)] // The Session uses it from task 2 of its plan on.
+pub mod markdown;
 pub mod xml;
 
 /// The **Source format** of a document: which parser reads it.
