@@ -263,6 +263,11 @@ const HTML_INSIDE: &[&str] = &[
     "title",
 ];
 
+/// Whether this SVG or MathML Element, in lower case, has HTML in it.
+pub fn has_html_inside(name: &str) -> bool {
+    HTML_INSIDE.contains(&name)
+}
+
 /// An Element whose end is not reached.
 #[derive(Clone)]
 struct Open<'a> {
@@ -279,7 +284,7 @@ impl<'a> Open<'a> {
     fn new(name: Cow<'a, str>, parent: Option<&Open>) -> Self {
         let is_foreign = parent.is_some_and(|o| o.foreign) || matches!(&*name, "svg" | "math");
         // Inside these the page goes on.
-        let is_html_inside = HTML_INSIDE.contains(&&*name);
+        let is_html_inside = has_html_inside(&name);
         Self {
             foreign: is_foreign && !is_html_inside,
             is_foreign,

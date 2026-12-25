@@ -162,6 +162,9 @@ No `tagy-tauri` yet — it lands with the plan that first needs it.
   `common_unit` is the file's own indentation, the one most children have; two spaces without one. A host
   can give a `FormatStyle` (`Session::set_format_style`), which comes first. Its line ending is for the whole
   document, also in what **Format** leaves as it is, as XML reads every line ending the same.
+  In HTML a line break shows as a space between two inline tags. So `Flow` tells whether a reader sees white space among
+  the siblings, and where he does, a new one is added only beside an Element of `BLOCKS` (M34). An Element without an end
+  tag ends at `content_end`, before the white space that leads to the next tag.
 - `src/lint.rs`: **Lint** (M31). One walk over the tree finds the IDs, `id` and `xml:id`; those that more than one
   Element has are the **Problems**. The result names Nodes by ID and stays until the next `Intent::Lint`. The core has no
   clock: `Problems::check_due` in the **Snapshot** says that the document has changed since the last check, and the host

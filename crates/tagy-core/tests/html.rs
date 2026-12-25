@@ -267,6 +267,42 @@ fn spaces_are_content_in_pre() {
     );
 }
 
+#[test]
+fn format_adds_no_space_a_reader_sees() {
+    let format = |text: &str| edit(text, &rows(&load(text))[0].text, |_| Intent::FormatDocument);
+    for (text, expected) in [
+        (
+            "<div><p>a</p><ul><li>b</li><li><b>c</b></li></ul></div>",
+            "<div>\n  <p>a</p>\n  <ul>\n    <li>b</li>\n    <li>\n      <b>c</b>\n    </li>\n  </ul>\n</div>",
+        ),
+        // Inline tags that touch, also through a comment or a script.
+        ("<p><b>a</b><i>b</i> <u>c</u></p>", "<p>\n  <b>a</b><i>b</i>\n  <u>c</u>\n</p>"),
+        ("<p>\n<b>a</b><!--x--><i>b</i>\n</p>", "<p>\n  <b>a</b><!--x--><i>b</i>\n</p>"),
+        ("<p>\n<b>a</b><script></script><i>b</i>\n</p>", "<p>\n  <b>a</b><script></script><i>b</i>\n</p>"),
+        ("<p>\n<a><img></a><my-tag><b>x</b></my-tag>\n</p>", "<p>\n  <a><img></a><my-tag><b>x</b></my-tag>\n</p>"),
+        ("<button><i></i><br><b>x</b></button>", "<button>\n  <i></i>\n  <br>\n  <b>x</b>\n</button>"),
+        // Nobody reads between these.
+        ("<select><option>a<option>b</select>", "<select>\n  <option>a\n  <option>b\n</select>"),
+        (
+            "<svg><g><path/><text><tspan>a</tspan><tspan>b</tspan></text></g></svg>",
+            "<svg>\n  <g>\n    <path/>\n    <text><tspan>a</tspan><tspan>b</tspan></text>\n  </g>\n</svg>",
+        ),
+        // Without an end tag, the lines up to the next tag are those around.
+        (
+            "<ul>\n<li>a\n<li><b>b</b>\n\n<li>c <i>d</i>\n      </ul>",
+            "<ul>\n  <li>a\n  <li>\n    <b>b</b>\n\n  <li>c <i>d</i>\n</ul>",
+        ),
+        ("<html><head><title>a</title><body><p>b", "<html>\n  <head>\n    <title>a</title>\n  <body>\n    <p>b"),
+        // These stay, and so does an end tag that closes nothing.
+        ("<div><pre> a \n b</pre><p>c</p></div>", "<div>\n  <pre> a \n b</pre>\n  <p>c</p>\n</div>"),
+        ("<div><script>a  \n</script></div>", "<div>\n  <script>a  \n</script>\n</div>"),
+        ("<div><p>a</p></b><p>c</b> d  \n</p></div>", "<div>\n  <p>a</p></b><p>c</b> d\n</p>\n</div>"),
+    ] {
+        assert_eq!(format(text).as_deref(), Ok(expected), "{text}");
+        assert_eq!(format(expected), Err("nothing to format".into()), "{expected}");
+    }
+}
+
 /// xorshift: the same sequence on every run and platform.
 struct Random(u64);
 
@@ -362,7 +398,7 @@ fn random_intent(session: &Session, random: &mut Random) -> Intent {
     let other = rows[random.below(rows.len())].id;
     let position = random.of(&[Before, After, Inside]);
     let name = random.of(&["k", "href", "disabled", "K"]).to_string();
-    match random.below(15) {
+    match random.below(17) {
         0 => Intent::EditText(id, random.of(PIECES).to_string() + random.of(PIECES)),
         1 => Intent::RenameTag(id, random.of(TAGS).into()),
         2 => Intent::SetAttribute(id, name, random.of(&["1", "it's", ">", ""]).into()),
@@ -375,6 +411,8 @@ fn random_intent(session: &Session, random: &mut Random) -> Intent {
         10 => Intent::Unwrap(id),
         11 => Intent::Remark(vec![id]),
         12 => Intent::Unremark(id),
+        14 => Intent::Format(id),
+        15 => Intent::FormatDocument,
         13 => Intent::Move(id, random.of(&[MoveDirection::Up, MoveDirection::Down])),
         _ => Intent::MoveTo(id, other, position),
     }
@@ -416,6 +454,14 @@ fn random_edits_undo_and_redo() {
             if session.dispatch(intent.clone()).is_err() {
                 assert_eq!(session.serialize(), before, "a refusal changed the text");
                 continue;
+            }
+            if let Intent::FormatDocument | Intent::Format(_) = intent {
+                let letters = |text: &str| text.split_whitespace().collect::<String>();
+                assert_eq!(letters(&session.serialize()), letters(&before));
+            }
+            if let Intent::FormatDocument = intent {
+                let again = session.dispatch(intent).is_err();
+                assert!(again, "a second time changes more: {before:?}");
             }
             open_all(&mut session);
             assert!(rows(&session)

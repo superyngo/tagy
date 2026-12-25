@@ -2108,14 +2108,13 @@ impl Session {
             eol: line_ending(&self.text, span.start),
         };
         let text = if document {
-            let text = format::document(&self.text, targets, style);
+            let text = format::document(&self.text, targets, self.format, style);
             match self.format_style.eol() {
                 Some(eol) => format::with_line_ends(&text, eol),
                 None => text,
             }
         } else {
-            let content = format::content_at(&self.nodes, &parent_path);
-            format::part(&self.text, targets, content, style)
+            format::part(doc!(self), &parent_path, range.clone(), style)
         };
         if text == self.text[span.clone()] {
             return Err(refusal(Reason::NothingToFormat));

@@ -227,7 +227,7 @@ fn last_in(siblings: &[Node], index: usize) -> Option<&Node> {
 }
 
 /// Whether it is an Element without an end tag that could have one.
-fn is_left_open(node: &Node) -> bool {
+pub(crate) fn is_left_open(node: &Node) -> bool {
     matches!(
         node.kind,
         NodeKind::Element {
@@ -239,7 +239,7 @@ fn is_left_open(node: &Node) -> bool {
 }
 
 /// Whether `node`, the last of the file, would go on if the file did.
-fn is_unended(node: &Node) -> bool {
+pub(crate) fn is_unended(node: &Node) -> bool {
     match &node.kind {
         NodeKind::Leaf(
             LeafKind::Comment { span, .. }
