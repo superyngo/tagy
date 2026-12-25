@@ -1,5 +1,5 @@
 import type { Child, Markup } from "@design/jsx/jsx-runtime";
-import { SeverityMark } from "./shell.tsx";
+import { type Severity, SeverityMark } from "./shell.tsx";
 
 /// Shown around the one control the keyboard acts on. The same ring everywhere.
 export function FocusRing(props: { children: Child }): Markup {
@@ -71,27 +71,31 @@ export function Header(
   );
 }
 
-/// How many Problems there are; a click opens and closes their list. Not there without any.
-export function ProblemCount(props: { count: number; open?: boolean }): Markup {
+/// How many Problems there are, with the sign of the most severe; a click opens and closes their
+/// list. Not there without any.
+export function ProblemCount(props: { count: number; worst?: Severity; open?: boolean }): Markup {
   return (
     <span
       class={`inline-flex h-5 shrink-0 items-center gap-1 rounded-control px-1.5 text-label text-text ${
         props.open ? "bg-selected" : ""
       }`}
     >
-      <SeverityMark level="warning" />
+      <SeverityMark level={props.worst ?? "warning"} />
       {String(props.count)}
     </span>
   );
 }
 
 /// The bottom row: why something was refused, or what was done; at its end the number of Problems.
-export function StatusRow(props: { children?: Child; problems?: number; open?: boolean }): Markup {
+/// It grows with a text of more lines.
+export function StatusRow(
+  props: { children?: Child; problems?: number; worst?: Severity; open?: boolean },
+): Markup {
   return (
-    <div class="flex h-7 shrink-0 items-center border-t border-border bg-surface px-2 text-label text-muted">
+    <div class="flex min-h-7 shrink-0 items-center gap-2 border-t border-border bg-surface px-2 py-1 text-label text-muted">
       {props.children ?? ""}
       <span class="flex-1" />
-      {props.problems ? <ProblemCount count={props.problems} open={props.open} /> : null}
+      {props.problems ? <ProblemCount count={props.problems} worst={props.worst} open={props.open} /> : null}
     </div>
   );
 }

@@ -4,6 +4,7 @@
 
 ### 2026-12-25
 
+- docs: draw errors on the web page, with two ways for a long message to choose from (Validate plan, task 4)
 - feat: the terminal reads the DTD of a file and marks what does not fit (Validate plan, task 3)
 - feat: check a document against its DTD in the core (Validate plan, task 2)
 - feat: read the DTD of a document in the core, and ask the host for its files (Validate plan, task 1)

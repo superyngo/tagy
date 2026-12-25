@@ -117,6 +117,10 @@ declared. Of the owner's 173 files 167 have no **Problem**, and what is found in
 with the address of W3C, and a `.plist` file, in both languages. What is wrong comes first in a message and the path last, as
 the list cuts what is too long.
 
+**Task 4, 2026-12-25.** Drawn on page `13`, in two new sections; waits for the owner. One question came up: the messages
+are longer than those of **Lint**, and a phone cuts them. A: they stay cut. B, recommended: the bottom row has the
+message of the chosen entry whole when the list cuts it.
+
 ## Risks
 
 - **Speed.** **Lint** alone takes 11 to 48 ms as wasm on 10 MB. With **Validate** the check can pass 50 ms; how much is not

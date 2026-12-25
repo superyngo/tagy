@@ -108,6 +108,72 @@ function Phone(props: { above?: boolean; open?: boolean }): Markup {
   );
 }
 
+const NOT_VALIDATED = "not validated: a web page cannot read the DTD beside the file: catalog.dtd";
+
+function Entries(props: { place: string; children: Child }): Markup {
+  return (
+    <div class="shrink-0 border-t border-border">
+      <Region
+        title="Problems"
+        end={
+          <>
+            <span>{props.place}</span>
+            <span>✕</span>
+          </>
+        }
+      >
+        {props.children}
+      </Region>
+    </div>
+  );
+}
+
+/// A file that does not fit its DTD.
+function Invalid(): Markup {
+  return (
+    <AppWindow width={620} height={360}>
+      <Header file="app.plist" view="tree" />
+      <Breadcrumb path={["plist", "array", "dict", "string"]} />
+      <Region title="Document tree" end={<TreeButtons />} grow>
+        <SearchBar query="" matchIndex={0} matchCount={0} />
+        <TreeRow depth={0} label='<plist version="1.0">' state="default" disclosure="expanded" />
+        <TreeRow depth={1} label="<array>" state="default" disclosure="expanded" />
+        <TreeRow depth={2} label="<dict>" state="default" disclosure="collapsed" severity="error" />
+        <TreeRow depth={2} label="<dict>" state="default" disclosure="expanded" />
+        <TreeRow depth={3} label="<string>" state="selected" disclosure="collapsed" severity="error" menu />
+      </Region>
+      <Entries place="2/2">
+        <ProblemRow severity="error" message="<strin> is not declared in the DTD" />
+        <ProblemRow
+          severity="error"
+          message="<string> is not allowed here in <dict>; expected <key>"
+          state="selected"
+        />
+      </Entries>
+      <StatusRow problems={2} worst="error" open />
+    </AppWindow>
+  );
+}
+
+/// Its DTD cannot be read, so only Lint ran.
+function NoDtd(props: { phone?: boolean; whole?: boolean }): Markup {
+  return (
+    <AppWindow width={props.phone ? 360 : 620} height={props.phone ? 300 : 360}>
+      <Header file="catalog.xml" view="tree" />
+      <Breadcrumb path={["catalog"]} />
+      <Region title="Document tree" end={<TreeButtons />} grow>
+        <SearchBar query="" matchIndex={0} matchCount={0} />
+        <TreeRow depth={0} label="<catalog>" state="selected" disclosure="expanded" severity="warning" menu />
+        <TreeRow depth={1} label='<book id="b1">' state="default" disclosure="collapsed" />
+      </Region>
+      <Entries place="1/1">
+        <ProblemRow severity="warning" message={NOT_VALIDATED} state="selected" />
+      </Entries>
+      <StatusRow problems={1} open>{props.whole ? <span>{NOT_VALIDATED}</span> : null}</StatusRow>
+    </AppWindow>
+  );
+}
+
 export default function ProblemsPage(): Markup {
   return (
     <Page
@@ -155,6 +221,44 @@ export default function ProblemsPage(): Markup {
             caption="It takes the place of the Detail panel, so that the tree keeps its rows. Closing it brings the panel back."
           >
             <Phone open />
+          </Figure>
+        </Row>
+      </Section>
+      <Section
+        title="Errors"
+        description="What does not fit the DTD of the file. The list and the marks stay as they are; only the sign and its color are others."
+      >
+        <Row columns={2}>
+          <Figure
+            title="Does not fit the DTD"
+            caption="The number has the sign of the most severe Problem: ✖ as soon as there is one error."
+          >
+            <Invalid />
+          </Figure>
+          <Figure
+            title="The DTD cannot be read"
+            caption="One warning at the root Element. Saving and editing go on as before."
+          >
+            <NoDtd />
+          </Figure>
+        </Row>
+      </Section>
+      <Section
+        title="A long message on a phone"
+        description="These messages are longer than those of Lint. Two ways, to choose from."
+      >
+        <Row columns={3}>
+          <Figure
+            title="A. Cut"
+            caption="As now. A phone never shows which file it is, or what was expected."
+          >
+            <NoDtd phone />
+          </Figure>
+          <Figure
+            title="B. Whole in the bottom row (recommended)"
+            caption="When the chosen entry is cut, the bottom row has it whole, on more lines if needed."
+          >
+            <NoDtd phone whole />
           </Figure>
         </Row>
       </Section>
