@@ -1,7 +1,9 @@
 //! Markdown through the Session: an edit changes only what it is meant to. A
 //! debug build compares the tree with a new load after each edit.
 
-use tagy_core::{Fold, Intent, NodeId, Session, ViewRow};
+use tagy_core::{Fold, InsertPosition, Intent, MoveDirection, NodeId, Session, ViewRow};
+use InsertPosition::{After, Before, Inside};
+use MoveDirection::{Down, Up};
 
 fn load(text: &str) -> Session {
     let mut session = Session::load(text, "x.md").unwrap();
@@ -125,10 +127,7 @@ fn lines_keep_what_a_quote_or_an_item_puts_before_them() {
         edit("1. > a\n2. b\n", "a", text("x\ny")),
         ok("1. > x\n   > y\n2. b\n")
     );
-    assert_eq!(
-        edit("- [ ] a\n", "a", text("b\nc")),
-        ok("- [ ] b\n      c\n")
-    );
+    assert_eq!(edit("- [ ] a\n", "a", text("b\nc")), ok("- [ ] b\n  c\n"));
     assert_eq!(
         edit("- a\n\n  ```\n  b\n  ```\n", "b", text("b\n  c\nd")),
         ok("- a\n\n  ```\n  b\n    c\n  d\n  ```\n")
@@ -308,6 +307,334 @@ fn a_part_knows_the_definitions_of_the_rest() {
     );
 }
 
+fn insert(position: InsertPosition, text: &str) -> impl Fn(NodeId) -> Intent + '_ {
+    move |id| Intent::InsertNode(id, position, text.into())
+}
+
+fn step(direction: MoveDirection) -> impl Fn(NodeId) -> Intent {
+    move |id| Intent::Move(id, direction)
+}
+
+fn wrap(tag: &str) -> impl Fn(NodeId) -> Intent + '_ {
+    move |id| Intent::Wrap(id, tag.into())
+}
+
+fn remark(id: NodeId) -> Intent {
+    Intent::Remark(vec![id])
+}
+
+const LEVEL: &str = "heading level=\"1\"";
+
+#[test]
+fn blocks_that_come_have_blank_lines_around() {
+    assert_eq!(
+        edit("# a\nb\n", LEVEL, insert(After, "c")),
+        ok("# a\n\nc\n\nb\n")
+    );
+    assert_eq!(
+        edit("# a\nb\n", LEVEL, insert(Before, "c\n")),
+        ok("c\n\n# a\nb\n")
+    );
+    assert_eq!(
+        edit("a", "paragraph", insert(After, "- b\n- c")),
+        ok("a\n\n- b\n- c")
+    );
+    assert_eq!(
+        edit("[a]: b\n", "[a]: b", insert(After, "[c]: d")),
+        ok("[a]: b\n[c]: d\n")
+    );
+    assert_eq!(
+        edit("# a\nb\n\nc\n", LEVEL, step(Down)),
+        ok("b\n\n# a\n\nc\n")
+    );
+    assert_eq!(
+        edit("a\r\n\r\nb\r\n", "paragraph", insert(After, "c\nd")),
+        ok("a\r\n\r\nc\r\nd\r\n\r\nb\r\n")
+    );
+}
+
+#[test]
+fn what_goes_in_gets_the_marks_of_its_place() {
+    assert_eq!(
+        edit("> a\n", "block_quote", insert(Inside, "b\nc\n\nd")),
+        ok("> a\n>\n> b\n> c\n>\n> d\n")
+    );
+    assert_eq!(
+        edit(">\n", "block_quote", insert(Inside, "a\n\nb")),
+        ok("> a\n>\n> b\n")
+    );
+    assert_eq!(
+        edit("- a\n", "item", insert(Inside, "- b\n- c")),
+        ok("- a\n  - b\n  - c\n")
+    );
+    assert_eq!(
+        edit("- a\n", "item", insert(Inside, "b")),
+        ok("- a\n\n  b\n")
+    );
+    assert_eq!(
+        edit("-\n- a\n", "item", insert(Inside, "b\nc")),
+        ok("- b\n  c\n- a\n")
+    );
+    assert_eq!(
+        edit("```\n```\n", "code_block", insert(Inside, "a\n\nb")),
+        ok("```\na\n\nb\n```\n")
+    );
+    assert_eq!(edit("#\n", LEVEL, insert(Inside, "a")), ok("# a\n"));
+    // A copy has none of them.
+    let src = "1. > a\n   > b\n   >\n   > c\n";
+    let mut session = load(src);
+    let quote = id(&session, "block_quote");
+    assert_eq!(session.copy(quote).unwrap(), "> a\n> b\n>\n> c");
+    let text = id(&session, "a\nb");
+    assert_eq!(session.copy(text).unwrap(), "a\nb");
+    let paragraph = id(&session, "paragraph");
+    assert_eq!(session.cut(paragraph).unwrap(), "a\nb");
+    assert_eq!(session.serialize(), "1. > c\n");
+}
+
+#[test]
+fn items_stay_together() {
+    let list = "- a\n- b\n";
+    assert_eq!(
+        edit(list, "item", insert(After, "- c")),
+        ok("- a\n- c\n- b\n")
+    );
+    assert_eq!(
+        edit(list, "item", insert(Before, "* c\n* d")),
+        ok("- c\n- d\n- a\n- b\n")
+    );
+    assert_eq!(
+        edit("- a\n\n- b\n", "item", insert(After, "- c")),
+        ok("- a\n\n- c\n\n- b\n")
+    );
+    assert_eq!(
+        edit(
+            list,
+            "list type=\"bullet\" tight=\"true\"",
+            insert(Inside, "- c")
+        ),
+        ok("- a\n- b\n- c\n")
+    );
+    refused(edit(list, "item", insert(After, "c")), "only items");
+    assert_eq!(
+        edit("3. a\n4. b\n", "item", insert(After, "- c\n\n  d")),
+        ok("3. a\n4. c\n\n   d\n4. b\n")
+    );
+    assert_eq!(edit(list, "item", Intent::DeleteNode), ok("- b\n"));
+    // The first number is that of the list.
+    assert_eq!(
+        edit("3. a\n4. b\n", "item", Intent::DeleteNode),
+        ok("3. b\n")
+    );
+    assert_eq!(edit("3. a\n4. b\n", "item", step(Down)), ok("3. b\n4. a\n"));
+    // One item is left, so its text needs no paragraph.
+    assert_eq!(
+        edit("- a\n\n- b\n", "item", Intent::DeleteNode),
+        ok("- b\n")
+    );
+}
+
+#[test]
+fn what_is_deleted_leaves_no_trace() {
+    assert_eq!(
+        edit("a\n\n# b\n\nc\n", LEVEL, Intent::DeleteNode),
+        ok("a\n\nc\n")
+    );
+    assert_eq!(
+        edit("a\n# b\nc\n", LEVEL, Intent::DeleteNode),
+        ok("a\n\nc\n")
+    );
+    assert_eq!(edit("a\n\n# b\n", LEVEL, Intent::DeleteNode), ok("a\n"));
+    assert_eq!(
+        edit("> a\n>\n> # b\n", LEVEL, Intent::DeleteNode),
+        ok("> a\n")
+    );
+    assert_eq!(edit("a *b* c\n", "emph", Intent::DeleteNode), ok("a  c\n"));
+    assert_eq!(
+        edit("a  \nb\n", "linebreak", Intent::DeleteNode),
+        ok("a\nb\n")
+    );
+    // Without its text there is no such Element.
+    assert_eq!(
+        edit("a\n\nb **c**\n", "a", Intent::DeleteNode),
+        ok("b **c**\n")
+    );
+    assert_eq!(edit("b **c**\n", "c", Intent::DeleteNode), ok("b \n"));
+    assert_eq!(
+        edit("```\na\n```\n", "a", Intent::DeleteNode),
+        ok("```\n```\n")
+    );
+    assert_eq!(edit("# a\n", "a", Intent::DeleteNode), ok("# \n"));
+    refused(
+        edit("- a\n\nb\n\n- c\n", "paragraph", Intent::DeleteNode),
+        "change another",
+    );
+    refused(
+        edit("[a]\n\n[a]: b\n", "[a]: b", Intent::DeleteNode),
+        "change another",
+    );
+    refused(
+        edit(
+            "a[^b]\n\n[^b]: c\n",
+            "footnote_definition label=\"b\"",
+            Intent::DeleteNode,
+        ),
+        "change another",
+    );
+}
+
+#[test]
+fn without_any_block_the_text_is_shown() {
+    let mut session = load("a\n");
+    let paragraph = id(&session, "paragraph");
+    session.dispatch(Intent::DeleteNode(paragraph)).unwrap();
+    assert!(session.snapshot(0..9).raw.is_some());
+    session.dispatch(Intent::Undo).unwrap();
+    session.dispatch(Intent::ShowTree).unwrap();
+    assert_eq!(rows(&session)[0].id, paragraph);
+}
+
+#[test]
+fn only_whole_rows_of_a_table_change() {
+    let table = "|a|\n|-|\n|b|\n|c|\n";
+    assert_eq!(
+        edit(table, "table_row", Intent::DeleteNode),
+        ok("|a|\n|-|\n|c|\n")
+    );
+    assert_eq!(
+        edit(table, "table_row", step(Down)),
+        ok("|a|\n|-|\n|c|\n|b|\n")
+    );
+    assert_eq!(
+        edit(table, "table_header", insert(After, "|d|")),
+        ok("|a|\n|-|\n|d|\n|b|\n|c|\n")
+    );
+    assert_eq!(
+        edit("|a|\n|-|\n", "table", insert(Inside, "|d|")),
+        ok("|a|\n|-|\n|d|\n")
+    );
+    let rows = "whole rows";
+    refused(edit(table, "table_header", Intent::DeleteNode), rows);
+    refused(edit(table, "table_row", step(Up)), rows);
+    refused(edit(table, "table_cell", Intent::DeleteNode), rows);
+    refused(edit(table, "table_cell", insert(After, "d")), rows);
+}
+
+#[test]
+fn lines_take_only_what_fits_in_them() {
+    assert_eq!(edit("a\n", "a", insert(After, " *b*")), ok("a *b*\n"));
+    assert_eq!(
+        edit("> a\n", "a", insert(After, "\n*b*")),
+        ok("> a\n> *b*\n")
+    );
+    assert_eq!(edit("*a* b\n", "emph", step(Down)), ok(" b*a*\n"));
+    refused(edit("a\n", "a", insert(After, "b")), "join the text beside");
+    refused(
+        edit("***\n", "thematic_break", insert(Inside, "a")),
+        "nothing can go inside",
+    );
+    refused(edit("a\n", "a", insert(Inside, "b")), "only an Element");
+}
+
+#[test]
+fn marks_go_around_and_away() {
+    assert_eq!(edit("a *b*\n", "a ", wrap("strong")), ok("**a** *b*\n"));
+    assert_eq!(edit("- a\n", "a", wrap("strikethrough")), ok("- ~~a~~\n"));
+    assert_eq!(
+        edit("a\nb\n\nc\n", "paragraph", wrap("block_quote")),
+        ok("> a\n> b\n\nc\n")
+    );
+    assert_eq!(
+        edit("- a\n\n  b\n", "paragraph", wrap("block_quote")),
+        ok("- > a\n\n  b\n")
+    );
+    let only = "in Markdown";
+    refused(edit("a\n", "a", wrap("heading")), only);
+    refused(edit("a\n", "a", wrap("block_quote")), only);
+    refused(edit("a\n", "paragraph", wrap("emph")), only);
+    refused(edit("- a\n", "item", wrap("block_quote")), only);
+
+    assert_eq!(edit("a *b* c\n", "emph", Intent::Unwrap), ok("a b c\n"));
+    assert_eq!(
+        edit("[a](b)\n", "link destination=\"b\"", Intent::Unwrap),
+        ok("a\n")
+    );
+    assert_eq!(
+        edit("> a\n> b\n>\n> - c\n", "block_quote", Intent::Unwrap),
+        ok("a\nb\n\n- c\n")
+    );
+    assert_eq!(
+        edit("- > a\n  > b\n- c\n", "block_quote", Intent::Unwrap),
+        ok("- a\n  b\n- c\n")
+    );
+    refused(edit("# a\n", LEVEL, Intent::Unwrap), "can be unwrapped");
+    refused(edit("a\n", "a", Intent::Unwrap), "only an Element");
+}
+
+#[test]
+fn a_comment_hides_and_gives_back() {
+    assert_eq!(
+        edit("a\n\nb\n", "paragraph", remark),
+        ok("<!--\na\n-->\n\nb\n")
+    );
+    assert_eq!(
+        edit("> a\n>\n> b\n", "paragraph", remark),
+        ok("> <!--\n> a\n> -->\n>\n> b\n")
+    );
+    assert_eq!(edit("a *b*\n", "emph", remark), ok("a <!--*b*-->\n"));
+    refused(edit("a <!--b-->\n", "paragraph", remark), "end the comment");
+    assert_eq!(
+        edit(
+            "<!--\na\n\n- b\n-->\n\nc\n",
+            "\na\n\n- b\n",
+            Intent::Unremark
+        ),
+        ok("a\n\n- b\n\nc\n")
+    );
+    assert_eq!(edit("<!-- a -->\n", " a ", Intent::Unremark), ok("a\n"));
+    refused(edit("<!-- -->\n", " ", Intent::Unremark), "no markup");
+}
+
+#[test]
+fn a_node_goes_to_another_place() {
+    let to = |text: &str, moved: &str, target: &str, position| {
+        let session = load(text);
+        let target = id(&session, target);
+        edit(text, moved, |id| Intent::MoveTo(id, target, position))
+    };
+    assert_eq!(
+        to("# a\n\n> b\n", LEVEL, "block_quote", Inside),
+        ok("> b\n>\n> # a\n")
+    );
+    assert_eq!(
+        to("> # a\n>\n> b\n\nc\n", LEVEL, "block_quote", After),
+        ok("> b\n\n# a\n\nc\n")
+    );
+    assert_eq!(
+        to("# a\n\nb\n\n***\n", LEVEL, "thematic_break", After),
+        ok("b\n\n***\n\n# a\n")
+    );
+    assert_eq!(
+        to("***\n\nb\n\n# a\n", LEVEL, "thematic_break", Before),
+        ok("# a\n\n***\n\nb\n")
+    );
+    refused(
+        to("a *b*\n\n***\n", "emph", "thematic_break", After),
+        "change another",
+    );
+    refused(to("> a\n", "block_quote", "a", After), "into itself");
+    // The end of the code is where the text would go.
+    refused(
+        to(
+            "> - x\n>   ~~~\n>   b\n>\n> ~~~\n",
+            "b\n",
+            "list type=\"bullet\" tight=\"true\"",
+            After,
+        ),
+        "change another",
+    );
+}
+
 struct Random(u64);
 
 impl Random {
@@ -390,12 +717,27 @@ fn random_intent(session: &Session, random: &mut Random) -> Intent {
         "1", "3", "true", "false", "a b", "(", "\"", "é'", "\\", "<", "", "&amp;",
     ]);
     let text = random.of(PIECES).to_string() + random.of(&["", "a"]) + random.of(PIECES);
-    match random.below(8) {
+    let position = random.of(&[Before, After, Inside]);
+    let other = rows[random.below(rows.len())].id;
+    match random.below(22) {
         0..=2 => Intent::EditText(id, text),
         3 => Intent::EditComment(id, text),
         4 => Intent::EditDeclaration(id, text),
         5 | 6 => Intent::SetAttribute(id, name.into(), value.into()),
-        _ => Intent::RemoveAttribute(id, name.into()),
+        7 => Intent::RemoveAttribute(id, name.into()),
+        8..=10 => Intent::InsertNode(id, position, text),
+        11 | 12 => Intent::DeleteNode(id),
+        13 | 14 => Intent::Wrap(
+            id,
+            random
+                .of(&["emph", "strong", "strikethrough", "block_quote"])
+                .into(),
+        ),
+        15 | 16 => Intent::Unwrap(id),
+        17 => remark(id),
+        18 => Intent::Unremark(id),
+        19 | 20 => Intent::Move(id, random.of(&[Up, Down])),
+        _ => Intent::MoveTo(id, other, position),
     }
 }
 
@@ -442,6 +784,12 @@ fn random_edits_undo_and_redo() {
             if session.dispatch(intent).is_err() {
                 assert_eq!(session.serialize(), before, "a refusal changed the text");
                 continue;
+            }
+            if session.snapshot(0..0).raw.is_some() {
+                // Nothing is left.
+                session.dispatch(Intent::Undo).unwrap();
+                session.dispatch(Intent::ShowTree).unwrap();
+                break;
             }
             open_all(&mut session);
             if state(&session) != states[states.len() - 1] {

@@ -66,6 +66,10 @@ pub enum Reason {
     TrueOrFalse,
     InDefinition,
     NoMarkdownFormat,
+    MarkdownWrap,
+    MarkdownUnwrap,
+    NeedsItem,
+    TableShape,
     EndsComment,
     EmptyName,
     BadName(String),
@@ -285,6 +289,22 @@ impl Reason {
             Self::NoMarkdownFormat => both(
                 "Markdown is not formatted: its line breaks and spaces have a meaning",
                 "Markdown 不能整理格式：它的換行和空格都有意義",
+            ),
+            Self::MarkdownWrap => both(
+                "in Markdown, emph, strong and strikethrough go around text, block_quote around blocks, and nothing else",
+                "在 Markdown 裡，只能用 emph、strong、strikethrough 包住文字，或用 block_quote 包住區塊",
+            ),
+            Self::MarkdownUnwrap => both(
+                "in Markdown only emph, strong, strikethrough, link and block_quote can be unwrapped",
+                "在 Markdown 裡，只有 emph、strong、strikethrough、link、block_quote 可以拆掉",
+            ),
+            Self::NeedsItem => both(
+                "only items can stand in a list; begin it with a mark, as in - a",
+                "清單裡只能放項目；開頭請加上符號，例如 - a",
+            ),
+            Self::TableShape => both(
+                "in a table only whole rows below the header can be added, moved or deleted",
+                "表格裡只能新增、移動或刪除標題列以下的整列",
             ),
             Self::EndsComment => both("this would end the comment too early", "這會讓註解提早結束"),
             Self::EmptyName => both("a name cannot be empty", "名稱不能是空的"),

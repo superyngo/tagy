@@ -5,7 +5,7 @@
 
 use super::{assign_ids, document_order_ids, same_kind, spliced, Doc, Edit, Refusal, Run, Splice};
 use crate::syntax::markdown::{self, Place};
-use crate::tree::node::{DeclarationKind, LeafKind, Node, NodeKind};
+use crate::tree::node::{DeclarationKind, LeafKind, Node, NodeId, NodeKind};
 use std::cell::OnceCell;
 use std::collections::HashMap;
 use std::ops::Range;
@@ -238,4 +238,310 @@ pub(crate) fn apply(
         splices,
         nodes: new,
     })
+}
+
+/// What is meant to be among some siblings after an edit that changes which
+/// Nodes there are.
+#[derive(Debug)]
+pub(crate) enum Want<'a> {
+    /// This Node, with its id and those of all in it.
+    Same(&'a Node),
+    /// These texts, one after the other, as one.
+    Joined(Vec<&'a Node>),
+    /// This Element, with something else in it.
+    Changed(&'a Node, Vec<Want<'a>>),
+    /// A new Element.
+    New(&'a str, Vec<Want<'a>>),
+    /// New Nodes, one at least. Only once among siblings.
+    Fresh,
+    /// A new text of only blanks, or none.
+    Blank,
+}
+
+/// The children `range` of the Node at `parent` become `want`.
+#[derive(Debug)]
+pub(crate) struct Change<'a> {
+    pub parent: Vec<usize>,
+    pub range: Range<usize>,
+    pub want: Vec<Want<'a>>,
+}
+
+/// Works out an edit that changes which Nodes there are, in `changes`, and
+/// nowhere else. Also gives the id of the first new Node, if there is one.
+pub(crate) fn restructure<'a>(
+    doc: Doc<'a>,
+    mut splices: Vec<Splice>,
+    mut changes: Vec<Change<'a>>,
+    next_id: &mut u32,
+) -> Result<(Edit, Option<NodeId>), Refusal> {
+    splices.sort_by_key(|splice| (splice.range.start, splice.range.end));
+    // What goes and what comes can want the same blank lines.
+    if splices
+        .windows(2)
+        .any(|two| two[1].range.start < two[0].range.end)
+    {
+        return Err(doc.others_changed());
+    }
+    let (run, mut new) = edit_run(doc, &splices);
+    let want = wanted(doc.nodes, run.range.clone(), &mut changes, &mut Vec::new());
+    let mut fit = Fit {
+        next_id,
+        first: None,
+    };
+    if !changes.iter().all(|change| change.want.is_empty()) || !fit.siblings(&want, &mut new) {
+        return Err(doc.others_changed());
+    }
+    let first = fit.first;
+    Ok((
+        Edit {
+            run,
+            splices,
+            nodes: new,
+        },
+        first,
+    ))
+}
+
+/// What is wanted of the siblings `range` of `nodes`, which are at `path`.
+/// Takes it out of `changes`.
+fn wanted<'a>(
+    nodes: &'a [Node],
+    range: Range<usize>,
+    changes: &mut [Change<'a>],
+    path: &mut Vec<usize>,
+) -> Vec<Want<'a>> {
+    let mut out = Vec::new();
+    let mut index = range.start;
+    let mut done = vec![false; changes.len()];
+    loop {
+        let here = (0..changes.len()).find(|&at| {
+            !done[at] && changes[at].parent == *path && changes[at].range.start == index
+        });
+        if let Some(at) = here {
+            done[at] = true;
+            out.append(&mut changes[at].want);
+            index = changes[at].range.end;
+            continue;
+        }
+        if index >= range.end {
+            break;
+        }
+        let node = &nodes[index];
+        path.push(index);
+        out.push(match changes.iter().any(|c| c.parent.starts_with(path)) {
+            true => {
+                let children = 0..node.children.len();
+                Want::Changed(node, wanted(&node.children, children, changes, path))
+            }
+            false => Want::Same(node),
+        });
+        path.pop();
+        index += 1;
+    }
+    // Texts that come to touch are one.
+    let mut joined: Vec<Want> = Vec::with_capacity(out.len());
+    for want in out {
+        let text = match &want {
+            Want::Same(node) if is_text(node) => *node,
+            _ => {
+                joined.push(want);
+                continue;
+            }
+        };
+        match joined.last_mut() {
+            Some(Want::Joined(texts)) => texts.push(text),
+            Some(last @ Want::Same(_)) => match last {
+                Want::Same(before) if is_text(before) => *last = Want::Joined(vec![before, text]),
+                _ => joined.push(want),
+            },
+            _ => joined.push(want),
+        }
+    }
+    joined
+}
+
+fn is_text(node: &Node) -> bool {
+    super::plain_text_content(&node.kind).is_some()
+}
+
+/// Compares what an edit gave with what was wanted, and gives out the ids.
+struct Fit<'a> {
+    next_id: &'a mut u32,
+    /// The first new Node.
+    first: Option<NodeId>,
+}
+
+impl Fit<'_> {
+    fn siblings(&mut self, want: &[Want], new: &mut [Node]) -> bool {
+        let fresh = want.iter().position(|want| matches!(want, Want::Fresh));
+        let (before, after) = match fresh {
+            Some(at) => (&want[..at], &want[at + 1..]),
+            None => (want, &want[want.len()..]),
+        };
+        let (mut start, mut end) = (0, new.len());
+        for want in before {
+            match self.one(want, new[start..end].first_mut()) {
+                Some(taken) => start += usize::from(taken),
+                None => return false,
+            }
+        }
+        for want in after.iter().rev() {
+            match self.one(want, new[start..end].last_mut()) {
+                Some(taken) => end -= usize::from(taken),
+                None => return false,
+            }
+        }
+        if fresh.is_none() {
+            return start == end;
+        }
+        for node in &mut new[start..end] {
+            super::give_new_ids(node, self.next_id);
+            self.first.get_or_insert(node.id);
+        }
+        start < end
+    }
+
+    /// Whether `new` is what is wanted: `Some(false)` when nothing is there
+    /// and nothing has to be. White space at the end of a line can go.
+    fn one(&mut self, want: &Want, new: Option<&mut Node>) -> Option<bool> {
+        let blank = new
+            .as_ref()
+            .is_some_and(|node| is_text(node) && words(&[node]).next().is_none());
+        match (want, new) {
+            (Want::Blank, Some(new)) if blank => {
+                new.id = super::new_id(self.next_id);
+                Some(true)
+            }
+            (Want::Blank, _) => Some(false),
+            (Want::Same(old), Some(new)) if is_text(old) && is_text(new) => {
+                self.text(&[old], new).then_some(true)
+            }
+            (Want::Joined(old), Some(new)) if is_text(new) => self.text(old, new).then_some(true),
+            (Want::Same(old), _) if is_text(old) => words(&[old]).next().is_none().then_some(false),
+            (Want::Joined(old), _) => words(old).next().is_none().then_some(false),
+            (Want::Same(old), Some(new)) => self.same(old, new).then_some(true),
+            (Want::Changed(old, children), Some(new)) => {
+                (is_same_kind(old, new) && self.inside(old, children, new)).then(|| {
+                    new.id = old.id;
+                    true
+                })
+            }
+            (Want::New(tag, children), Some(new)) if new.tag() == *tag => {
+                new.id = super::new_id(self.next_id);
+                self.first.get_or_insert(new.id);
+                self.siblings(children, &mut new.children).then_some(true)
+            }
+            _ => None,
+        }
+    }
+
+    fn text(&mut self, old: &[&Node], new: &mut Node) -> bool {
+        let written = old.iter().find(|node| words(&[node]).next().is_some());
+        new.id = written.unwrap_or(&old[0]).id;
+        words(old).eq(words(&[new]))
+    }
+
+    fn same(&mut self, old: &Node, new: &mut Node) -> bool {
+        fn is_equal(old: &Node, new: &Node) -> bool {
+            same_kind(&old.kind, &new.kind).is_ok()
+                && old.children.len() == new.children.len()
+                && (old.children.iter().zip(&new.children)).all(|(old, new)| is_equal(old, new))
+        }
+        if is_equal(old, new) {
+            let ids = document_order_ids(std::slice::from_ref(old));
+            return assign_ids(std::slice::from_mut(new), &ids);
+        }
+        let children: Vec<_> = old.children.iter().map(Want::Same).collect();
+        let is_same = old.tag() == "item" && is_same_kind(old, new);
+        new.id = old.id;
+        is_same && self.inside(old, &children, new)
+    }
+
+    /// Whether `want` is in `new`, which was `old`. An item has a paragraph
+    /// around its text or none, depending on the blank lines in its list.
+    fn inside(&mut self, old: &Node, want: &[Want], new: &mut Node) -> bool {
+        let first = self.first;
+        if self.siblings(want, &mut new.children) {
+            return true;
+        }
+        if old.tag() != "item" {
+            return false;
+        }
+        self.first = first;
+        let is_paragraph = |node: &Node| node.tag() == "paragraph";
+        let mut paragraphs = Vec::new();
+        let mut flat = Vec::new();
+        for want in want {
+            match want {
+                Want::Same(node) if is_paragraph(node) => {
+                    paragraphs.push(*node);
+                    flat.extend(node.children.iter().map(Want::Same));
+                }
+                Want::Same(node) => flat.push(Want::Same(node)),
+                Want::Fresh => flat.push(Want::Fresh),
+                // Only what stands beside the change is put in another way.
+                _ => return false,
+            }
+        }
+        // Where in `lines` each paragraph starts, and how much is in it.
+        let mut shells = Vec::new();
+        let mut lines = Vec::new();
+        for mut node in std::mem::take(&mut new.children) {
+            if is_paragraph(&node) {
+                let children = std::mem::take(&mut node.children);
+                shells.push((node, lines.len(), children.len()));
+                lines.extend(children);
+            } else {
+                lines.push(node);
+            }
+        }
+        if !self.siblings(&flat, &mut lines) {
+            return false;
+        }
+        let mut lines = lines.into_iter();
+        let mut at = 0;
+        for (mut shell, start, count) in shells {
+            new.children.extend(lines.by_ref().take(start - at));
+            shell.children = lines.by_ref().take(count).collect();
+            at = start + count;
+            let inner = shell.children[0].id;
+            let old = paragraphs
+                .iter()
+                .find(|old| old.children.first().is_some_and(|child| child.id == inner));
+            shell.id = old.map_or_else(|| super::new_id(self.next_id), |old| old.id);
+            if self.first == Some(inner) {
+                self.first = Some(shell.id);
+            }
+            new.children.push(shell);
+        }
+        new.children.extend(lines);
+        true
+    }
+}
+
+/// `same_kind`, but blank lines in a list can come and go.
+fn is_same_kind(old: &Node, new: &Node) -> bool {
+    let others = |node: &Node| match &node.kind {
+        NodeKind::Element { attributes, .. } => {
+            let others = attributes.iter().filter(|(name, _)| name != "tight");
+            others.cloned().collect()
+        }
+        NodeKind::Leaf(_) => Vec::new(),
+    };
+    match old.tag() {
+        "" => same_kind(&old.kind, &new.kind).is_ok(),
+        tag => tag == new.tag() && others(old) == others(new),
+    }
+}
+
+/// All but the white space of `texts`.
+fn words<'a>(texts: &'a [&Node]) -> impl Iterator<Item = char> + 'a {
+    texts
+        .iter()
+        .flat_map(|node| {
+            super::plain_text_content(&node.kind)
+                .unwrap_or_default()
+                .chars()
+        })
+        .filter(|c| !c.is_whitespace())
 }

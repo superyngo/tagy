@@ -215,7 +215,8 @@ No `tagy-tauri` yet — it lands with the plan that first needs it.
   level that it touches and one on either side; when one of these is another one after it, or a definition of a link or a
   footnote changed, the whole text. A tag or an Attribute is written nowhere as such, so `session/markdown.rs` writes
   the marks for each kind of edit, sometimes in more than one way; what comes out has to parse to what was asked for, with
-  every other Node as it was.
+  every other Node as it was. `src/session/markdown_nodes.rs` does the same for edits that change which Nodes there are:
+  `replace_blocks` writes blocks in place of others, and `edit::markdown::restructure` compares the new tree with a `Want`.
 - `src/session.rs` / `src/snapshot.rs`: the Session seam — the only public surface (`Session::
   load`, `dispatch`, `snapshot`, `serialize`, `mark_saved`, `copy`, `cut`, `trailing_comment`) and
   the Snapshot/View row shapes hosts read. Every edit ends in `Session::finish`, which records the

@@ -102,7 +102,7 @@ Each ends with its tests, documents and one commit.
 - [x] **2. Changing content.** The **Session** knows the format, and behavior 9 decides its rows. Text, the
       **Attributes** of question 4, **Comments**, **Declarations**, the **Raw pane**. Only the block around the edit is parsed again. Verify: a test for each, refused ones too; random edits, each
       compared with a new load; undo gives back every byte; size of the wasm.
-- [ ] **3. Changing the structure.** Insert, delete, move, cut, paste, **Remark**, **Wrap** and **Unwrap**, with behavior
+- [x] **3. Changing the structure.** Insert, delete, move, cut, paste, **Remark**, **Wrap** and **Unwrap**, with behavior
       11 to 16. Verify: as in task 2, also inside quotes and nested lists; on the owner's files no random edit changes
       another **Node**.
 - [ ] **4. Lint and the Lint fix.** Behavior 17 and 18. Verify: for each rule one test that finds it and one that does
@@ -136,6 +136,19 @@ Each ends with its tests, documents and one commit.
     that fills the file 233 ms: the cases named under Risks. The owner decides about them in task 8.
   - As the answer to question 4 says, no **Attribute** can be added. So a code block without a language cannot get one,
     nor a link a title, but in the text. To ask the owner with the pictures of task 5.
+- **Task 3.** Every action writes a few blocks in place of a row of blocks beside each other (`replace_blocks` in
+  `session/markdown_nodes.rs`, which decides about blank lines, `>` and indentation). `restructure` in `edit/markdown.rs`
+  compares what comes out with the tree that was wanted, and refuses it when they differ.
+  - 100,000 random sequences of edits and 30,000 of typing, each step compared with a new load, then undone and redone.
+    On 2,203 of the owner's files, 23,207 random edits were made and undone, and 60,472 refused.
+  - They found one move that crashed: the only text of a code block without a closing fence, to right after that block.
+    What goes and what comes wanted the same lines. It is refused, with a test.
+  - In 10 MB an action takes 5 to 6 ms, 14 ms with the view; in one list that fills the file up to 245 ms, 261 ms with
+    the view. For task 8, as above.
+  - Deleting the only content of a paragraph, a list or a mark deletes that **Element** too, as nothing can be written
+    for an empty one. Without any block left the **Raw pane** shows.
+  - An ordered list keeps its first number, and items that move leave their numbers in place. Items after an inserted one
+    are not numbered again; Markdown counts them itself.
 
 ## Risks
 

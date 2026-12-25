@@ -189,6 +189,10 @@ fn all() -> Vec<Reason> {
         refused_in("a.md", "a\nb\n===\n", 0, set("level", "3")),
         refused_in("a.md", "[a]\n\n[a]: b\n", 1, set("destination", "c")),
         refused_in("a.md", "one\n", 0, |_| Intent::FormatDocument),
+        refused_in("a.md", "one\n", 0, |id| Intent::Wrap(id, s("a"))),
+        refused_in("a.md", "# one\n", 0, Intent::Unwrap),
+        refused_in("a.md", "- one\n", 1, paste("two")),
+        refused_in("a.md", "|a|\n|-|\n|b|\n", 1, Intent::DeleteNode),
     ]);
     let mut page = Session::load("<A href='#zz'>a</a><tt></tt>", "a.html").expect("opens");
     page.dispatch(Intent::Lint).expect("checks");

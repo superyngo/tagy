@@ -22,7 +22,17 @@ impl Session {
             Intent::RenameAttribute(_, name, _) => Err(refusal(Reason::FixedAttribute(name))),
             Intent::RenameTag(..) => Err(refusal(Reason::FixedTag)),
             Intent::FormatDocument | Intent::Format(_) => Err(refusal(Reason::NoMarkdownFormat)),
-            _ => Err(refusal(Reason::Internal("not for Markdown yet".into()))),
+            Intent::InsertNode(id, position, text) => self.insert_markdown(id, position, &text),
+            Intent::DeleteNode(id) => self.delete_markdown(id),
+            Intent::Wrap(id, tag) => self.wrap_markdown(id, &tag),
+            Intent::Unwrap(id) => self.unwrap_markdown(id),
+            Intent::Remark(ids) => self.remark_markdown(ids),
+            Intent::Unremark(id) => self.unremark_markdown(id),
+            Intent::Move(..) if self.filter().is_some() => Err(refusal(Reason::EndFilterFirst)),
+            Intent::Move(id, direction) => self.move_markdown(id, direction),
+            Intent::MoveTo(id, target, position) => self.move_markdown_to(id, target, position),
+            Intent::FixProblem(_) => Err(refusal(Reason::NoFix)),
+            _ => unreachable!("no other Intent edits the tree"),
         }
     }
 
@@ -43,11 +53,7 @@ impl Session {
         if new == content {
             return Ok(());
         }
-        let start = match self.is_raw(&path) {
-            true => node.span.start,
-            false => self.block_start(&path),
-        };
-        let text = self.rewritten(node.span.clone(), content, new, start);
+        let text = self.rewritten(node.span.clone(), content, new, &self.line_prefix(&path));
         // The address of `<a:b>` is its text.
         let address = path.split_last().and_then(|(_, parent)| {
             let link = (!parent.is_empty()).then(|| node_at(&self.nodes, parent))?;
@@ -87,13 +93,13 @@ impl Session {
         if new == content {
             return Ok(());
         }
-        let start = match self.is_in_line(&path) {
-            true => self.block_start(&path),
-            false => node.span.start,
+        let prefix = match self.is_in_line(&path) {
+            true => self.line_prefix(&path),
+            false => markdown::prefix_at(&self.text, node.span.start),
         };
         let splices = vec![Splice {
             range: span.clone(),
-            text: self.rewritten(span.clone(), content, new, start),
+            text: self.rewritten(span.clone(), content, new, &prefix),
         }];
         let edit = edit_markdown::apply(doc!(self), splices, |old, now| {
             (old.id == id).then(|| match &now.kind {
@@ -121,7 +127,10 @@ impl Session {
         let kind = *kind;
         let is_link = kind == DeclarationKind::LinkDefinition;
         let text = match is_link {
-            true => self.rewritten(span.clone(), content, new, node.span.start),
+            true => {
+                let prefix = markdown::prefix_at(&self.text, node.span.start);
+                self.rewritten(span.clone(), content, new, &prefix)
+            }
             // Without a line in it, the closing `---` comes right after.
             false if span.is_empty() && !self.text[span.end..].starts_with(['\r', '\n']) => {
                 format!("{new}{}", line_ending(&self.text, 0))
@@ -371,7 +380,7 @@ impl Session {
 
     /// Whether the **Comment** at `path` stands in a line, not on lines of its
     /// own.
-    fn is_in_line(&self, path: &[usize]) -> bool {
+    pub(super) fn is_in_line(&self, path: &[usize]) -> bool {
         let (&index, parent) = path.split_last().expect("a path to a Node is never empty");
         if parent.is_empty() {
             return false;
@@ -385,24 +394,66 @@ impl Session {
             })
     }
 
-    /// Where the lines of the block around the Node at `path` start.
-    fn block_start(&self, path: &[usize]) -> usize {
-        for depth in (1..path.len()).rev() {
-            let node = node_at(&self.nodes, &path[..depth]);
-            if node.tag() == "item" {
-                return node.children[0].span.start;
-            }
-            if markdown::is_block(node.tag()) {
-                return node.span.start;
-            }
+    /// What stands before each line but the first of the text at `path`.
+    pub(super) fn line_prefix(&self, path: &[usize]) -> String {
+        if self.is_raw(path) {
+            return markdown::prefix_at(&self.text, node_at(&self.nodes, path).span.start);
         }
-        node_at(&self.nodes, path).span.start
+        // The block it stands in.
+        let mut block = &path[..path.len() - 1];
+        while let Some((&index, outer)) = block.split_last() {
+            let tag = tag_at(&self.nodes, block);
+            let is_first = index == 0;
+            return match tag_at(&self.nodes, outer) {
+                _ if tag == "item" => self.prefix_in(block),
+                "item" | "footnote_definition" if is_first && markdown::is_block(tag) => {
+                    self.prefix_in(outer)
+                }
+                _ if markdown::is_block(tag) => {
+                    markdown::prefix_at(&self.text, node_at(&self.nodes, block).span.start)
+                }
+                _ => {
+                    block = outer;
+                    continue;
+                }
+            };
+        }
+        String::new()
+    }
+
+    /// What stands before each line but the first of the children at
+    /// `parent`, which has some.
+    pub(super) fn prefix_in(&self, parent: &[usize]) -> String {
+        let first = &children_at(&self.nodes, parent)[0];
+        let of_first = || markdown::prefix_at(&self.text, first.span.start);
+        if parent.is_empty() {
+            return of_first();
+        }
+        let node = node_at(&self.nodes, parent);
+        let around = markdown::prefix_at(&self.text, node.span.start);
+        let raw = &self.text[node.span.clone()];
+        match node.tag() {
+            "item" => {
+                let mark = markdown::mark_of(raw).len();
+                let after = &raw[mark..];
+                let spaces = after.len() - after.trim_start_matches(' ').len();
+                match after[spaces..].chars().next() {
+                    Some('\t') => of_first(),
+                    // Below the mark, or text that is indented as code.
+                    None | Some('\r' | '\n') => around + &" ".repeat(mark + 1),
+                    _ if spaces > 4 => around + &" ".repeat(mark + 1),
+                    // A box, as in `- [x] a`, belongs to the text.
+                    _ => around + &" ".repeat(mark + spaces),
+                }
+            }
+            "footnote_definition" => around + "    ",
+            _ => of_first(),
+        }
     }
 
     /// `new` in place of the text `old` at `span`: each line gets what stands
-    /// before it in the file. A new one gets what quotes and items put before
-    /// a line of the block that starts at `start`.
-    fn rewritten(&self, span: Range<usize>, old: &str, new: &str, start: usize) -> String {
+    /// before it in the file. A new one gets `added`.
+    fn rewritten(&self, span: Range<usize>, old: &str, new: &str, added: &str) -> String {
         let raw = self.text[span].split('\n');
         let old: Vec<(&str, &str)> = (raw.zip(old.split('\n')))
             .map(|(raw, line)| (raw.strip_suffix(line).unwrap_or_default(), line))
@@ -414,7 +465,6 @@ impl Session {
         let last = (1..=most - first)
             .take_while(|&back| is_kept(old.len() - back, new.len() - back))
             .count();
-        let added = markdown::prefix_at(&self.text, start);
         let mut out = String::new();
         for (line, text) in new.iter().enumerate() {
             let was = match new.len() - line {
@@ -425,7 +475,7 @@ impl Session {
                 out.push('\n');
                 out.push_str(match was {
                     Some(was) if was > 0 => old[was].0,
-                    _ => &added,
+                    _ => added,
                 });
             }
             out.push_str(text);
@@ -434,7 +484,15 @@ impl Session {
     }
 }
 
-fn splice(range: Range<usize>, text: &str) -> Splice {
+/// The tag of the Element at `path`; empty for the document.
+pub(super) fn tag_at<'a>(nodes: &'a [Node], path: &[usize]) -> &'a str {
+    match path {
+        [] => "",
+        _ => node_at(nodes, path).tag(),
+    }
+}
+
+pub(super) fn splice(range: Range<usize>, text: &str) -> Splice {
     Splice {
         range,
         text: text.to_string(),

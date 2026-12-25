@@ -151,6 +151,81 @@ pub fn prefix_at(text: &str, at: usize) -> String {
         .collect()
 }
 
+/// The mark at the start of an item.
+pub fn mark_of(item: &str) -> &str {
+    let end = item.find(['-', '+', '*', '.', ')']).map_or(0, |at| at + 1);
+    &item[..end]
+}
+
+/// `block` with `prefix` before each line but the first.
+pub fn indented(block: &str, prefix: &str) -> String {
+    let mut out = String::with_capacity(block.len());
+    for (index, line) in lines(block).enumerate() {
+        out.push_str(match line.trim().is_empty() {
+            _ if index == 0 => "",
+            true => prefix.trim_end(),
+            false => prefix,
+        });
+        out.push_str(line);
+    }
+    out
+}
+
+/// `block` without the `prefix` that stands before each line but the first.
+/// A line can have less of it.
+pub fn dedented(block: &str, prefix: &str) -> String {
+    let mut out = String::with_capacity(block.len());
+    for (index, line) in lines(block).enumerate() {
+        out.push_str(match index {
+            0 => line,
+            _ => without_prefix(line, prefix),
+        });
+    }
+    out
+}
+
+fn without_prefix<'a>(line: &'a str, prefix: &str) -> &'a str {
+    let mut rest = line;
+    let mut skip = 0;
+    for mark in prefix.chars() {
+        if mark == '>' {
+            match rest.trim_start_matches([' ', '\t']).strip_prefix('>') {
+                Some(after) => rest = after,
+                None => return rest,
+            }
+            skip = 0;
+        } else if skip > 0 {
+            skip -= 1;
+        } else if let Some(after) = rest.strip_prefix(' ') {
+            rest = after;
+        } else if let Some(after) = rest.strip_prefix('\t') {
+            // As wide as four spaces.
+            rest = after;
+            skip = 3;
+        }
+    }
+    rest
+}
+
+/// `block` as a quote.
+pub fn quoted(block: &str) -> String {
+    let mut out = String::with_capacity(block.len() + block.len() / 8);
+    for line in lines(block) {
+        out.push_str(if line.trim().is_empty() { ">" } else { "> " });
+        out.push_str(line);
+    }
+    out
+}
+
+/// What is in the quote `block`.
+pub fn unquoted(block: &str) -> String {
+    let lines = lines(block).map(|line| match line.trim_start().strip_prefix('>') {
+        Some(rest) => rest.strip_prefix(' ').unwrap_or(rest),
+        None => line,
+    });
+    lines.collect()
+}
+
 /// Whether it is the tag of an Element on its own lines.
 pub fn is_block(tag: &str) -> bool {
     BLOCKS.contains(&tag)

@@ -79,6 +79,7 @@ macro_rules! doc {
 
 // After the macro, which it uses.
 mod markdown;
+mod markdown_nodes;
 
 /// Why `Session::load` refused a file.
 #[derive(Debug, Clone)]
@@ -2850,6 +2851,9 @@ impl Session {
     /// `Result<(), Refusal>` has nowhere to carry the returned text.
     pub fn copy(&self, target: NodeId) -> Result<String, Refusal> {
         let (parent_path, range) = self.targets(target)?;
+        if self.format == SourceFormat::Markdown {
+            return Ok(self.markdown_fragment(&parent_path, range));
+        }
         let targets = &children_at(&self.nodes, &parent_path)[range];
         let span = targets[0].span.start..targets[targets.len() - 1].span.end;
         Ok(self.text[span].to_string())
@@ -2864,8 +2868,11 @@ impl Session {
         }
         self.check_applied()?;
         let (parent_path, range) = self.targets(target)?;
-        let text = self.text[self.extent(&parent_path, range).text].to_string();
-        self.delete_node(target)?;
+        let text = match self.format {
+            SourceFormat::Markdown => self.markdown_fragment(&parent_path, range),
+            _ => self.text[self.extent(&parent_path, range).text].to_string(),
+        };
+        self.dispatch(Intent::DeleteNode(target))?;
         self.anchor = None;
         Ok(text)
     }
