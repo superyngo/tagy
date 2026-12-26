@@ -2290,46 +2290,14 @@ impl Session {
         Ok(())
     }
 
-    /// `Move`: swaps the target Node with its nearest sibling in
-    /// `direction` that is not hidden whitespace (W7), splicing both
-    /// Nodes' own original source text swapped while leaving anything
-    /// skipped between them untouched. Runs through the structural-replace
-    /// mechanism: both Nodes (and their subtrees') keep their ids
-    /// (§Node identity, M7). M14 widens the swap's larger-index endpoint
-    /// (`hi`, regardless of whether that is `target` or its swap partner)
-    /// forward for its own Trailing blank lines too, via the same
-    /// `widen_for_trailing_blank` helper `delete_node`/`move_to` already
-    /// use — `hi`'s own run travels with it instead of being stranded with
-    /// `lo` after the swap. M15 gives this its own leading-comment
-    /// Extent-awareness too, which needs two separate fixes rather than
-    /// one, since this direction runs opposite M14's: (a) the partner
-    /// search itself can land directly on a Node that is really someone
-    /// else's leading comment, so `Up` searches past `target`'s own
-    /// leading-comment chain first (`widen_for_leading_comments`) instead
-    /// of starting right at `target`, and `Down` resolves whatever it
-    /// finds forward to that Node's real, terminal owner
-    /// (`widen_for_following_comments`) rather than taking it as-is; (b)
-    /// once the partner is correctly chosen, both `lo` and `hi` bring
-    /// their own leading-comment chain along — `lo`'s own chain widens the
-    /// splice's start backward (the same mechanism `delete_node`/`move_to`
-    /// already use), `hi`'s own chain is peeled off the preserved middle's
-    /// own tail by a new shape, `move_leading_comments_shape` (see the M15
-    /// plan). M20 gives this the trailing-side mirror: (a) `Down`'s own
-    /// forward search can land directly on `target`'s own Trailing
-    /// comment, so it now starts past it instead
-    /// (`widen_for_trailing_comment`), and `Up`'s own backward search can
-    /// land on a comment that is really a different Node's own Trailing
-    /// comment, so whatever it finds is resolved to that comment's real
-    /// owner (`widen_for_preceding_comment`) rather than taken as-is; (b)
-    /// both `lo` and `hi` bring their own single Trailing comment along
-    /// too — `hi`'s own is swallowed by the same outer widening chain
-    /// M18/M19 already use (ahead of its own Trailing-blank widening),
-    /// `lo`'s own is already inside the splice range and simply reordered
-    /// in the replacement text; a new shape, `move_trailing_comments_shape`
-    /// (forward mirror of M15's `move_leading_comments_shape`), peels it
-    /// off the preserved middle's own head (see the M20 plan). Refused
-    /// when the target doesn't exist, or has no such neighbor in that
-    /// direction (already the first/last visible sibling).
+    /// `Move`: swaps the target Node with its nearest sibling in `direction`
+    /// that is not hidden whitespace (W7). Each of the two goes with its
+    /// leading comments and its **Trailing comment**, and the lower one takes
+    /// its **Trailing blank lines** along; what is between them stays. So the
+    /// partner search starts past the target's own comments, and resolves a
+    /// comment it finds to the Node it belongs to. Every Node keeps its id
+    /// (`edit::apply_swapped`). Refused when the target doesn't exist, or has no
+    /// neighbor in that direction.
     fn mv(&mut self, target: NodeId, direction: MoveDirection) -> Result<(), Refusal> {
         let mut parent_path = self.locate(target)?;
         let index = parent_path.pop().expect("path to a Node is never empty");
@@ -2403,34 +2371,20 @@ impl Session {
             "{hi_own_comments_text}{b_text}{hi_own_trailing_text}{hi_trail_text}{true_middle_text}{lo_own_comments_text}{a_text}{lo_own_trailing_text}"
         );
 
-        let mut edit = edit::apply_structural(
+        let edit = edit::apply_swapped(
             doc!(self),
-            start..end,
-            replacement,
+            Splice {
+                range: start..end,
+                text: replacement,
+            },
             &parent_path,
             lo_leading_start..hi_old_range_end,
+            (
+                lo_leading_start..lo_after_comment_index,
+                hi_leading_start..hi_after_comment_index,
+            ),
             &mut self.next_id,
         )?;
-        // Not every mix of comments on the two sides has a `splice` shape of
-        // its own, and without one the Nodes would come back with new ids.
-        // Both groups' places are known here: one first, one last.
-        let hi_group = &siblings[hi_leading_start..hi_after_comment_index];
-        let lo_group = &siblings[lo_leading_start..lo_after_comment_index];
-        let hi_start = lo_leading_start - edit.run.range.start;
-        let after = edit.run.range.end - hi_after_comment_index;
-        let lo_start = (edit.nodes.len().checked_sub(after + lo_group.len()))
-            .filter(|&lo_start| hi_start + hi_group.len() <= lo_start)
-            .ok_or_else(|| doc!(self).others_changed())?;
-        edit::carry_moved_ids(&mut edit.nodes, hi_start, hi_group)
-            .and_then(|()| edit::carry_moved_ids(&mut edit.nodes, lo_start, lo_group))
-            .map_err(|_| doc!(self).others_changed())?;
-        // Among equal comments `splice` can also mistake the hidden whitespace
-        // between the groups, which stays where it is.
-        let between = &siblings[lo_after_comment_index..hi_leading_start];
-        let new = &mut edit.nodes[hi_start + hi_group.len()..lo_start];
-        for (node, old) in new.iter_mut().zip(between) {
-            node.id = old.id;
-        }
         self.commit(edit, self.selected);
         Ok(())
     }

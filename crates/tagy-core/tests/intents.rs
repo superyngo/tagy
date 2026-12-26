@@ -2069,8 +2069,8 @@ fn move_leaves_a_blank_run_between_the_swapped_pair_exactly_where_it_was() {
 
     // The blank-line run sits *between* the swapped pair (q, the swap's
     // `hi`, has no blank run of its own after it — the ordinary one-line
-    // separator before x stays put, unaffected). `move_shape`'s own M7
-    // rule already keeps whatever is strictly between two swapped Nodes
+    // separator before x stays put, unaffected). `Move`
+    // keeps whatever is strictly between two swapped Nodes
     // fixed in place, same order, regardless of its content — deliberately
     // not redistributed here (see the M14 plan, "Why only one side needs
     // widening").

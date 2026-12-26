@@ -187,6 +187,7 @@ refusals come from `dispatch`.
 1. **O50.** `edit.rs`: add `apply_swapped`, delete the six functions and their `splice` calls; `session.rs` `mv` calls
    it, and its doc comment; `ARCHITECTURE.md` `splice` paragraph.
    Check: `cargo test -p tagy-core`, `-- --include-ignored` for `siblings`, clippy.
+   Done 2026-12-26: as planned; `edit.rs` is about 620 lines shorter.
 2. **`MoveTo` XML/HTML.** The trial, cleaned: no-op check without the dummy `"<x/>"` call, no `text_before` clone and
    the now dead "moved to where it was" block, delete `carry_moved_ids`, HTML trailing white space. Update the 9 tests.
    Check: table rows 1-8, 10-17 as tests in `intents.rs`, plus the HTML `six` case.

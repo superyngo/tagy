@@ -89,34 +89,12 @@ No `tagy-tauri` yet — it lands with the plan that first needs it.
   and **Trailing blank lines**) and joins what is left of the two — `removal_shape` (M22) carries
   the left one's id, or the right one's when nothing of the left is left;
   `trailing_blank_run_len` returns the byte length of the blank-line run in a hidden-whitespace
-  Node's own content (0 when it has fewer than two line breaks);
-  and a
-  `Move` (`old_range` is two or more Nodes — the moved Node, its swap partner, and anything
-  skipped between them) whose two endpoints swap content while everything between them stays the
-  same — `move_shape` (M7) carries every one of their ids onto its new position instead of
-  reassigning fresh ones. `move_trailing_blank_shape` (M14) handles one case `move_shape`
-  itself never did: when `mv`'s own swap also widens its larger-index endpoint (`hi`, regardless
-  of whether that is the Intent's own `target` or its swap partner — see the M14 plan, "Why only
-  one side needs widening") forward for its own Trailing blank lines, via `widen_for_trailing_
-  blank` (M9/M12, unchanged) — the captured run merges into the untouched separator between the
-  swapped pair when one exists (carrying *that* separator's own old id, the same "surviving
-  neighbor" convention `removal_shape` follows), or stands alone with a fresh id
-  when the pair is directly adjacent. `move_leading_comments_shape` (M15) handles the other case
-  neither of those does: when `mv`'s own swap widens `lo`'s own start backward and `hi`'s own
-  matching ahead, each past its own leading-comment chain (`edit::widen_for_leading_comments`,
-  M10/M13, unchanged) — both endpoints' own chains (independently re-derived from `old_middle`'s
-  content, the same discipline every shape here follows, by `leading_group_len`/
-  `trailing_group_len`) travel with their own core as one relocated block each, reusing
-  `move_trailing_blank_shape`'s own merge-or-stand-alone rule for `hi`'s own trailing run when
-  both Extent pieces are present at once (see the M15 plan, "Why this isn't M14's finding
-  repeated"). `move_trailing_comments_shape` (M20) mirrors `move_leading_comments_shape`
-  forward instead of backward: when `mv`'s own swap widens `hi`'s own matching ahead past its
-  own single Trailing comment (chained ahead of `hi`'s own Trailing-blank widening, the same
-  M18/M19 composition) and `lo`'s own, already inside `old_range`, gets reordered to the tail of
-  the replacement text — each endpoint's own comment, re-derived structurally (span adjacency,
-  no stack possible, unlike leading comments), travels with its own core, deferring (`Ok(None)`)
-  when either endpoint also has its own leading-comment chain (M15) at the same time, a rare
-  composition left a Refusal rather than a handled case (see the M20 plan). `is_hidden_whitespace`
+  Node's own content (0 when it has fewer than two line breaks).
+  `apply_swapped` (M36) is for `Move`, which knows where every Node lands: the two swapped groups (a Node with its
+  leading comments and **Trailing comment**) change place, and each Node gets its old id by its place, checked by
+  content. White space between them keeps its ids by place, also when the lower group's **Trailing blank lines** have
+  joined it; `splice` has no shape for a move.
+  `is_hidden_whitespace`
   (also M7) is the "produces no View row" rule
   (W7: a plain Text Node, whitespace-only, containing a line break) that `Move` uses to find a
   target's "neighbouring sibling"; `view.rs` reuses it to actually hide those rows too (M16; the
