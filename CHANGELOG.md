@@ -4,6 +4,7 @@
 
 ### 2026-12-26
 
+- docs: plan the mouse in the terminal, and the drag of a Node on the web page (O37, O38, O50, O66)
 - perf(tui): a key far into a long line of Chinese or Japanese is fast (O52)
 - fix(web): a tighter top row on a phone, with room for the file name (O69)
 - fix(web): the page loads again by itself when its script does not come (O67)
