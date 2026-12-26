@@ -4,6 +4,7 @@
 
 ### 2026-12-26
 
+- docs: update to repo-guides 5.5.0; `CONTEXT.md` lists the design skills this repo follows, their checked versions still unknown
 - feat(core): a Node can be moved into an Element of one tag (O66)
 - fix(core): a moved Node gets its own line and indentation, and leaves comments with their Nodes (O66)
 - refactor(core): Move gives every Node its ID by where it lands (O50)

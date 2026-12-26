@@ -3,7 +3,7 @@
 Entry point for all documentation. Root-level files (`README.md`, `CHANGELOG.md`, `AGENTS.md`, `CLAUDE.md`,
 `LICENSE`) stay here; everything else lives under `docs/`.
 
-Guide: repo-guides 5.4.0
+Guide: repo-guides 5.5.0
 Profile: dev
 VCS: git
 
@@ -19,6 +19,19 @@ VCS: git
 | [`docs/note/`](docs/note/README.md) | Topic knowledge that holds beyond this repo's own systems: tool and platform behavior, gotchas | Yes — for what it states | Living; corrected in place; one file per topic |
 | [`docs/memo/`](docs/memo/README.md) | The human's notes: ideas still forming, loose thinking, background | No — not evidence of behavior | Free-form; edited by people, by agents only on request |
 | `docs/tmp/` | Scratch; `<agent>-scratch/` is gitignored | No | Swept at each release: promoted, archived to `tmp/archive/YYYY-MM.tar.gz`, or trashed |
+
+## Skills
+
+### Development skills
+
+When to load each one: [ui-guide.md](docs/reference/ui-guide.md).
+
+| Skill | Checked against | Date | Covers here |
+|---|---|---|---|
+| `rust-crossplatform-app` | unknown | — | Host crates and `web/` (ADR 0001) |
+| `tui-components` | unknown | — | Terminal interface |
+| `wens-dev-principles` | unknown | — | Interface behavior |
+| `ui-design` | unknown | — | Design system in `design/` |
 
 ## Reading order
 
