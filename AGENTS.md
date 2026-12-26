@@ -1,7 +1,7 @@
-<!-- repo-guides template instructions v8 @5.5.0 -->
+<!-- repo-guides template instructions v9 @5.6.1 -->
 # AGENTS — tagy
 
-Start at [CONTEXT.md](CONTEXT.md). Guide: repo-guides 5.5.0, Profile: dev.
+Start at [CONTEXT.md](CONTEXT.md). Guide: repo-guides 5.6.1, Profile: dev.
 Follow the conduct of that profile (`repo-guides` skill, references/profiles/dev.md).
 User-level instructions win a contradiction with this file, except for `conduct.no-destroy`,
 `conduct.no-secrets`, `conduct.backup-outside-git`, and `ops.remote-gate`: there the stricter applies.
@@ -23,6 +23,7 @@ User-level instructions win a contradiction with this file, except for `conduct.
 
 ## This repo
 
+- Host or cross-repo facts this repo lacks: `~/.config/repo-guides/index.md`, if it exists (`docs.host-index`).
 - Build and test commands: [development.md](docs/reference/development.md); its clippy check must be clean before each commit.
 - `docs/memo/` is human-owned: read or tidy it only when asked.
 - Host crates (`tagy-tui`, `tagy-ffi`, `web/`, `tagy-tauri`, ADR 0001) follow the `rust-crossplatform-app` skill: read it before adding or changing one.
