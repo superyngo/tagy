@@ -4,6 +4,7 @@
 
 ### 2026-12-26
 
+- test: time a drag on 10 MB, and close the drag of a Node (O66)
 - feat(web): drag a Node to another place with the mouse, also into another parent and several at once (O66)
 - docs(design): the page for dragging a Node, approved (O66)
 - docs: update to repo-guides 5.6.1 (instructions v9): facts about the host or another repo are found through the host index

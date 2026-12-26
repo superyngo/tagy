@@ -1,6 +1,6 @@
 # tagy-core M36: Move sets its IDs itself, and drag a Node into another parent
 
-Status: In progress; approved by the owner 2026-12-26, with choice A in C1 to C5, and the design page the same day
+Status: Done; approved by the owner 2026-12-26, with choice A in C1 to C5, and the design page the same day
 
 **Goal:** `Move` no longer guesses which **Node** is which (BACKLOG O50), and on the web page a **Node** can be dragged into
 another parent and looks hand-written there (O66).
@@ -231,6 +231,8 @@ refusals come from `dispatch`.
    on scrolling. Every other key is off during a drag. A pen was not tried: a browser may scroll with it instead.
 9. **Speed and docs.** `speed.ts`: time a far drop (release → drawn) and pointer moves. `CHANGELOG.md`,
    `ARCHITECTURE.md`, `BACKLOG.md` (close O50, O66), `ui-guide.md` decisions.
+   Done 2026-12-26. Median and worst ms with drawing, Chrome / Firefox: start a drag 11, 12 / 12, 13; over another row
+   8, 8 / 10, 10; drop from last to first 23, 24 / 23, 24; from first to last 31, 31 / 32, 33; undo 22, 24 / 23, 25.
 
 `tagy-tui`: sends no `MoveTo`, so no change. If it later gets "Move to", it gets several rows, the filter refusal and
 `drop_at` for free. New `Reason`s must have both languages; none is needed by this plan.

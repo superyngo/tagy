@@ -97,12 +97,12 @@ for (const name of Object.keys(BROWSERS) as Name[]) {
         const begun = (event: Event) => {
           if (event instanceof KeyboardEvent && ["Control", "Meta", "Shift"].includes(event.key)) return;
           removeEventListener("keydown", begun, true);
-          removeEventListener("click", begun, true);
+          for (const type of ["click", "pointermove", "pointerup"]) removeEventListener(type, begun, true);
           const start = performance.now();
           requestAnimationFrame(() => setTimeout(() => resolve(performance.now() - start)));
         };
         addEventListener("keydown", begun, true);
-        addEventListener("click", begun, true);
+        for (const type of ["click", "pointermove", "pointerup"]) addEventListener(type, begun, true);
       });
     });
     await act(page, keys.at(-1)!);
@@ -136,6 +136,14 @@ for (const name of Object.keys(BROWSERS) as Name[]) {
     ["and back", "r"],
     ["delete", "d"],
     ["undo the delete", "z"],
+  ]);
+  await measure([
+    ["start a drag", "End", "press", "row=10"],
+    ["drag over another row", "row=12"],
+    ["drop, last to first", "scroll=top", "row=3", "release"],
+    ["undo the drop", "z"],
+    ["drop, first to last", "Home", "ArrowDown", "press", "row=5", "scroll=bottom", "row=12", "release"],
+    ["undo that drop", "z"],
   ]);
   await measure([
     ["close all", "0"],
@@ -316,6 +324,20 @@ async function act(page: Page, key: string): Promise<void> {
   } else if (key === "scroll=top") {
     await page.$eval("[role=tree]", (tree) => tree.scrollTop = 0);
     await page.waitForFunction(() => document.querySelector("[aria-level='1']"));
+  } else if (key === "scroll=bottom") {
+    await page.$eval("[role=tree]", (tree) => tree.scrollTop = tree.scrollHeight);
+    await page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => setTimeout(resolve))));
+  } else if (key === "press") {
+    const { x, y } = (await (await page.$("[data-current]"))!.boundingBox())!;
+    await page.mouse.move(x + 100, y + 10);
+    await page.mouse.down();
+  } else if (key.startsWith("row=")) {
+    // Its upper edge: before that Node.
+    const { x, y } = (await (await page.$("[role=tree]"))!.boundingBox())!;
+    await page.mouse.move(x + 100, y + Number(key.slice(4)) * 20 + 2);
+  } else if (key === "release") {
+    if (!await page.$("[data-line]:not([hidden])")) throw new Error("no place to drop");
+    await page.mouse.up();
   } else if (key.startsWith("shift-click=")) {
     await page.keyboard.down("Shift");
     // Not a handle taken before: a check can draw the rows again, and the locator takes the row anew.
