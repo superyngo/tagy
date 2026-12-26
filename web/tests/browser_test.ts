@@ -562,7 +562,9 @@ for (const name of Object.keys(BROWSERS) as Name[]) {
       await t.step("Validate: errors, a DTD that cannot be read, and a long message", async () => {
         const page = await visit(browser);
         const count = () => page.$eval("button[aria-expanded]", (button) => button.textContent);
-        const color = (selector: string) => page.$eval(selector, (mark) => getComputedStyle(mark).color);
+        // Found and read at once, as for `seen` below: the page draws marks and entries again after a key.
+        const color = (selector: string) =>
+          page.evaluate((selector) => getComputedStyle(document.querySelector(selector)!).color, selector);
         const whole = () => page.$eval("[data-whole]", (whole) => whole.checkVisibility() && whole.textContent);
         const doctype =
           '<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">';
@@ -771,7 +773,8 @@ for (const name of Object.keys(BROWSERS) as Name[]) {
         await press(page, "p", "End");
         assert.match((await text(page, "[data-problems] [aria-selected=true]"))!, /100000 of 100000/);
         assert((await page.$$("[data-problem]")).length < 60);
-        const seen = await page.$eval("[data-problems] [aria-selected=true]", (entry) => {
+        const seen = await page.evaluate(() => {
+          const entry = document.querySelector("[data-problems] [aria-selected=true]")!;
           const [box, list] = [
             entry.getBoundingClientRect(),
             entry.closest("[data-problems]")!.getBoundingClientRect(),

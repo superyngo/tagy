@@ -317,9 +317,9 @@ async function act(page: Page, key: string): Promise<void> {
     await page.$eval("[role=tree]", (tree) => tree.scrollTop = 0);
     await page.waitForFunction(() => document.querySelector("[aria-level='1']"));
   } else if (key.startsWith("shift-click=")) {
-    const row = (await page.$$("[role=treeitem]"))[Number(key.slice(12)) - 1];
     await page.keyboard.down("Shift");
-    await row.click();
+    // Not a handle taken before: a check can draw the rows again, and the locator takes the row anew.
+    await page.locator(`[role=treeitem]:nth-child(${key.slice(12)})`).click();
     await page.keyboard.up("Shift");
   } else {
     const keys = key.split("+");

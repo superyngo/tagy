@@ -31,7 +31,8 @@ A change in Rust or TypeScript reaches the page only through `deno task build`; 
 then serves it after a reload. The bottom of the **Keys** window says which commit was built. Without the
 server the page still opens, from what the browser kept. The tests need Google Chrome and Firefox in `/Applications`.
 `deno task speed` fails on three actions in Firefox, 51-58 ms; 51-54 ms was accepted (BACKLOG O31).
-They are a search, and hiding and showing **Comments**. A **Lint fix** in Markdown takes 66-68 ms in both browsers, which was accepted too (O64). Once in five runs it stopped there with an error (BACKLOG O72).
+They are a search, and hiding and showing **Comments**. A **Lint fix** in Markdown takes 66-73 ms in both browsers;
+66-68 ms was accepted (O64). One in HTML took 51-56 ms in three of ten runs on 2026-12-26.
 Deno installs the packages into `web/node_modules/` by itself; `esbuild` looks for them there.
 
 The server listens on all interfaces. The macOS firewall blocks `deno` from other devices unless it is
