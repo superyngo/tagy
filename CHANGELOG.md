@@ -4,6 +4,7 @@
 
 ### 2026-12-26
 
+- docs: a session start reads the latest changelog days and the open backlog only, and older Done rows are in `BACKLOG-done.md`
 - feat(core): MoveTo takes all selected Nodes, and is refused under the Filter (O66)
 - feat(tui): the mouse works in the terminal (O37)
 - feat(tui): keep the width and visibility of the Detail panel (O38)
