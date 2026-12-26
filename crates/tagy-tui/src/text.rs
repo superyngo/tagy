@@ -45,6 +45,8 @@ pub struct Texts {
     pub not_searched: &'static str,
     pub no_problems: &'static str,
     pub one_line: &'static str,
+    /// The Detail panel is hidden: which key shows it.
+    pub shows_panel: &'static str,
     pub name_one_line: &'static str,
 
     // Questions: why, then the keys.
@@ -132,7 +134,7 @@ pub struct Texts {
     pub large: fn(&str, u64) -> String,
 
     /// The list of all keys: the key, and what it does.
-    pub tree_keys: [(&'static str, &'static str); 35],
+    pub tree_keys: [(&'static str, &'static str); 36],
     /// Those of the Raw pane, where every letter is typed.
     pub raw_pane_keys: [(&'static str, &'static str); 15],
 }
@@ -177,6 +179,7 @@ static ENGLISH: Texts = Texts {
     not_searched: "nothing searched for yet: / searches",
     no_problems: "no Problems",
     one_line: "one line only",
+    shows_panel: "i shows the Detail panel",
     name_one_line: "a name is one line",
     quit_why: "has unsaved changes.",
     quit_keys: "s save and quit  d discard  esc stay",
@@ -267,7 +270,8 @@ static ENGLISH: Texts = Texts {
         ("1  2", "open one more level; close one level"),
         ("backspace", "go to the parent"),
         ("tab", "go to the Detail panel and back"),
-        ("i", "hide or show the Detail panel"),
+        ("i", "hide or show the Detail panel; this is remembered"),
+        ("[  ]  \\", "Detail panel wider, narrower; default width"),
         ("enter  e", "edit"),
         ("a", "insert a Node; in the Detail panel, add an Attribute"),
         ("d  del", "delete"),
@@ -352,6 +356,7 @@ static CHINESE: Texts = Texts {
     not_searched: "還沒有搜尋：按 / 搜尋",
     no_problems: "沒有問題",
     one_line: "只能有一行",
+    shows_panel: "按 i 顯示詳細資料",
     name_one_line: "名稱只能有一行",
     quit_why: "有尚未存檔的修改。",
     quit_keys: "s 存檔並離開  d 捨棄  esc 留下",
@@ -445,7 +450,8 @@ static CHINESE: Texts = Texts {
         ("1  2", "多展開一層；收合一層"),
         ("backspace", "到上一層"),
         ("tab", "到詳細資料，再按一次回來"),
-        ("i", "隱藏或顯示詳細資料"),
+        ("i", "隱藏或顯示詳細資料，下次照舊"),
+        ("[  ]  \\", "加寬、縮窄詳細資料；恢復預設寬度"),
         ("enter  e", "編輯"),
         ("a", "插入節點；在詳細資料裡是新增屬性"),
         ("d  del", "刪除"),

@@ -2,6 +2,8 @@
 //! `Session`; this holds only the view: scroll, focus, panel shown, and the
 //! text being typed.
 
+use std::path::PathBuf;
+
 use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyEventKind, KeyModifiers};
 use ratatui::layout::Size;
 use tagy_core::{DetailBody, Fold, InsertPosition, Intent, MoveDirection, NodeId};
@@ -13,6 +15,7 @@ use tagy_core::{
 use crate::field::{Field, Outcome, Target};
 use crate::file::{resource, File, SaveError};
 use crate::raw::{self, Action, Raw};
+use crate::state::{self, Kept};
 use crate::text::Texts;
 use crate::ui::{self, Areas, DetailView, Palette, Part};
 
@@ -58,6 +61,10 @@ pub struct App {
     top: usize,
     pub focus: Focus,
     pub show_detail: bool,
+    /// The width asked for the Detail panel; `None` is the default.
+    detail_width: Option<u16>,
+    /// Where that and `show_detail` are kept between runs.
+    store: Option<PathBuf>,
     /// Wrapped to the Detail panel's width.
     pub detail: DetailView,
     pub detail_top: usize,
@@ -104,6 +111,8 @@ impl App {
             top: 0,
             focus: Focus::Tree,
             show_detail: true,
+            detail_width: None,
+            store: None,
             detail: DetailView::default(),
             detail_top: 0,
             part: 0,
@@ -122,6 +131,47 @@ impl App {
             to_clipboard: None,
             quit: false,
         }
+    }
+
+    /// Takes what an earlier run has kept in `path`, and keeps it there.
+    pub fn keep_in(&mut self, path: PathBuf) {
+        let kept = state::read(&path);
+        self.detail_width = kept.detail_width;
+        self.show_detail = !kept.detail_hidden;
+        self.store = Some(path);
+    }
+
+    fn keep_panel(&self) {
+        if let Some(path) = &self.store {
+            let kept = Kept {
+                detail_width: self.detail_width,
+                detail_hidden: !self.show_detail,
+            };
+            state::write(path, kept);
+        }
+    }
+
+    /// `wider` moves the divider by two columns; `None` is the default width.
+    fn set_width(&mut self, wider: Option<bool>) {
+        if self.size.width < ui::TWO_REGIONS {
+            return;
+        }
+        if !self.show_detail {
+            self.notice = Some(self.texts.shows_panel.into());
+            return;
+        }
+        let Some(shown) = self.areas.as_ref().and_then(|areas| areas.detail) else {
+            return;
+        };
+        self.detail_width = wider.map(|wider| {
+            let step = match wider {
+                true => shown.width + 2,
+                false => shown.width - 2,
+            };
+            ui::detail_width(self.size.width, Some(step))
+        });
+        self.refresh();
+        self.keep_panel();
     }
 
     pub fn resize(&mut self, size: Size) {
@@ -295,7 +345,11 @@ impl App {
                 self.show_detail = !self.show_detail;
                 self.focus = Focus::Tree;
                 self.refresh();
+                self.keep_panel();
             }
+            KeyCode::Char('[') => self.set_width(Some(true)),
+            KeyCode::Char(']') => self.set_width(Some(false)),
+            KeyCode::Char('\\') => self.set_width(None),
             KeyCode::Char('?') | KeyCode::F(1) => self.keys_top = Some(0),
             KeyCode::Char('x') => {
                 self.focus = Focus::Tree;
@@ -1119,7 +1173,7 @@ impl App {
     fn lay_out(&mut self) {
         let shown = self.shown_focus();
         let detail = self.show_detail || shown == Focus::Detail;
-        self.areas = ui::areas(self.size, shown, detail, self.listed());
+        self.areas = ui::areas(self.size, shown, detail, self.detail_width, self.listed());
     }
 
     /// The entries of the **Problems list**, with the one of the selected
@@ -1159,7 +1213,7 @@ impl App {
         self.take_problems();
         if !self.has_tree() {
             // Known only now; the page is as long as before.
-            self.areas = ui::areas(self.size, Focus::Tree, false, 0);
+            self.areas = ui::areas(self.size, Focus::Tree, false, None, 0);
         }
         self.keep_caret_visible();
         if let Some(pane) = self.repair() {
@@ -1291,6 +1345,67 @@ pub mod tests {
     }
 
     use KeyCode::*;
+
+    fn panel(app: &App) -> Option<u16> {
+        Some(app.areas.as_ref()?.detail?.width)
+    }
+
+    #[test]
+    fn brackets_change_the_width_of_the_detail_panel_within_its_limits() {
+        for (width, default, most) in [(60, 24, 29), (80, 26, 49), (200, 48, 169)] {
+            let mut app = app(NESTED, width, 24);
+            assert_eq!(panel(&app), Some(default));
+            press(&mut app, &[Char('[')]);
+            assert_eq!(panel(&app), Some(default + 2));
+            press(&mut app, &[Char(']'), Char(']')]);
+            assert_eq!(panel(&app), Some(default - 2));
+            press(&mut app, &[Char('[')].repeat(100));
+            assert_eq!(panel(&app), Some(most), "{width}");
+            press(&mut app, &[Char(']')].repeat(100));
+            assert_eq!(panel(&app), Some(20), "{width}");
+            press(&mut app, &[Char('\\')]);
+            assert_eq!(panel(&app), Some(default));
+        }
+    }
+
+    #[test]
+    fn a_small_window_does_not_change_the_asked_width() {
+        let mut app = app(NESTED, 200, 24);
+        press(&mut app, &[Char('[')].repeat(100));
+        app.resize(Size::new(60, 24));
+        assert_eq!(panel(&app), Some(29));
+        app.resize(Size::new(200, 24));
+        assert_eq!(panel(&app), Some(169));
+        // Under 60 columns it is not beside the tree.
+        app.resize(Size::new(40, 24));
+        press(&mut app, &[Char(']'), Char('\\')]);
+        app.resize(Size::new(200, 24));
+        assert_eq!(panel(&app), Some(169));
+        press(&mut app, &[Char('i'), Char('[')]);
+        assert_eq!(app.notice.as_deref(), Some("i shows the Detail panel"));
+    }
+
+    #[test]
+    fn the_width_and_visibility_are_kept_but_not_those_of_tab() {
+        let folder = tempfile::tempdir().unwrap();
+        let path = folder.path().join("ui");
+        let start = |width| {
+            let mut app = app(NESTED, width, 24);
+            app.keep_in(path.clone());
+            app.refresh();
+            app
+        };
+        let mut first = start(80);
+        assert!(!path.exists());
+        press(&mut first, &[Char('['), Char('i')]);
+        let mut second = start(80);
+        assert_eq!((panel(&second), second.show_detail), (None, false));
+        press(&mut second, &[Tab, Tab]);
+        assert!(second.show_detail);
+        assert!(!start(80).show_detail, "tab does not keep it");
+        press(&mut second, &[Char('i'), Char('i')]);
+        assert_eq!(panel(&start(80)), Some(28));
+    }
 
     /// Root plus 9 empty Elements: 10 rows.
     const TEN: &str = "<r><a/><b/><c/><d/><e/><f/><g/><h/><i/></r>";

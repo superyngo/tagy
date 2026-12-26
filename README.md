@@ -46,6 +46,7 @@ Opens an XML, HTML or Markdown file in the terminal to browse and edit. The file
 | `w` or `Ctrl+S` | save | same |
 | `?` | list of all keys | same |
 | `i` | hide or show the Detail panel (60 columns and wider) | same |
+| `[`, `]`, `\` | make the Detail panel wider, narrower; the default width (60 columns and wider) | same |
 | `Esc` | end the search and the filter | back to the tree |
 | `q`, `Ctrl+C` | quit; asks when there are unsaved changes | same |
 
@@ -83,6 +84,9 @@ While typing a change, `Enter` saves, `Ctrl+J` starts a new line and `Esc` cance
 so `<` and `&` are `&lt;` and `&amp;`.
 
 `NO_COLOR` is respected.
+
+The width and visibility of the Detail panel are kept between runs, in `$XDG_STATE_HOME/tagy/ui`, else in
+`~/.local/state/tagy/ui` (on Windows `%LOCALAPPDATA%\tagy\ui`).
 
 The screen is in English or Traditional Chinese, as the system is set; `--lang en` or `--lang zh-TW`
 chooses one.

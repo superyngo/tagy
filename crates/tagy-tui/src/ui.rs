@@ -118,9 +118,25 @@ impl Areas {
     }
 }
 
-/// `None` when the window is too small. `problems` is how many entries the
+/// Columns of the Detail panel beside the tree, in a window of `width` columns
+/// (at least [`TWO_REGIONS`]). The tree keeps 30.
+pub fn detail_width(width: u16, wanted: Option<u16>) -> u16 {
+    match wanted {
+        Some(wanted) => wanted.clamp(20, width - 31),
+        None => (width / 3).clamp(24, 48),
+    }
+}
+
+/// `None` when the window is too small. `wanted` is the width asked for the
+/// Detail panel. `problems` is how many entries the
 /// **Problems list** has, 0 when it is closed.
-pub fn areas(size: Size, focus: Focus, show_detail: bool, problems: usize) -> Option<Areas> {
+pub fn areas(
+    size: Size,
+    focus: Focus,
+    show_detail: bool,
+    wanted: Option<u16>,
+    problems: usize,
+) -> Option<Areas> {
     let Size { width, height } = size;
     if width < MIN_WIDTH || height < MIN_HEIGHT {
         return None;
@@ -145,7 +161,7 @@ pub fn areas(size: Size, focus: Focus, show_detail: bool, problems: usize) -> Op
             _ => (region(0, width), None),
         }
     } else if show_detail {
-        let detail = (width / 3).clamp(24, 48);
+        let detail = detail_width(width, wanted);
         // One column between them for the divider.
         (
             region(0, width - detail - 1),
@@ -1603,11 +1619,11 @@ mod tests {
 
     #[test]
     fn the_list_of_keys_fits_any_window() {
-        let rows = after(BOOKS, &[Char('?')], 80, 41);
+        let rows = after(BOOKS, &[Char('?')], 80, 42);
         assert_eq!(rows[2], " KEYS");
         assert!(rows[3].starts_with(" ↑ ↓  k j "), "{rows:#?}");
-        assert!(rows[37].contains("undo"), "{rows:#?}");
-        assert_eq!(rows[40], " esc close");
+        assert!(rows[38].contains("undo"), "{rows:#?}");
+        assert_eq!(rows[41], " esc close");
         let rows = after(BOOKS, &[Char('x'), KeyCode::F(1)], 80, 24);
         assert!(rows[4].starts_with(" ctrl+s "), "{rows:#?}");
         assert!(rows[17].starts_with(" ctrl+c "), "{rows:#?}");

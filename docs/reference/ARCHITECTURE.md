@@ -295,6 +295,9 @@ Uses only the public **Session** interface and keeps no copy of document state.
   due and no key comes for `REST` (300 ms), `run` calls `App::check` before it waits on.
 - `src/file.rs` `resource` answers a **Resource request**: only a file, of at most 16 MB. `App::check` does so until there
   is none. `Session::open` gets the path as it was given, so a DTD is looked for beside the file.
+- `src/state.rs`: what is kept between runs, the width and visibility of the **Detail panel**, as `key=value` lines. The
+  place comes from `XDG_STATE_HOME`, `LOCALAPPDATA` or `HOME`; a file that cannot be read or written is left alone. `App`
+  writes it when the user changes one of the two, not when `Tab` shows the panel.
 - `src/style.rs`: `style_of` — what `.editorconfig` says about a file, as a `FormatStyle`. `File::load` gives
   it to the **Session**.
 - `src/file.rs`: `File` — reads and writes bytes; what they mean is the core's. `save` writes a temporary

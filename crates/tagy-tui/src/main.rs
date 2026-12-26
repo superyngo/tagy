@@ -4,6 +4,7 @@ mod app;
 mod field;
 mod file;
 mod raw;
+mod state;
 mod style;
 mod text;
 mod ui;
@@ -90,6 +91,9 @@ fn start(path: &Path, texts: &'static Texts) -> Result<(), String> {
 
     let no_color = std::env::var_os("NO_COLOR").is_some_and(|value| !value.is_empty());
     let mut app = App::new(session, file, texts, !no_color);
+    if let Some(path) = state::path(cfg!(windows), |name| std::env::var_os(name)) {
+        app.keep_in(path);
+    }
     let result = ratatui::try_init().and_then(|mut terminal| {
         // `try_init` restores the terminal on a panic, but knows no paste mode.
         let restore = std::panic::take_hook();

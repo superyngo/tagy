@@ -6,6 +6,11 @@ use std::process::{Command, Output, Stdio};
 fn tagy(args: &[&str]) -> Output {
     Command::new(env!("CARGO_BIN_EXE_tagy"))
         .args(args)
+        // Never the real home folder.
+        .env(
+            "XDG_STATE_HOME",
+            concat!(env!("CARGO_TARGET_TMPDIR"), "/state"),
+        )
         .stdin(Stdio::null())
         .output()
         .expect("runs")
