@@ -83,13 +83,14 @@ const treeButton = viewButton(() => STRINGS.tree);
 const textButton = viewButton(() => STRINGS.textView);
 const header = el(
   "header",
-  { class: "flex h-9 shrink-0 items-center gap-1 border-b border-border bg-surface px-2" },
+  // On a phone it is tighter, so that the file's name keeps some room.
+  { class: "flex h-9 shrink-0 items-center gap-1 border-b border-border bg-surface px-2 max-sm:gap-0 max-sm:px-1" },
   name,
   unsavedMark,
-  el("span", { class: "w-2 shrink-0" }),
+  el("span", { class: "w-2 shrink-0 max-sm:w-1" }),
   openButton,
   saveButton,
-  el("span", { class: "mx-1 h-4 w-px shrink-0 bg-border" }),
+  el("span", { class: "mx-1 h-4 w-px shrink-0 bg-border max-sm:mx-0.5" }),
   undoButton,
   redoButton,
   el("span", { class: "flex-1" }),
@@ -105,6 +106,7 @@ const header = el(
   ),
   keysButton,
 );
+for (const each of [openButton, saveButton, undoButton, redoButton, keysButton]) each.classList.add("max-sm:px-1.5");
 
 const breadcrumb = el("nav", {
   "aria-label": () => STRINGS.breadcrumb,

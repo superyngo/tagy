@@ -194,6 +194,34 @@ for (const name of Object.keys(BROWSERS) as Name[]) {
         await page.close();
       });
 
+      await t.step("on a phone the top row holds all, and some of the file's name", async () => {
+        const page = await visit(browser);
+        await page.setViewport({ width: 360, height: 640 });
+        await page.waitForFunction(() => innerWidth === 360);
+        await open(page, await onDisk("AndroidManifest.xml", "<catalog>\n  <book/>\n  <book/>\n</catalog>\n"));
+        await waitStatus(page, "opened");
+        await press(page, "ArrowDown", "d");
+        await page.waitForFunction(() => !document.querySelector<HTMLElement>("header [role=img]")!.hidden);
+        const fits = async (language: string) => {
+          const [past, name] = await page.$eval("header", (header) => [
+            [...header.children].filter((part) => part.getBoundingClientRect().right > innerWidth).length +
+            header.scrollWidth - header.clientWidth,
+            header.firstElementChild!.getBoundingClientRect().width,
+          ]);
+          assert.equal(past, 0, `${language}: past the edge`);
+          assert(name > 60, `${language}: ${name} px of the name`);
+        };
+        await fits("English");
+        // The choice is kept for the pages after this one, so it is put back.
+        await press(page, "?");
+        await click(page, "中文");
+        await press(page, "Escape");
+        await fits("中文");
+        await press(page, "?");
+        await click(page, "English");
+        await page.close();
+      });
+
       await t.step("keys, search and Filter", async () => {
         const page = await visit(browser);
         await click(page, "Try an example");

@@ -12,7 +12,9 @@ export type ToolState = "default" | "hover" | "disabled";
 export function ToolButton(props: { label: string; state?: ToolState }): Markup {
   const style = props.state === "disabled" ? "text-dim" : props.state === "hover" ? "bg-hover text-text" : "text-text";
   return (
-    <span class={`inline-flex h-6 shrink-0 items-center rounded-control px-2 text-label ${style}`}>{props.label}</span>
+    <span class={`inline-flex h-6 shrink-0 items-center rounded-control px-2 text-label max-sm:px-1.5 ${style}`}>
+      {props.label}
+    </span>
   );
 }
 
@@ -50,18 +52,19 @@ function Segment(props: { label: string; on: boolean; off?: boolean }): Markup {
   return <span class={`px-2 ${style}`}>{props.label}</span>;
 }
 
-/// The top row: file name, its unsaved mark, what can be done with the whole file.
+/// The top row: file name, its unsaved mark, what can be done with the whole file. In a window below
+/// 640 px it is tighter, so that the name keeps some room.
 export function Header(
   props: { file: string; unsaved?: boolean; canUndo?: boolean; view: "tree" | "text"; noTree?: boolean },
 ): Markup {
   return (
-    <div class="flex h-9 shrink-0 items-center gap-1 border-b border-border bg-surface px-2">
+    <div class="flex h-9 shrink-0 items-center gap-1 border-b border-border bg-surface px-2 max-sm:gap-0 max-sm:px-1">
       <span class="truncate pr-1 text-body font-semibold text-text">{props.file}</span>
       {props.unsaved ? <span class="shrink-0 text-caption text-accent">●</span> : null}
-      <span class="w-2 shrink-0" />
+      <span class="w-2 shrink-0 max-sm:w-1" />
       <ToolButton label="Open" />
       <ToolButton label="Save" state={props.unsaved ? "default" : "disabled"} />
-      <span class="mx-1 h-4 w-px shrink-0 bg-border" />
+      <span class="mx-1 h-4 w-px shrink-0 bg-border max-sm:mx-0.5" />
       <ToolButton label="Undo" state={props.canUndo ? "default" : "disabled"} />
       <ToolButton label="Redo" state="disabled" />
       <span class="flex-1" />
