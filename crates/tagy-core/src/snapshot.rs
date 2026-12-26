@@ -5,12 +5,36 @@
 //! Breadcrumb and Detail panel content.
 
 use crate::reason::Reason;
+use crate::session::InsertPosition;
 pub use crate::tree::node::{DeclarationKind, NodeId};
 use crate::tree::node::{LeafKind, Node, NodeKind};
 use crate::tree::search;
 use crate::tree::view::Row;
 pub use crate::tree::view::{Fold, ViewRowKind};
 use std::ops::Range;
+
+/// Where on a View row the pointer is while Nodes are dragged.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub enum DropZone {
+    /// Before the Node.
+    Top,
+    /// Inside the Element, as its last child.
+    Middle,
+    /// After the Node; below an open Element, before its first child.
+    Bottom,
+}
+
+/// Where dragged Nodes would go: the `MoveTo` to send, and what to draw.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct DropPlace {
+    pub target: NodeId,
+    pub position: InsertPosition,
+    /// For `Inside`, the row to frame. Else the line is above this row,
+    /// which can be one past the last.
+    pub line_row: usize,
+    /// How deep the dropped Nodes would be.
+    pub line_depth: usize,
+}
 
 /// A window of the current View rows, plus how many rows there are in total
 /// (for host-side scrollbar sizing) and what is selected.

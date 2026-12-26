@@ -211,6 +211,15 @@ refusals come from `dispatch`.
    edge scroll, phone if C2/C3 B); fix the stale "Move" text in `07-move-copy-paste.tsx`. `deno task check`, `build`,
    `shot`. **Owner reviews before task 8.**
 7. **`drop_at`** in core, `tagy-ffi`, `types.ts`. Check: `tests/` cases per zone, `core_test.ts`.
+   Done 2026-12-26: `Session::drop_at` in `session/drag.rs`, `dropAt` in JavaScript:
+   `dropAt(moved, row, zone, depth): DropPlace | Refusal | null`, with `DropPlace`
+   `{ target, position, line_row, line_depth }`. `row` counts the View rows, and `total_rows` is below the tree. The page
+   gives an Element row `Top`, `Middle` or `Bottom` by quarters, and any other row `Top` or `Bottom` by halves (`Middle`
+   there is refused). `depth` counts only for `Bottom`. For `Inside`, `line_row` is the row to frame, also the root's when
+   the pointer is below an XML tree; else the line is above the row `line_row`. A level where the Nodes cannot stand is
+   passed over for the nearest one that can; the reason comes only when there is none.
+   With it, `MoveTo` looks up the target once instead of three times: on 10 MB, core in wasm with two Snapshots, a move
+   from the first to the last place took 50-55 ms before that and 28 ms after. `dropAt` takes at most 8 ms.
 8. **Web drag.** New `web/src/drag.ts` (pointer, threshold, edge scroll, hover open), `tree.ts` (draw line/frame,
    `scrollRows`, redraw hook), `app.ts` (wiring, click swallow, Escape before `onKey`), `strings.ts` (chip, help line
    "drag: move a Node" in both languages). `worker.ts` and `keys.ts` need no change unless C3 B.

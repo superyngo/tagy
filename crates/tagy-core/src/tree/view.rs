@@ -19,6 +19,14 @@ pub(crate) struct Row {
     parent: u32,
 }
 
+impl Row {
+    /// The index of the parent's row; `depth` is more than 0.
+    pub fn parent(&self) -> usize {
+        debug_assert!(self.depth > 0);
+        self.parent as usize
+    }
+}
+
 /// Whether a row's children are shown. Only a row that has child rows to
 /// show or hide has one.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]

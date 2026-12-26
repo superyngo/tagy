@@ -181,6 +181,10 @@ No `tagy-tauri` yet — it lands with the plan that first needs it.
   `replace_blocks` writes blocks in place of others, and `edit::markdown::restructure` compares the new tree with a `Want`.
   A list item that `MoveTo` takes to a parent that is no list goes into the list beside its new place, else it brings a
   new one, numbered from 1 where it stands under a text (M36).
+- `src/session/drag.rs`: `Session::drop_at` (M36), a query for a drag over the tree: from the moved Node, the View row
+  under the pointer, the zone of it (`DropZone`) and how far in the pointer is, the `MoveTo` to send and the line or
+  frame to draw (`DropPlace`), nothing, or why not. It makes only checks that the kinds of the Nodes answer; `MoveTo` can
+  still refuse. Of the levels below the last row of a subtree it takes the nearest one where the Nodes can be.
 - `src/session.rs` / `src/snapshot.rs`: the Session seam — the only public surface (`Session::
   load`, `dispatch`, `snapshot`, `serialize`, `mark_saved`, `copy`, `cut`, `trailing_comment`) and
   the Snapshot/View row shapes hosts read. Every edit ends in `Session::finish`, which records the

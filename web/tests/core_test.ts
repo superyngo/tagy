@@ -293,6 +293,19 @@ Deno.test("a reason is told in the language chosen last", () => {
   assert.match(session.moveCaret(9, 9)!.message, /文字/);
 });
 
+Deno.test("dropAt says where dragged Nodes go, or why not", () => {
+  const session = load("<r>\n  <a/>\n  <b/>\n</r>");
+  const [r, a, b] = ["r", "a", "b"].map((tag) => rowId(session, tag));
+  const place = { target: b, position: "After", line_row: 3, line_depth: 1 } as const;
+  assert.deepEqual(session.dropAt(a, 2, "Bottom", 0), place);
+  assert.equal(session.dropAt(a, 1, "Top", 1), null);
+  assert.match((session.dropAt(a, 0, "Top", 0) as Refusal).message, /root/);
+  send(session, { MoveTo: [a, place.target, place.position] });
+  assert.equal(saved(session), "<r>\n  <b/>\n  <a/>\n</r>");
+  assert.equal(session.dropAt(a, 9, "Top", 0), null);
+  assert.deepEqual(session.dropAt(b, 9, "Top", 0), { target: r, position: "Inside", line_row: 0, line_depth: 0 });
+});
+
 Deno.test("types.ts has every Intent, and each was sent", () => {
   let message = "";
   try {

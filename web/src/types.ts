@@ -61,6 +61,19 @@ export interface Refusal {
   message: string;
 }
 
+/** Where on a row the pointer is while Nodes are dragged. */
+export type DropZone = "Top" | "Middle" | "Bottom";
+
+/** The `MoveTo` to send, and what to draw. */
+export interface DropPlace {
+  target: NodeId;
+  position: InsertPosition;
+  /** For `Inside`, the row to frame. Else the line is above this row, which can be one past the last. */
+  line_row: number;
+  /** How deep the dropped Nodes would be. */
+  line_depth: number;
+}
+
 export interface Range {
   start: number;
   end: number;

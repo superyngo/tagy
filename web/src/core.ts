@@ -2,7 +2,7 @@
 
 import init, { Session as WasmSession } from "../../crates/tagy-ffi/pkg/tagy_ffi.js";
 import type { Language } from "./strings.ts";
-import type { Intent, NodeId, Problem, Refusal, Snapshot } from "./types.ts";
+import type { DropPlace, DropZone, Intent, NodeId, Problem, Refusal, Snapshot } from "./types.ts";
 
 export interface Session {
   dispatch(intent: Intent): Refusal | null;
@@ -13,6 +13,12 @@ export interface Session {
   /** Entries of the Problems list, as the last check found them. */
   problems(from: number, to: number): Problem[];
   rawText(): string | undefined;
+  /**
+   * Where `moved` would go, with the other selected Nodes when it is one of them: over `zone` of the
+   * row `row`, or below the tree when `row` is past the last. `depth` is how far in the pointer is.
+   * `null` where nothing would happen.
+   */
+  dropAt(moved: NodeId, row: number, zone: DropZone, depth: number): DropPlace | Refusal | null;
   copy(id: NodeId): string | Refusal;
   /** Takes the Node out, with its comments, and gives their text. */
   cut(id: NodeId): string | Refusal;

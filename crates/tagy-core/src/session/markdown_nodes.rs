@@ -458,6 +458,38 @@ impl Session {
         Ok(self.replace_blocks(parent, range, pieces))
     }
 
+    /// Whether the siblings `moving` at `from`, when they are list items,
+    /// would stand at `parent` where no list is.
+    fn needs_list(&self, from: &[usize], moving: &Range<usize>, parent: &[usize]) -> bool {
+        let siblings = &children_at(&self.nodes, from)[moving.clone()];
+        siblings.iter().all(|node| node.tag() == "item") && tag_at(&self.nodes, parent) != "list"
+    }
+
+    /// Where `MoveTo` puts the siblings `moving` at `from`. Items stand in a
+    /// list: in the one beside the place, else in a new one that they bring.
+    pub(super) fn markdown_destination(
+        &self,
+        from: &[usize],
+        moving: &Range<usize>,
+        target: NodeId,
+        position: InsertPosition,
+    ) -> Result<(Vec<usize>, usize, InsertPosition), Refusal> {
+        let (mut parent, place) = self.markdown_place(target, position)?;
+        if self.needs_list(from, moving, &parent) {
+            let siblings = children_at(&self.nodes, &parent);
+            let is_list =
+                |&index: &usize| siblings.get(index).is_some_and(|node| node.tag() == "list");
+            let before = place.checked_sub(1).filter(is_list);
+            if let Some(list) = before.or(Some(place).filter(is_list)) {
+                let end = siblings[list].children.len();
+                parent.push(list);
+                let place = if before.is_some() { end } else { 0 };
+                return Ok((parent, place, InsertPosition::Inside));
+            }
+        }
+        Ok((parent, place, position))
+    }
+
     pub(super) fn move_markdown_to(
         &mut self,
         moved: NodeId,
@@ -480,26 +512,9 @@ impl Session {
             }));
         }
         let all_selected = self.selected == Some(moved) && self.several().is_some();
-        let (mut parent, mut place) = self.markdown_place(target, position)?;
-        let mut position = position;
-        // Items stand in a list: in the one beside the place, else in a new
-        // one that they bring.
-        let items = moving
-            .clone()
-            .all(|index| children_at(&self.nodes, &from)[index].tag() == "item");
-        let needs_list = |parent: &[usize]| items && tag_at(&self.nodes, parent) != "list";
-        if needs_list(&parent) {
-            let siblings = children_at(&self.nodes, &parent);
-            let is_list =
-                |&index: &usize| siblings.get(index).is_some_and(|node| node.tag() == "list");
-            let before = place.checked_sub(1).filter(is_list);
-            if let Some(list) = before.or(Some(place).filter(is_list)) {
-                let end = siblings[list].children.len();
-                place = if before.is_some() { end } else { 0 };
-                parent.push(list);
-                position = InsertPosition::Inside;
-            }
-        }
+        let (parent, place, position) =
+            self.markdown_destination(&from, &moving, target, position)?;
+        let needs_list = |parent: &[usize]| self.needs_list(&from, &moving, parent);
         if parent == from {
             if moving.start <= place && place <= moving.end {
                 if !all_selected {

@@ -21,7 +21,7 @@ pub use session::{
     XML_FILES,
 };
 pub use snapshot::{
-    Crumb, DeclarationKind, Detail, DetailBody, Fold, NodeId, Problem, Problems, RawLine, RawPane,
-    RepairPane, RepairRow, SearchState, Selection, Several, Severity, Snapshot, TextError,
-    TrailingComment, ViewRow, ViewRowKind,
+    Crumb, DeclarationKind, Detail, DetailBody, DropPlace, DropZone, Fold, NodeId, Problem,
+    Problems, RawLine, RawPane, RepairPane, RepairRow, SearchState, Selection, Several, Severity,
+    Snapshot, TextError, TrailingComment, ViewRow, ViewRowKind,
 };

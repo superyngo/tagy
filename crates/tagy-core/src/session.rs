@@ -78,6 +78,7 @@ macro_rules! doc {
 }
 
 // After the macro, which it uses.
+mod drag;
 mod markdown;
 mod markdown_nodes;
 
@@ -1690,7 +1691,8 @@ impl Session {
         if let (InsertPosition::Inside, Some(place)) = (position, self.self_closing(target)?) {
             return self.fill(place, text);
         }
-        let (offset, parent_path, index, text) = self.placed_insert(target, position, text)?;
+        let path = self.locate(target)?;
+        let (offset, parent_path, index, text) = self.placed_insert(path, position, text)?;
         if let Some(reason) = self.content_error(&text, parent_path.len()) {
             return Err(refusal(reason));
         }
@@ -1878,11 +1880,10 @@ impl Session {
     /// **Extent**. Plain text, and markup inside a line, go in as given.
     fn placed_insert(
         &self,
-        target: NodeId,
+        path: Vec<usize>,
         position: InsertPosition,
         text: String,
     ) -> Result<(usize, Vec<usize>, usize, String), Refusal> {
-        let path = self.locate(target)?;
         let node = node_at(&self.nodes, &path);
         let (offset, parent_path, old_range) = insert_position(node, path, position)?;
         let index = old_range.start;
@@ -2467,7 +2468,7 @@ impl Session {
         let src_parent_path = parent;
 
         let Extent { gone, text, span } = self.extent(&src_parent_path, range);
-        if self.is_there(target, position, &src_parent_path, &gone)? {
+        if self.is_there(&target_path, position, &src_parent_path, &gone)? {
             if !all_selected {
                 self.anchor = None;
             }
@@ -2488,18 +2489,23 @@ impl Session {
         let selected = self
             .selected
             .filter(|&id| find(&carried_old, id).is_some())
-            .or_else(|| self.selection_after_removal(&removal, gone));
+            .or_else(|| self.selection_after_removal(&removal, gone.clone()));
 
         let removed = Part::make(&mut self.text, &mut self.nodes, &self.search, removal);
-        let placement =
-            match self.place_moved(target, position, moved_text, &blank_lines, &carried_old) {
-                Ok(placement) => placement,
-                Err(refusal) => {
-                    removed.undo(&mut self.text, &mut self.nodes, &self.search, self.format);
-                    self.check();
-                    return Err(refusal);
-                }
-            };
+        let placement = match self.place_moved(
+            self.path_after(target, target_path, &src_parent_path, gone),
+            position,
+            moved_text,
+            &blank_lines,
+            &carried_old,
+        ) {
+            Ok(placement) => placement,
+            Err(refusal) => {
+                removed.undo(&mut self.text, &mut self.nodes, &self.search, self.format);
+                self.check();
+                return Err(refusal);
+            }
+        };
         let placed = Part::make(&mut self.text, &mut self.nodes, &self.search, placement);
 
         self.finish(vec![removed, placed], true, selected);
@@ -2510,22 +2516,53 @@ impl Session {
         Ok(())
     }
 
-    /// Whether the siblings `gone` at `parent_path` would be put where they
-    /// are: nothing but hidden white space is between them and the place.
-    fn is_there(
+    /// Where `target`, which was at `path`, is now that the siblings `gone`
+    /// at `parent_path` are out. It moved up by about as many places, which
+    /// spares looking through the whole tree.
+    fn path_after(
         &self,
         target: NodeId,
+        mut path: Vec<usize>,
+        parent_path: &[usize],
+        gone: Range<usize>,
+    ) -> Option<Vec<usize>> {
+        let depth = parent_path.len();
+        if path.starts_with(parent_path) && path.get(depth).is_some_and(|&i| i >= gone.end) {
+            let was = path[depth];
+            // Texts on both sides may have become one, or a blank may be left.
+            for taken in [gone.len(), gone.len() + 1, gone.len() + 2, gone.len() - 1] {
+                let Some(now) = was.checked_sub(taken) else {
+                    continue;
+                };
+                path[depth] = now;
+                if edit::is_at(&self.nodes, &path, target) {
+                    return Some(path);
+                }
+            }
+        } else if edit::is_at(&self.nodes, &path, target) {
+            return Some(path);
+        }
+        edit::locate(&self.nodes, target)
+    }
+
+    /// Whether the siblings `gone` at `parent_path` would be put where they
+    /// are: nothing but hidden white space is between them and the place at
+    /// `position` of the Node at `path`.
+    fn is_there(
+        &self,
+        path: &[usize],
         position: InsertPosition,
         parent_path: &[usize],
         gone: &Range<usize>,
     ) -> Result<bool, Refusal> {
+        let node = node_at(&self.nodes, path);
         // Nothing is in an Element of one tag yet.
-        if position == InsertPosition::Inside && self.self_closing(target)?.is_some() {
+        if position == InsertPosition::Inside
+            && matches!(node.kind, NodeKind::Element { empty: true, .. })
+        {
             return Ok(false);
         }
-        let path = self.locate(target)?;
-        let node = node_at(&self.nodes, &path);
-        let (_, parent, old_range) = insert_position(node, path, position)?;
+        let (_, parent, old_range) = insert_position(node, path.to_vec(), position)?;
         if parent != parent_path {
             return Ok(false);
         }
@@ -2541,13 +2578,22 @@ impl Session {
     /// after or inside `target`.
     fn place_moved(
         &mut self,
-        target: NodeId,
+        target: Option<Vec<usize>>,
         position: InsertPosition,
         moved_text: String,
         blank_lines: &str,
         carried_old: &[Node],
     ) -> Result<Edit, Refusal> {
-        if let (InsertPosition::Inside, Some(path)) = (position, self.self_closing(target)?) {
+        let path = target.ok_or_else(|| {
+            refusal(Reason::Internal(
+                "the move target was lost by removing the moved Node".into(),
+            ))
+        })?;
+        let one_tag = matches!(
+            node_at(&self.nodes, &path).kind,
+            NodeKind::Element { empty: true, .. }
+        );
+        if position == InsertPosition::Inside && one_tag {
             let (mut edit, filled) = self.filled(path, &moved_text)?;
             let children = &mut edit.nodes[filled].children;
             if !edit::carry_over(carried_old, children, &mut self.next_id) {
@@ -2563,7 +2609,7 @@ impl Session {
             return Ok(edit);
         }
         let (offset, parent_path, index, mut placed) =
-            self.placed_insert(target, position, moved_text.clone())?;
+            self.placed_insert(path, position, moved_text.clone())?;
         // On a line of its own, `placed` has white space around the Nodes.
         let as_is = placed == moved_text;
         let lead = match as_is {

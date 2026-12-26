@@ -126,6 +126,17 @@ impl Session {
         self.core.raw_text(0..len).map(str::to_string)
     }
 
+    /// The `DropPlace` for `moved` dragged over `zone` of the row `row`,
+    /// `null` where nothing would happen, or a `Refusal`.
+    #[wasm_bindgen(js_name = dropAt)]
+    pub fn drop_at(&self, moved: JsValue, row: usize, zone: JsValue, depth: usize) -> Answer {
+        let (moved, zone) = (from_value(moved)?, from_value(zone)?);
+        match self.core.drop_at(moved, row, zone, depth) {
+            Ok(place) => send(&place),
+            Err(refusal) => self.refused(Err(refusal)),
+        }
+    }
+
     /// The **Node**'s text, or a `Refusal`.
     pub fn copy(&self, id: JsValue) -> Answer {
         self.text(self.core.copy(from_value(id)?))
