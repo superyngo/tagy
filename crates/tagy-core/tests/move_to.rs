@@ -2,7 +2,7 @@
 //! Node keeps its id.
 
 use tagy_core::InsertPosition::{self, After, Before, Inside};
-use tagy_core::{Intent, NodeId, Session, ViewRow};
+use tagy_core::{Intent, MoveDirection, NodeId, Session, ViewRow};
 
 fn open(text: &str, name: &str) -> Session {
     let mut session = Session::load(text, name).unwrap();
@@ -264,6 +264,103 @@ fn an_html_element_without_end_tag_moves_up() {
         "li#2",
         "<ul>\n  <li>two\n  <li>one\n  <li>six\n</ul>\n",
     );
+}
+
+/// Selects the row `first` and the `more` below it, and moves them.
+#[track_caller]
+fn moved_several(
+    name: &str,
+    text: &str,
+    (first, more): (&str, usize),
+    position: InsertPosition,
+    target: &str,
+    want: &str,
+) {
+    let mut session = open(text, name);
+    let (node, target) = (id(&session, first), id(&session, target));
+    session.dispatch(Intent::SelectNode(node)).unwrap();
+    for _ in 0..more {
+        let down = Intent::ExtendSelection(MoveDirection::Down);
+        session.dispatch(down).unwrap();
+    }
+    let selected = session.snapshot(0..0).selection.unwrap();
+    let count = selected.several.as_ref().map(|s| s.count);
+    session
+        .dispatch(Intent::MoveTo(selected.id, target, position))
+        .unwrap();
+    assert_eq!(session.serialize(), want);
+    let after = session.snapshot(0..0).selection.unwrap();
+    assert_eq!(after.id, selected.id);
+    assert_eq!(after.several.map(|s| s.count), count);
+    session.dispatch(Intent::Undo).unwrap();
+    assert_eq!(session.serialize(), text);
+}
+
+#[test]
+fn several_selected_nodes_move_together() {
+    let text =
+        "<r>\n  <a/> <!-- a -->\n  <!-- b -->\n  <b>\n    <x/>\n  </b>\n  <c>\n  </c>\n</r>\n";
+    moved_several(
+        "x.xml",
+        text,
+        ("a", 2),
+        Inside,
+        "c",
+        "<r>\n  <c>\n    <a/> <!-- a -->\n    <!-- b -->\n    <b>\n      <x/>\n    </b>\n  </c>\n</r>\n",
+    );
+    moved_several(
+        "x.xml",
+        "<r>\n  <a/>\n  <b/>\n  <c/>\n  <d/>\n</r>\n",
+        ("a", 1),
+        After,
+        "c",
+        "<r>\n  <c/>\n  <a/>\n  <b/>\n  <d/>\n</r>\n",
+    );
+    moved_several(
+        "x.md",
+        "- a\n- b\n- c\n- d\n",
+        ("item", 1),
+        After,
+        "item#3",
+        "- c\n- a\n- b\n- d\n",
+    );
+    moved_several(
+        "x.md",
+        "one\n\ntwo\n\n> q\n",
+        ("paragraph", 1),
+        Inside,
+        "block_quote",
+        "> q\n>\n> one\n>\n> two\n",
+    );
+}
+
+#[test]
+fn a_move_into_a_selected_node_or_under_the_filter_is_refused() {
+    let text = "<r>\n  <a/>\n  <b>\n    <x/>\n  </b>\n</r>\n";
+    for target in ["b", "x"] {
+        let mut session = open(text, "x.xml");
+        let (a, target) = (id(&session, "a"), id(&session, target));
+        session.dispatch(Intent::SelectNode(a)).unwrap();
+        session
+            .dispatch(Intent::ExtendSelection(MoveDirection::Down))
+            .unwrap();
+        let b = session.snapshot(0..0).selection.unwrap().id;
+        assert!(session.dispatch(Intent::MoveTo(b, target, Inside)).is_err());
+        assert_eq!(session.serialize(), text);
+    }
+    for (name, text, moved, target) in [
+        ("x.xml", text, "x", "a"),
+        ("x.md", "one\n\ntwo\n", "one", "two"),
+    ] {
+        let mut session = open(text, name);
+        let (moved, target) = (id(&session, moved), id(&session, target));
+        session.dispatch(Intent::Search("a".into())).unwrap();
+        session.dispatch(Intent::ToggleFilter).unwrap();
+        let refused = session.dispatch(Intent::MoveTo(moved, target, Before));
+        let reason = refused.unwrap_err().reason;
+        assert!(reason.text(tagy_core::Language::English).contains("filter"));
+        assert_eq!(session.serialize(), text);
+    }
 }
 
 /// Outside the two places, not a byte changes: what a move leaves is what a

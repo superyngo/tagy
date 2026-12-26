@@ -461,36 +461,51 @@ impl Session {
         if moved == target {
             return Err(refusal(Reason::MoveToItself));
         }
-        let path = self.locate(moved)?;
-        if self.locate(target)?.starts_with(&path) {
-            return Err(refusal(Reason::MoveIntoItself));
+        let (from, moving) = self.targets(moved)?;
+        let target_path = self.locate(target)?;
+        if target_path.starts_with(&from)
+            && target_path
+                .get(from.len())
+                .is_some_and(|i| moving.contains(i))
+        {
+            return Err(refusal(match target_path.len() == from.len() + 1 {
+                true => Reason::MoveToItself,
+                false => Reason::MoveIntoItself,
+            }));
         }
+        let all_selected = self.selected == Some(moved) && self.several().is_some();
         let (parent, place) = self.markdown_place(target, position)?;
-        let (&index, from) = path.split_last().expect("path to a Node is never empty");
         if parent == from {
-            if place == index || place == index + 1 {
+            if moving.start <= place && place <= moving.end {
+                if !all_selected {
+                    self.anchor = None;
+                }
                 return Ok(());
             }
-            let range = place.min(index)..place.max(index + 1);
-            let mut order: Vec<usize> = range.clone().filter(|&i| i != index).collect();
-            match place < index {
-                true => order.insert(0, index),
-                false => order.push(index),
-            }
-            let draft = self.drafted_order(from, range, &order)?;
+            let range = place.min(moving.start)..place.max(moving.end);
+            let rest = range.clone().filter(|i| !moving.contains(i));
+            let order: Vec<usize> = match place < moving.start {
+                true => moving.clone().chain(rest).collect(),
+                false => rest.chain(moving.clone()).collect(),
+            };
+            let draft = self.drafted_order(&from, range, &order)?;
             let done = self.restructured(vec![draft])?;
-            self.commit_markdown(done, Some(moved));
+            self.commit_moved(done, moved, all_selected);
             return Ok(());
         }
         // What stands in a line cannot stand between blocks, or the other way.
-        let is_line = self.stands_in_line(from, index);
         let goes_in_line = self.goes_in_line(&parent, place, position);
-        if is_line != goes_in_line {
+        let is_line = self.stands_in_line(&from, moving.start);
+        if moving
+            .clone()
+            .any(|index| self.stands_in_line(&from, index) != goes_in_line)
+        {
             return Err(refusal(Reason::OtherMarkdown));
         }
-        let text = self.markdown_fragment(from, index..index + 1);
-        let want = vec![Want::Same(node_at(&self.nodes, &path))];
-        let (left, gone) = self.vanishing(from.to_vec(), index..index + 1, Some(&parent));
+        let text = self.markdown_fragment(&from, moving.clone());
+        let moved_nodes = &children_at(&self.nodes, &from)[moving.clone()];
+        let want = moved_nodes.iter().map(Want::Same).collect();
+        let (left, gone) = self.vanishing(from.clone(), moving, Some(&parent));
         if left == parent && !is_line {
             // Both places are in one row of blocks.
             let block = format::with_line_ends(trimmed_lines(&text), line_ending(&self.text, 0));
@@ -510,14 +525,23 @@ impl Session {
             pieces.extend(moved_piece);
             let draft = self.replace_blocks(&parent, range, pieces);
             let done = self.restructured(vec![draft])?;
-            self.commit_markdown(done, Some(moved));
+            self.commit_moved(done, moved, all_selected);
             return Ok(());
         }
         let into = self.drafted_insert(&parent, place, position, &text, want)?;
         let out = self.drafted_removal(left, gone)?;
         let done = self.restructured(vec![into, out])?;
-        self.commit_markdown(done, Some(moved));
+        self.commit_moved(done, moved, all_selected);
         Ok(())
+    }
+
+    /// As [`Self::commit_markdown`], for `MoveTo`: several stay selected when
+    /// they were moved together.
+    fn commit_moved(&mut self, done: Restructured, moved: NodeId, all_selected: bool) {
+        self.commit_markdown(done, Some(moved));
+        if !all_selected {
+            self.anchor = None;
+        }
     }
 
     pub(super) fn wrap_markdown(&mut self, target: NodeId, tag: &str) -> Result<(), Refusal> {

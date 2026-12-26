@@ -195,8 +195,8 @@ No `tagy-tauri` yet — it lands with the plan that first needs it.
   `ToggleCollapse` moves the selection to the collapsed Element when it would hide it, and so do
   `CollapseAll` and `CollapseLevel` (M28). Several Nodes are the siblings between `Session::anchor`
   and the selected one (M29): `ExtendSelection` and `SelectTo` set them, `targets` gives them to
-  `DeleteNode`, `Wrap`, `Remark`, an insert beside, `copy` and `cut`, and any other Intent that is
-  done ends them. The Snapshot gives their number and rows (`Several`), not each ID, so 100,000 of them stay fast.
+  `DeleteNode`, `Wrap`, `Remark`, an insert beside, `copy`, `cut` and `MoveTo`, and any other Intent that is
+  done ends them. After `MoveTo` moved them they stay selected (M36); under the **Filter** it is refused, as `Move` is. The Snapshot gives their number and rows (`Several`), not each ID, so 100,000 of them stay fast.
   Three Source formats: XML, parsed strictly, HTML (M34), and Markdown (M35), where a closed row also has a `preview`: the
   beginning of the text inside. `has_root` tells a host whether an insert at the only top Element goes inside it.
   Intents: `SelectNode`/

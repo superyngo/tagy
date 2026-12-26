@@ -499,6 +499,8 @@ impl Session {
                 | Intent::SelectTo(_)
                 | Intent::FormatDocument
                 | Intent::Format(_)
+                // It ends them itself when it moves something else.
+                | Intent::MoveTo(..)
                 | Intent::Lint
                 | Intent::ResourceLoaded(..)
         );
@@ -537,7 +539,6 @@ impl Session {
         if let Intent::Unwrap(id)
         | Intent::Unremark(id)
         | Intent::Move(id, _)
-        | Intent::MoveTo(id, ..)
         | Intent::InsertNode(id, InsertPosition::Inside, _) = &intent
         {
             if self.selected == Some(*id) && self.several().is_some() {
@@ -626,7 +627,9 @@ impl Session {
             Intent::Unwrap(id) => self.unwrap(id),
             Intent::Remark(ids) => self.remark(ids),
             Intent::Unremark(id) => self.unremark(id),
-            Intent::Move(..) if self.filter().is_some() => Err(refusal(Reason::EndFilterFirst)),
+            Intent::Move(..) | Intent::MoveTo(..) if self.filter().is_some() => {
+                Err(refusal(Reason::EndFilterFirst))
+            }
             Intent::Move(id, direction) => self.mv(id, direction),
             Intent::MoveTo(id, target, position) => self.move_to(id, target, position),
             Intent::FormatDocument => self.format(Vec::new(), 0..self.nodes.len(), true),
@@ -2417,9 +2420,12 @@ impl Session {
     /// first one leaves, and when it is refused, the first is taken back. To
     /// where `moved` is already, nothing is done.
     ///
-    /// Refused when `moved` or `target` doesn't exist, when they are the same
-    /// Node, when `target` is inside `moved`, when `moved` is the only root
-    /// Element, when nothing can be inside `target`, and when the text would
+    /// When `moved` is one of several selected Nodes, all of them move, and
+    /// stay selected.
+    ///
+    /// Refused while the **Filter** is on, when `moved` or `target` doesn't
+    /// exist, when `target` is one of the moved Nodes or inside one, when no
+    /// root Element would stay, when nothing can be inside `target`, and when the text would
     /// not read as the same Nodes there.
     fn move_to(
         &mut self,
@@ -2430,42 +2436,41 @@ impl Session {
         if moved == target {
             return Err(refusal(Reason::MoveToItself));
         }
-        let moved_path = self.locate(moved)?;
-        let target_path_before = self.locate(target)?;
-        let moved_node = node_at(&self.nodes, &moved_path);
-        if target_path_before.starts_with(moved_path.as_slice()) {
-            return Err(refusal(Reason::MoveIntoItself));
+        let (parent, range) = self.targets(moved)?;
+        let target_path = self.locate(target)?;
+        if target_path.starts_with(&parent)
+            && target_path
+                .get(parent.len())
+                .is_some_and(|i| range.contains(i))
+        {
+            return Err(refusal(match target_path.len() == parent.len() + 1 {
+                true => Reason::MoveToItself,
+                false => Reason::MoveIntoItself,
+            }));
         }
+        let moved_nodes = &children_at(&self.nodes, &parent)[range.clone()];
         // Spaces there would parse, but are no Node that could keep the ID.
-        let beside_root = target_path_before.len() == 1 && position != InsertPosition::Inside;
-        let is_blank = matches!(&moved_node.kind,
-            NodeKind::Leaf(LeafKind::Text { content, cdata: false, .. }) if content.trim().is_empty());
-        if beside_root && is_blank {
+        let beside_root = target_path.len() == 1 && position != InsertPosition::Inside;
+        let is_blank = |node: &Node| {
+            matches!(&node.kind,
+                NodeKind::Leaf(LeafKind::Text { content, cdata: false, .. }) if content.trim().is_empty())
+        };
+        if beside_root && moved_nodes.iter().any(is_blank) {
             return Err(refusal(Reason::TextBesideRoot));
         }
 
         if position == InsertPosition::Inside {
             self.check_can_hold(target)?;
         }
+        self.check_root_stays(&parent, range.clone(), Reason::MoveRoot)?;
+        let all_selected = self.selected == Some(moved) && self.several().is_some();
+        let src_parent_path = parent;
 
-        let mut src_parent_path = moved_path;
-        let src_index = src_parent_path
-            .pop()
-            .expect("path to a Node is never empty");
-        let is_element = matches!(moved_node.kind, NodeKind::Element { .. });
-        if src_parent_path.is_empty() && is_element {
-            let root_elements = self
-                .nodes
-                .iter()
-                .filter(|n| matches!(n.kind, NodeKind::Element { .. }))
-                .count();
-            if root_elements <= 1 {
-                return Err(refusal(Reason::MoveRoot));
-            }
-        }
-
-        let Extent { gone, text, span } = self.extent(&src_parent_path, src_index..src_index + 1);
+        let Extent { gone, text, span } = self.extent(&src_parent_path, range);
         if self.is_there(target, position, &src_parent_path, &gone)? {
+            if !all_selected {
+                self.anchor = None;
+            }
             return Ok(());
         }
         let siblings = children_at(&self.nodes, &src_parent_path);
@@ -2485,9 +2490,6 @@ impl Session {
             .filter(|&id| find(&carried_old, id).is_some())
             .or_else(|| self.selection_after_removal(&removal, gone));
 
-        if self.filter().is_some() {
-            self.search.kept.insert(moved);
-        }
         let removed = Part::make(&mut self.text, &mut self.nodes, &self.search, removal);
         let placement =
             match self.place_moved(target, position, moved_text, &blank_lines, &carried_old) {
@@ -2501,6 +2503,10 @@ impl Session {
         let placed = Part::make(&mut self.text, &mut self.nodes, &self.search, placement);
 
         self.finish(vec![removed, placed], true, selected);
+        // Moved together, several stay selected.
+        if !all_selected {
+            self.anchor = None;
+        }
         Ok(())
     }
 

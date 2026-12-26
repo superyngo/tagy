@@ -29,7 +29,9 @@ impl Session {
             Intent::Unwrap(id) => self.unwrap_markdown(id),
             Intent::Remark(ids) => self.remark_markdown(ids),
             Intent::Unremark(id) => self.unremark_markdown(id),
-            Intent::Move(..) if self.filter().is_some() => Err(refusal(Reason::EndFilterFirst)),
+            Intent::Move(..) | Intent::MoveTo(..) if self.filter().is_some() => {
+                Err(refusal(Reason::EndFilterFirst))
+            }
             Intent::Move(id, direction) => self.move_markdown(id, direction),
             Intent::MoveTo(id, target, position) => self.move_markdown_to(id, target, position),
             _ => unreachable!("no other Intent edits the tree"),

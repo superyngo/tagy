@@ -109,6 +109,41 @@ fn check(open: &str, body: &str) {
             session.dispatch(Intent::Undo).unwrap();
         }
     }
+    move_two(&mut session, &rows);
+}
+
+/// `MoveTo` with each two selected Nodes, to every place.
+fn move_two(session: &mut Session, rows: &[NodeId]) {
+    for &first in rows {
+        session.dispatch(Intent::SelectNode(first)).unwrap();
+        let down = Intent::ExtendSelection(MoveDirection::Down);
+        let selection = match session.dispatch(down.clone()) {
+            Ok(()) => session.snapshot(0..0).selection,
+            Err(_) => continue,
+        };
+        let Some(id) = selection.filter(|s| s.several.is_some()).map(|s| s.id) else {
+            continue;
+        };
+        for position in [Before, After, Inside] {
+            for &other in rows {
+                session.dispatch(Intent::SelectNode(first)).unwrap();
+                session.dispatch(down.clone()).unwrap();
+                let before = state(session);
+                let intent = Intent::MoveTo(id, other, position);
+                let what = format!("two, {intent:?} on {:?}", before.0);
+                if session.dispatch(intent).is_err() {
+                    assert_eq!(state(session), before, "a refused {what}");
+                    continue;
+                }
+                let selection = session.snapshot(0..0).selection;
+                assert!(selection.is_some_and(|s| s.row.is_some()), "{what}");
+                if state(session).0 != before.0 {
+                    session.dispatch(Intent::Undo).unwrap();
+                    assert_eq!(state(session).0, before.0, "undo {what}");
+                }
+            }
+        }
+    }
 }
 
 /// Checks every list of exactly `len` pieces, one thread per first piece.

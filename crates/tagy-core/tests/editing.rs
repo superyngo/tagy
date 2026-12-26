@@ -1759,10 +1759,8 @@ fn an_edit_acts_on_all_selected_nodes() {
 fn what_works_on_one_node_is_refused_for_several() {
     let mut session = load_list();
     let b = select_from(&mut session, "a", "b");
-    let d = id(&session, "d");
     for intent in [
         Intent::Move(b, MoveDirection::Down),
-        Intent::MoveTo(b, d, After),
         Intent::Unwrap(b),
         Intent::Unremark(b),
         Intent::InsertNode(b, Inside, "<n/>".into()),

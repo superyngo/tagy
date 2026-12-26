@@ -4,6 +4,7 @@
 
 ### 2026-12-26
 
+- feat(core): MoveTo takes all selected Nodes, and is refused under the Filter (O66)
 - feat(tui): the mouse works in the terminal (O37)
 - feat(tui): keep the width and visibility of the Detail panel (O38)
 - docs: update to repo-guides 5.5.0; `CONTEXT.md` lists the design skills this repo follows, their checked versions still unknown

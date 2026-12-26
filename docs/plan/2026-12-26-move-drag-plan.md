@@ -199,6 +199,7 @@ refusals come from `dispatch`.
    Done 2026-12-26: as planned; `fill` shares its edit with `MoveTo`.
 4. **Several rows and Filter.** `perform`: remove `MoveTo` from `OneNodeOnly`; `move_to` uses `targets`, keeps the
    selection; `EndFilterFirst` for `MoveTo`. Check: new tests; `siblings.rs` with a selection of two.
+   Done 2026-12-26: as planned, also in Markdown (`move_markdown_to` takes the selected Nodes).
 5. **Markdown nesting** (C5). `markdown_nodes.rs` `move_markdown_to`. Approach open: find why `restructured` with an
    insert and a removal draft refuses where delete then insert succeeds; if needed, two Parts as XML does, carrying IDs.
    Check: the two refused cases give paste's text and keep IDs.
