@@ -54,5 +54,5 @@ None.
 | 2026-12-25 | [tagy-core M33: Keep the list of rows between Snapshots](2026-12-25-kept-rows-plan.md) | Done |
 | 2026-12-25 | [tagy-core M34: HTML](2026-12-25-html-plan.md) | Done |
 | 2026-12-25 | [tagy-core M35: Markdown](2026-12-25-markdown-plan.md) | Done |
-| 2026-12-26 | [tagy-tui 3: the mouse, and the width of the Detail panel](2026-12-26-tui-mouse-plan.md) | In progress |
+| 2026-12-26 | [tagy-tui: the mouse, and the width of the Detail panel](2026-12-26-tui-mouse-plan.md) | Done |
 | 2026-12-26 | [tagy-core M36: Move sets its IDs itself, and drag a Node](2026-12-26-move-drag-plan.md) | In progress |

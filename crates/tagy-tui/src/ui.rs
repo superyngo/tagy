@@ -2,6 +2,7 @@
 
 use std::ops::Range;
 
+use ratatui::crossterm::event::{KeyCode, KeyModifiers};
 use ratatui::layout::{Rect, Size};
 use ratatui::style::{Color, Modifier, Style};
 use ratatui::text::{Line, Span};
@@ -11,7 +12,7 @@ use tagy_core::{Detail, DetailBody, Fold, InsertPosition, RawLine, RawPane};
 use tagy_core::{RepairPane, RepairRow, Severity, ViewRow, ViewRowKind};
 use unicode_width::{UnicodeWidthChar, UnicodeWidthStr};
 
-use crate::app::{App, Focus, Question, Then};
+use crate::app::{App, Drag, Focus, Hit, Question, Then};
 use crate::field::{Field, Target};
 use crate::raw::{cell_at, cells, cells_from, column_of};
 use crate::text::Texts;
@@ -93,7 +94,7 @@ impl Palette {
 pub struct Areas {
     title: Rect,
     breadcrumb: Rect,
-    tree: Option<Rect>,
+    pub tree: Option<Rect>,
     pub detail: Option<Rect>,
     problems: Option<Rect>,
     hints: Rect,
@@ -104,7 +105,7 @@ pub struct Areas {
 }
 
 /// Columns before the text in the Raw pane: a blank, and the mark.
-const MARGIN: u16 = 2;
+pub const MARGIN: u16 = 2;
 
 impl Areas {
     /// Columns of text in the Raw pane.
@@ -182,8 +183,17 @@ pub fn areas(
     })
 }
 
+/// What is where, for the mouse.
+type Hits = Vec<(Rect, Hit)>;
+
 pub fn draw(frame: &mut Frame, app: &mut App) {
     app.resize(frame.area().as_size());
+    let mut hits = Hits::new();
+    render(frame, app, &mut hits);
+    app.hits = hits;
+}
+
+fn render(frame: &mut Frame, app: &App, hits: &mut Hits) {
     let Some(areas) = &app.areas else {
         let text = match app.question {
             Some(question) => ask(question, "", usize::from(frame.area().width), app.texts),
@@ -195,7 +205,7 @@ pub fn draw(frame: &mut Frame, app: &mut App) {
 
     let version = concat!("tagy ", env!("CARGO_PKG_VERSION"));
     if let Some(pane) = app.repair() {
-        draw_repair(frame, app, pane, areas, version);
+        draw_repair(frame, app, pane, areas, version, hits);
         return;
     }
     let mut name = app.file.name.clone();
@@ -220,6 +230,7 @@ pub fn draw(frame: &mut Frame, app: &mut App) {
         let x = areas.title.width - 1 - right.width() as u16;
         let place = Rect::new(x, 0, count.width() as u16, 1);
         frame.buffer_mut().set_style(place, style);
+        hits.push((place, Hit::Count));
     }
     if let Some(selection) = app.selection() {
         let mut labels: Vec<&str> = selection
@@ -231,32 +242,52 @@ pub fn draw(frame: &mut Frame, app: &mut App) {
             *last = leaf;
         }
         let width = usize::from(areas.breadcrumb.width) - 2;
-        frame.render_widget(format!(" {}", breadcrumb(&labels, width)), areas.breadcrumb);
+        let (text, places) = breadcrumb(&labels, width);
+        frame.render_widget(format!(" {text}"), areas.breadcrumb);
+        // Covered by the list of keys, which is modal.
+        if app.keys_top.is_none() {
+            for (label, columns) in places {
+                let place = Rect {
+                    x: 1 + columns.start as u16,
+                    width: columns.len() as u16,
+                    ..areas.breadcrumb
+                };
+                hits.push((place, Hit::Crumb(selection.breadcrumb[label].id)));
+            }
+        }
     }
     if let Some(top) = app.keys_top {
-        draw_keys(frame, app, top);
+        draw_keys(frame, app, top, hits);
         return;
     }
     if let Some(area) = areas.tree {
         match app.raw_pane() {
-            Some(pane) => draw_raw(frame, app, pane, area),
-            None => draw_tree(frame, app, area),
+            Some(pane) => draw_raw(frame, app, pane, area, hits),
+            None => draw_tree(frame, app, area, hits),
         }
     }
     if let Some(area) = areas.detail {
+        hits.push((area, Hit::Detail));
         match &app.field {
-            Some(field) if field.target != Target::Search => draw_field(frame, app, field, area),
-            _ => draw_detail(frame, app, area),
+            Some(field) if field.target != Target::Search => {
+                draw_field(frame, app, field, area, hits)
+            }
+            _ => draw_detail(frame, app, area, hits),
         }
         if area.x > 0 {
             let divider = Rect::new(area.x - 1, area.y, 1, area.height);
-            let bars = vec![Line::styled("│", app.palette.dim()); usize::from(area.height)];
+            let bar = match app.drag {
+                Some(Drag::Divider { .. }) => Line::styled("┃", app.palette.accent()),
+                _ => Line::styled("│", app.palette.dim()),
+            };
+            let bars = vec![bar; usize::from(area.height)];
             frame.render_widget(Paragraph::new(bars), divider);
+            hits.push((divider, Hit::Divider));
         }
     }
 
     if let Some(area) = areas.problems {
-        draw_problems(frame, app, area);
+        draw_problems(frame, app, area, hits);
     }
 
     let browsing = app.field.is_none() && app.question.is_none() && app.notice.is_none();
@@ -271,21 +302,98 @@ pub fn draw(frame: &mut Frame, app: &mut App) {
         String::new()
     };
     let room = usize::from(areas.hints.width).saturating_sub(position.width() + 3);
-    let text = bottom(app, room, hints);
+    let (text, keys) = bottom(app, room, |app, width| (hints(app, width), 0));
     frame.render_widget(ends(&text, &position, areas.hints.width), areas.hints);
+    key_hits(&text, keys, room, areas.hints, hits);
 }
 
-/// A question comes before a notice, and that before the keys.
-fn bottom(app: &App, width: usize, hints: impl Fn(&App, usize) -> String) -> String {
+/// A question comes before a notice, and that before the keys. Also tells from
+/// which byte on the text names keys; `hints` does that for its own.
+fn bottom(
+    app: &App,
+    width: usize,
+    hints: impl Fn(&App, usize) -> (String, usize),
+) -> (String, usize) {
     match (app.question, &app.notice) {
-        (Some(question), _) => ask(question, &app.file.name, width, app.texts),
-        (None, Some(notice)) => notice.clone(),
+        (Some(question), _) => {
+            let text = ask(question, &app.file.name, width, app.texts);
+            let keys = match question {
+                Question::Quit => app.texts.quit_keys,
+                Question::Overwrite { .. } => app.texts.overwrite_keys,
+                Question::Apply => app.texts.apply_keys,
+            };
+            // The short form is all keys.
+            let from = text.find(keys).unwrap_or(0);
+            (text, from)
+        }
+        (None, Some(notice)) => (notice.clone(), notice.len()),
         (None, None) => hints(app, width),
     }
 }
 
+/// The key a label of the bottom row starts with, when it names one.
+fn key_of(label: &str) -> Option<(KeyCode, KeyModifiers)> {
+    let mut words = label.split(' ');
+    let first = words.next()?;
+    let one = |text: &str| {
+        let mut chars = text.chars();
+        let c = chars.next()?;
+        (chars.next().is_none() && c.is_ascii_graphic()).then_some(c)
+    };
+    let plain = |code| Some((code, KeyModifiers::NONE));
+    if let Some(c) = first.strip_prefix("ctrl+").and_then(one) {
+        return Some((KeyCode::Char(c), KeyModifiers::CONTROL));
+    }
+    if let Some(c) = first.strip_prefix("alt+").and_then(one) {
+        return Some((KeyCode::Char(c), KeyModifiers::ALT));
+    }
+    match first {
+        "enter" => plain(KeyCode::Enter),
+        "esc" => plain(KeyCode::Esc),
+        "tab" => plain(KeyCode::Tab),
+        "space" => plain(KeyCode::Char(' ')),
+        "⌫" => plain(KeyCode::Backspace),
+        "f1" => plain(KeyCode::F(1)),
+        // Two keys.
+        "n" if words.next() == Some("N") => None,
+        _ => plain(KeyCode::Char(one(first)?)),
+    }
+}
+
+#[cfg(test)]
+pub fn tests_key_of(label: &str) -> Option<(KeyCode, KeyModifiers)> {
+    key_of(label)
+}
+
+/// The labels of `text`, which [`ends`] has drawn in `area` with `room`
+/// columns for it; two blanks are between them.
+fn key_hits(text: &str, from: usize, room: usize, area: Rect, hits: &mut Hits) {
+    // A cut label ends in `…`.
+    let shown = text.width().min(room);
+    let mut column = text[..from].width();
+    for label in text[from..].split("  ") {
+        let width = label.width().min(shown.saturating_sub(column));
+        if let Some((code, modifiers)) = key_of(label).filter(|_| width > 0) {
+            let place = Rect {
+                x: area.x + 1 + column as u16,
+                width: width as u16,
+                ..area
+            };
+            hits.push((place, Hit::Key(code, modifiers)));
+        }
+        column += label.width() + 2;
+    }
+}
+
 /// Each error, then the lines it is on, before and after its change.
-fn draw_repair(frame: &mut Frame, app: &App, pane: &RepairPane, areas: &Areas, version: &str) {
+fn draw_repair(
+    frame: &mut Frame,
+    app: &App,
+    pane: &RepairPane,
+    areas: &Areas,
+    version: &str,
+    hits: &mut Hits,
+) {
     let reason = app.texts.not_well_formed;
     let width = areas.title.width;
     let room = usize::from(width).saturating_sub(version.width() + 3 + reason.width());
@@ -300,6 +408,7 @@ fn draw_repair(frame: &mut Frame, app: &App, pane: &RepairPane, areas: &Areas, v
     lines.extend(repair_lines(&pane.rows, usize::from(width), app));
     let region = Rect::new(0, 1, width, app.repair_page() as u16 + 1);
     frame.render_widget(Paragraph::new(lines), region);
+    hits.push((region, Hit::Repair));
 
     let end = app.repair_top + pane.rows.len();
     let position = match pane.total_rows > pane.rows.len() {
@@ -307,8 +416,9 @@ fn draw_repair(frame: &mut Frame, app: &App, pane: &RepairPane, areas: &Areas, v
         false => String::new(),
     };
     let room = usize::from(width).saturating_sub(position.width() + 3);
-    let text = bottom(app, room, |app, width| repair_hints(app, pane, width));
+    let (text, keys) = bottom(app, room, |app, width| (repair_hints(app, pane, width), 0));
     frame.render_widget(ends(&text, &position, width), areas.hints);
+    key_hits(&text, keys, room, areas.hints, hits);
 }
 
 fn repair_lines(rows: &[RepairRow], width: usize, app: &App) -> Vec<Line<'static>> {
@@ -452,7 +562,7 @@ pub fn key_lines(raw: bool, width: u16, texts: &'static Texts) -> Vec<Line<'stat
     lines
 }
 
-fn draw_keys(frame: &mut Frame, app: &App, top: usize) {
+fn draw_keys(frame: &mut Frame, app: &App, top: usize, hits: &mut Hits) {
     let Some(areas) = &app.areas else {
         return;
     };
@@ -466,6 +576,7 @@ fn draw_keys(frame: &mut Frame, app: &App, top: usize) {
     shown.extend(lines[top..end].iter().map(indented));
     let region = Rect::new(0, 2, width, areas.full as u16 + 1);
     frame.render_widget(Paragraph::new(shown), region);
+    hits.push((region, Hit::KeysWindow));
     let close = app.texts.close;
     let (hints, position) = if lines.len() > areas.full {
         let position = format!("{}-{end}/{}", top + 1, lines.len());
@@ -474,6 +585,8 @@ fn draw_keys(frame: &mut Frame, app: &App, top: usize) {
         (close.to_string(), String::new())
     };
     frame.render_widget(ends(&hints, &position, width), areas.hints);
+    let room = usize::from(width).saturating_sub(position.width() + 3);
+    key_hits(&hints, 0, room, areas.hints, hits);
 }
 
 /// The longest form that fits. The keys matter more than the sentence.
@@ -499,7 +612,29 @@ fn ask(question: Question, file: &str, width: usize, t: &Texts) -> String {
     }
 }
 
-fn draw_detail(frame: &mut Frame, app: &App, area: Rect) {
+/// Line `line` of the Detail panel is drawn on row `y`.
+fn part_hits(app: &App, area: Rect, y: u16, line: usize, hits: &mut Hits) {
+    let Some(id) = app.selection().map(|selection| selection.id) else {
+        return;
+    };
+    let mut parts = app.detail.parts.iter();
+    let Some(&(part, _)) = parts.find(|(_, lines)| lines.contains(&line)) else {
+        return;
+    };
+    let row = Rect {
+        y,
+        height: 1,
+        ..area
+    };
+    hits.push((row, Hit::Part(id, part, true)));
+    // On an Element, the name of a line is left of its value.
+    if app.is_element() && matches!(part, Part::Content | Part::Attribute(_)) {
+        let width = (app.detail.names as u16 + 3).min(row.width);
+        hits.push((Rect { width, ..row }, Hit::Part(id, part, false)));
+    }
+}
+
+fn draw_detail(frame: &mut Frame, app: &App, area: Rect, hits: &mut Hits) {
     let end = app.detail.lines.len().min(app.detail_top + app.page());
     // One line to choose from needs no mark.
     let chosen = match app.focus {
@@ -512,6 +647,7 @@ fn draw_detail(frame: &mut Frame, app: &App, area: Rect) {
         .enumerate()
         .skip(app.detail_top)
     {
+        part_hits(app, area, area.y + lines.len() as u16, index, hits);
         lines.push(if Some(index) == chosen {
             let text = filled(&format!(" {line}"), usize::from(area.width));
             Line::styled(text, app.palette.strong())
@@ -530,7 +666,7 @@ fn indented(line: &Line<'static>) -> Line<'static> {
 
 /// The Detail panel with the field in place of the line it changes, and the
 /// reason for a refusal under it.
-fn draw_field(frame: &mut Frame, app: &App, field: &Field, area: Rect) {
+fn draw_field(frame: &mut Frame, app: &App, field: &Field, area: Rect, hits: &mut Hits) {
     let page = app.page();
     let find = |wanted: &dyn Fn(Part) -> bool| {
         let parts = app.detail.parts.iter();
@@ -620,6 +756,16 @@ fn draw_field(frame: &mut Frame, app: &App, field: &Field, area: Rect) {
         field_width,
         height as u16,
     );
+    // The other lines that show can be pressed: that saves this one first.
+    let before = replaced.start - above..replaced.start;
+    for (index, line) in before.enumerate() {
+        part_hits(app, area, area.y + 1 + index as u16, line, hits);
+    }
+    let below = area.y + row + (height + errors.len()) as u16;
+    for (y, line) in (below..area.bottom()).zip(replaced.end..shown.len()) {
+        part_hits(app, area, y, line, hits);
+    }
+    hits.push((place, Hit::Field));
     let cursor = field.render(place, frame.buffer_mut());
     frame.set_cursor_position(cursor);
 }
@@ -648,7 +794,9 @@ fn leaf_name(app: &App) -> Option<&'static str> {
     }
 }
 
-fn draw_tree(frame: &mut Frame, app: &App, area: Rect) {
+fn draw_tree(frame: &mut Frame, app: &App, area: Rect, hits: &mut Hits) {
+    hits.push((area, Hit::Tree));
+    hits.push((Rect { height: 1, ..area }, Hit::TreeTitle));
     let row = app.selection().and_then(|selection| selection.row);
     let selected = match app.several() {
         Some(several) => several.rows.clone(),
@@ -661,17 +809,33 @@ fn draw_tree(frame: &mut Frame, app: &App, area: Rect) {
             Focus::Tree => app.palette.strong(),
             _ => app.palette.weak(),
         });
+        let place = Rect {
+            y: area.y + lines.len() as u16,
+            height: 1,
+            ..area
+        };
+        hits.push((place, Hit::Row(row.id)));
+        if row.fold.is_some() {
+            // The mark and a blank on each side.
+            let mark = Rect {
+                x: area.x + indent(row, width) as u16,
+                width: 3,
+                ..place
+            };
+            hits.push((mark, Hit::Mark(row.id)));
+        }
         lines.push(tree_row(row, width, &app.palette, style));
     }
     frame.render_widget(Paragraph::new(lines), area);
     match &app.field {
-        Some(field) if field.target == Target::Search => draw_search(frame, app, field, area),
+        Some(field) if field.target == Target::Search => draw_search(frame, app, field, area, hits),
         _ => {}
     }
 }
 
 /// The **Problems list**, in the order of the document.
-fn draw_problems(frame: &mut Frame, app: &App, area: Rect) {
+fn draw_problems(frame: &mut Frame, app: &App, area: Rect, hits: &mut Hits) {
+    hits.push((area, Hit::Problems));
     let width = usize::from(area.width);
     let focused = app.shown_focus() == Focus::Problems;
     let place = format!("{}/{}", app.problem + 1, app.found().total);
@@ -683,6 +847,12 @@ fn draw_problems(frame: &mut Frame, app: &App, area: Rect) {
     let mut lines = vec![Line::styled(title, title_style)];
     let selected = app.selection().map(|selection| selection.id);
     for (index, problem) in app.problems.iter().enumerate() {
+        let place = Rect {
+            y: area.y + 1 + index as u16,
+            height: 1,
+            ..area
+        };
+        hits.push((place, Hit::Problem(app.problems_top + index)));
         let (sign, style) = app.palette.severity(problem.severity);
         let message = problem.message.text(app.texts.language);
         let message = fit(&message, width.saturating_sub(4));
@@ -705,11 +875,14 @@ fn draw_problems(frame: &mut Frame, app: &App, area: Rect) {
 }
 
 /// The text, one line on a row, scrolled sideways as a whole.
-fn draw_raw(frame: &mut Frame, app: &App, pane: &RawPane, area: Rect) {
+fn draw_raw(frame: &mut Frame, app: &App, pane: &RawPane, area: Rect, hits: &mut Hits) {
+    hits.push((area, Hit::Raw));
     let palette = &app.palette;
-    let line = |n: usize| pane.lines.get(n.checked_sub(app.raw.top)?);
-    let caret_line = line(pane.caret_line);
-    let before = caret_line.map_or("", |line| &line.text[..pane.caret - line.start]);
+    // The wheel may have taken the caret's line out of view.
+    let caret_line = app.caret_line();
+    let before = caret_line
+        .as_ref()
+        .map_or("", |line| &line.text[..pane.caret - line.start]);
     let place = format!("{}:{}", pane.caret_line + 1, before.chars().count() + 1);
     let mut title = app.texts.raw_pane.to_string();
     if pane.changed {
@@ -731,9 +904,16 @@ fn draw_raw(frame: &mut Frame, app: &App, pane: &RawPane, area: Rect) {
     }));
     frame.render_widget(Paragraph::new(lines), area);
     if app.question.is_none() {
-        let column = column_of(before, before.len()) - app.raw.left;
-        let row = pane.caret_line - app.raw.top;
-        frame.set_cursor_position((area.x + MARGIN + column as u16, area.y + 1 + row as u16));
+        let column = column_of(before, before.len()).checked_sub(app.raw.left);
+        let row = pane.caret_line.checked_sub(app.raw.top);
+        if let (Some(column), Some(row)) = (column, row) {
+            if column < width && row < app.page() {
+                frame.set_cursor_position((
+                    area.x + MARGIN + column as u16,
+                    area.y + 1 + row as u16,
+                ));
+            }
+        }
     }
 }
 
@@ -789,7 +969,7 @@ fn raw_line(
 }
 
 /// The search bar, in the title row of the tree.
-fn draw_search(frame: &mut Frame, app: &App, field: &Field, area: Rect) {
+fn draw_search(frame: &mut Frame, app: &App, field: &Field, area: Rect, hits: &mut Hits) {
     const SLASH: &str = " /";
     const LEAST: usize = 8;
     let width = usize::from(area.width);
@@ -803,6 +983,7 @@ fn draw_search(frame: &mut Frame, app: &App, field: &Field, area: Rect) {
         width: (width - SLASH.len() - status.width() - 2) as u16,
         ..row
     };
+    hits.push((place, Hit::Field));
     let cursor = field.render(place, frame.buffer_mut());
     frame.set_cursor_position(cursor);
 }
@@ -850,6 +1031,11 @@ fn region_title(app: &App, region: Focus, width: u16) -> Line<'static> {
     Line::styled(filled(&title, usize::from(width)), style)
 }
 
+/// Deep rows stop moving right, so their text stays readable.
+fn indent(row: &ViewRow, width: usize) -> usize {
+    (row.depth as usize * 2).min(width / 2)
+}
+
 /// `selected` is the one style for the whole row, up to its right edge. The
 /// found letters stand out from it.
 fn tree_row(
@@ -863,8 +1049,7 @@ fn tree_row(
         Some(Fold::Collapsed) => '▸',
         None => ' ',
     };
-    // Deep rows stop moving right, so their text stays readable.
-    let indent = (row.depth as usize * 2).min(width / 2);
+    let indent = indent(row, width);
     let mut spans = vec![Span::raw(format!(" {:indent$}{marker} ", ""))];
     if let Some(severity) = row.problem {
         let (sign, style) = palette.severity(severity);
@@ -1060,24 +1245,44 @@ fn ends(left: &str, right: &str, width: u16) -> String {
 }
 
 /// Labels joined by `›`. When too wide, the middle folds to `…`, then the
-/// root goes, then the last label is cut.
-fn breadcrumb(labels: &[&str], width: usize) -> String {
-    let all = labels.join(" › ");
-    if all.width() <= width {
+/// root goes, then the last label is cut. Also tells which label is in which
+/// columns.
+fn breadcrumb(labels: &[&str], width: usize) -> (String, Vec<(usize, Range<usize>)>) {
+    let count = labels.len();
+    let label = |index: usize| (Some(index), labels[index].to_string());
+    let fold = || (None, "…".to_string());
+    let join = |pieces: Vec<(Option<usize>, String)>| {
+        let mut text = String::new();
+        let mut places = Vec::new();
+        for (index, piece) in pieces {
+            if !text.is_empty() {
+                text.push_str(" › ");
+            }
+            let start = text.width();
+            text.push_str(&piece);
+            places.extend(index.map(|index| (index, start..text.width())));
+        }
+        (text, places)
+    };
+    let all = join((0..count).map(label).collect());
+    if all.0.width() <= width {
         return all;
     }
-    let count = labels.len();
     for kept in (1..count.saturating_sub(1)).rev() {
-        let text = format!("{} › … › {}", labels[0], labels[count - kept..].join(" › "));
-        if text.width() <= width {
-            return text;
+        let tail = (count - kept..count).map(label);
+        let folded = join([label(0), fold()].into_iter().chain(tail).collect());
+        if folded.0.width() <= width {
+            return folded;
         }
     }
-    let last = labels.last().copied().unwrap_or_default();
+    let Some(last) = count.checked_sub(1) else {
+        return Default::default();
+    };
     if count > 1 {
-        format!("… › {}", fit(last, width.saturating_sub(4)))
+        let cut = fit(labels[last], width.saturating_sub(4));
+        join(vec![fold(), (Some(last), cut)])
     } else {
-        fit(last, width)
+        join(vec![(Some(last), fit(labels[last], width))])
     }
 }
 
@@ -1619,17 +1824,17 @@ mod tests {
 
     #[test]
     fn the_list_of_keys_fits_any_window() {
-        let rows = after(BOOKS, &[Char('?')], 80, 42);
+        let rows = after(BOOKS, &[Char('?')], 80, 44);
         assert_eq!(rows[2], " KEYS");
         assert!(rows[3].starts_with(" ↑ ↓  k j "), "{rows:#?}");
-        assert!(rows[38].contains("undo"), "{rows:#?}");
-        assert_eq!(rows[41], " esc close");
+        assert!(rows[40].contains("undo"), "{rows:#?}");
+        assert_eq!(rows[43], " esc close");
         let rows = after(BOOKS, &[Char('x'), KeyCode::F(1)], 80, 24);
         assert!(rows[4].starts_with(" ctrl+s "), "{rows:#?}");
         assert!(rows[17].starts_with(" ctrl+c "), "{rows:#?}");
         let rows = after(BOOKS, &[Char('?'), End], 30, 10);
         assert_eq!(rows[7..9], [" ctrl+z", "   while typing: undo"]);
-        assert!(rows[9].starts_with(" esc close  ↑↓ scr"), "{rows:#?}");
+        assert!(rows[9].starts_with(" esc close  ↑↓ sc"), "{rows:#?}");
     }
 
     const TWICE: &str = "<r><a><b id='x'/></a><c/><d id='x'/><e/></r>";
@@ -2319,12 +2524,12 @@ mod tests {
     #[test]
     fn breadcrumb_folds_its_middle() {
         let labels = ["catalog", "book", "notes", "text"];
-        assert_eq!(breadcrumb(&labels, 40), "catalog › book › notes › text");
-        assert_eq!(breadcrumb(&labels, 28), "catalog › … › notes › text");
-        assert_eq!(breadcrumb(&labels, 20), "catalog › … › text");
-        assert_eq!(breadcrumb(&labels, 12), "… › text");
-        assert_eq!(breadcrumb(&labels, 7), "… › te…");
-        assert_eq!(breadcrumb(&["catalog"], 4), "cat…");
+        assert_eq!(breadcrumb(&labels, 40).0, "catalog › book › notes › text");
+        assert_eq!(breadcrumb(&labels, 28).0, "catalog › … › notes › text");
+        assert_eq!(breadcrumb(&labels, 20).0, "catalog › … › text");
+        assert_eq!(breadcrumb(&labels, 12).0, "… › text");
+        assert_eq!(breadcrumb(&labels, 7).0, "… › te…");
+        assert_eq!(breadcrumb(&["catalog"], 4).0, "cat…");
     }
 
     /// Key to drawn frame on a 10 MB file, the spec's 50 ms target. Needs

@@ -3,13 +3,19 @@
 //! text being typed.
 
 use std::path::PathBuf;
+use std::time::Instant;
+
+#[path = "mouse.rs"]
+mod mouse;
+
+pub use mouse::{Drag, Hit};
 
 use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyEventKind, KeyModifiers};
-use ratatui::layout::Size;
+use ratatui::layout::{Rect, Size};
 use tagy_core::{DetailBody, Fold, InsertPosition, Intent, MoveDirection, NodeId};
 use tagy_core::{
-    Problem, Problems, RawPane, Reason, Refusal, RepairPane, SearchState, Selection, Session,
-    Several, Snapshot, ViewRow,
+    Problem, Problems, RawLine, RawPane, Reason, Refusal, RepairPane, SearchState, Selection,
+    Session, Several, Snapshot, ViewRow,
 };
 
 use crate::field::{Field, Outcome, Target};
@@ -89,6 +95,17 @@ pub struct App {
     pub notice: Option<String>,
     /// The first line shown of the list of all keys, while it is open.
     pub keys_top: Option<usize>,
+    /// What is where in the last drawn frame; the last one wins.
+    pub hits: Vec<(Rect, Hit)>,
+    /// Whether the mouse is asked for; the event loop tells the terminal.
+    pub mouse: bool,
+    /// The wheel has moved a view from the selection, the caret or the chosen
+    /// **Problem**: it stays there until a key or a click.
+    scrolled: bool,
+    pub drag: Option<Drag>,
+    /// The column the divider is dragged to and has not moved to yet.
+    drag_to: Option<u16>,
+    last_click: Option<(Hit, Instant)>,
     /// What was copied or cut, for `v` and in the Raw pane.
     copied: Option<String>,
     /// What `c` or `X` took, until the event loop hands it to the terminal.
@@ -127,6 +144,12 @@ impl App {
             question: None,
             notice: None,
             keys_top: None,
+            hits: Vec::new(),
+            mouse: true,
+            scrolled: false,
+            drag: None,
+            drag_to: None,
+            last_click: None,
             copied: None,
             to_clipboard: None,
             quit: false,
@@ -176,6 +199,7 @@ impl App {
 
     pub fn resize(&mut self, size: Size) {
         if size != self.size {
+            self.end_drag();
             self.size = size;
             self.refresh();
         }
@@ -301,6 +325,13 @@ impl App {
             return;
         }
         self.notice = None;
+        if self.drag.is_some() {
+            if key.code == KeyCode::Esc && matches!(self.drag, Some(Drag::Divider { .. })) {
+                return self.cancel_drag();
+            }
+            self.end_drag();
+        }
+        self.follow();
         if self.question.is_some() {
             self.on_answer(key.code);
             return;
@@ -350,6 +381,11 @@ impl App {
             KeyCode::Char('[') => self.set_width(Some(true)),
             KeyCode::Char(']') => self.set_width(Some(false)),
             KeyCode::Char('\\') => self.set_width(None),
+            KeyCode::Char('M') => {
+                self.mouse = !self.mouse;
+                let t = self.texts;
+                self.notice = Some(if self.mouse { t.mouse_on } else { t.mouse_off }.into());
+            }
             KeyCode::Char('?') | KeyCode::F(1) => self.keys_top = Some(0),
             KeyCode::Char('x') => {
                 self.focus = Focus::Tree;
@@ -392,6 +428,7 @@ impl App {
 
     pub fn on_paste(&mut self, text: &str) {
         self.notice = None;
+        self.follow();
         if let Some(field) = &mut self.field {
             field.paste(text, self.texts);
             self.search_typed();
@@ -400,6 +437,27 @@ impl App {
             let text = text.replace("\r\n", "\n").replace('\r', "\n");
             self.put_text(&text.replace('\n', self.eol()));
         }
+    }
+
+    /// Brings the view back after the wheel, before a key acts on what was
+    /// out of it.
+    fn follow(&mut self) {
+        if self.scrolled {
+            self.scrolled = false;
+            self.refresh();
+        }
+    }
+
+    /// The line of the Raw pane's caret, also when it is out of view.
+    pub fn caret_line(&self) -> Option<RawLine> {
+        self.session.raw_line(self.raw_pane()?.caret_line)
+    }
+
+    fn keys_end(&self) -> usize {
+        let page = self.areas.as_ref().map_or(0, |areas| areas.full);
+        ui::key_lines(self.raw_pane().is_some(), self.size.width, self.texts)
+            .len()
+            .saturating_sub(page)
     }
 
     fn eol(&self) -> &'static str {
@@ -557,9 +615,7 @@ impl App {
 
     fn on_keys_key(&mut self, code: KeyCode, top: usize) {
         let page = self.areas.as_ref().map_or(0, |areas| areas.full);
-        let last = ui::key_lines(self.raw_pane().is_some(), self.size.width, self.texts)
-            .len()
-            .saturating_sub(page);
+        let last = self.keys_end();
         self.keys_top = match code {
             KeyCode::Esc | KeyCode::Enter | KeyCode::Char('?' | 'q') => None,
             _ => Some(moved(code, top, last, page).unwrap_or(top)),
@@ -1119,7 +1175,8 @@ impl App {
     }
 
     fn select(&mut self, id: NodeId) {
-        // Every id here comes from a Snapshot of this Session: never refused.
+        // An id of a drawn row may be of a Node that is gone since: refused,
+        // and nothing is selected anew.
         let _ = self.session.dispatch(Intent::SelectNode(id));
         self.refresh();
     }
@@ -1130,6 +1187,9 @@ impl App {
 
     /// Scrolls the **Raw pane** to its caret.
     fn keep_caret_visible(&mut self) {
+        if self.scrolled {
+            return;
+        }
         let Some(pane) = &self.snapshot.raw else {
             return;
         };
@@ -1187,7 +1247,10 @@ impl App {
         let total = self.found().total;
         self.problem = self.problem.min(total.saturating_sub(1));
         let page = self.areas.as_ref().map_or(0, Areas::problems_page);
-        self.problems_top = keep_visible(self.problems_top, self.problem, page, total);
+        self.problems_top = match self.scrolled {
+            true => self.problems_top.min(total.saturating_sub(page)),
+            false => keep_visible(self.problems_top, self.problem, page, total),
+        };
         self.problems = (self.session).problems(self.problems_top..self.problems_top + page);
     }
 
@@ -1225,10 +1288,10 @@ impl App {
         }
         let total = self.snapshot.total_rows;
         let top = match self.selection().and_then(|selection| selection.row) {
-            Some(row) => keep_visible(self.top, row, page, total),
+            Some(row) if !self.scrolled => keep_visible(self.top, row, page, total),
             // The place in the tree, for when it is shown again.
             None if self.raw_pane().is_some() || self.repair().is_some() => self.top,
-            None => self.top.min(total.saturating_sub(page)),
+            _ => self.top.min(total.saturating_sub(page)),
         };
         if top != self.top {
             self.top = top;

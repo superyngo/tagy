@@ -48,6 +48,7 @@ Opens an XML, HTML or Markdown file in the terminal to browse and edit. The file
 | `i` | hide or show the Detail panel (60 columns and wider) | same |
 | `[`, `]`, `\` | make the Detail panel wider, narrower; the default width (60 columns and wider) | same |
 | `Esc` | end the search and the filter | back to the tree |
+| `M` | mouse off or on, for this run | same |
 | `q`, `Ctrl+C` | quit; asks when there are unsaved changes | same |
 
 In the search bar, `Enter` goes to a match, `Tab` turns the filter on or off and `Esc` ends the
@@ -82,6 +83,15 @@ is no sure fix, the text opens at once with the errors marked.
 
 While typing a change, `Enter` saves, `Ctrl+J` starts a new line and `Esc` cancels. Text is written as typed,
 so `<` and `&` are `&lt;` and `&amp;`.
+
+The mouse works too. Click a row to select it, `▸` or `▾` to open or close it, a value in the Detail panel to edit it,
+a label of the path, a Problem, or the number of Problems in the title row. Click a label of the bottom row, as `w save`
+or `d discard`, to press its key. Double-click a row to open or close it. The wheel scrolls what is under the pointer and
+leaves the selection. A click elsewhere while typing saves. Drag the line beside the Detail panel to change its width,
+or double-click it for the default one. In the Raw pane, click and drag as in any editor.
+
+While tagy takes the mouse, a plain drag does not select text of the terminal. Hold `Option` in iTerm2, `Fn` in
+Terminal.app, `Shift` in Ghostty (inside tmux, the key of the terminal around it), or turn the mouse off with `M`, or start with `--no-mouse`.
 
 `NO_COLOR` is respected.
 

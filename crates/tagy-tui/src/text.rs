@@ -47,6 +47,9 @@ pub struct Texts {
     pub one_line: &'static str,
     /// The Detail panel is hidden: which key shows it.
     pub shows_panel: &'static str,
+    /// What `M` has done.
+    pub mouse_on: &'static str,
+    pub mouse_off: &'static str,
     pub name_one_line: &'static str,
 
     // Questions: why, then the keys.
@@ -134,7 +137,7 @@ pub struct Texts {
     pub large: fn(&str, u64) -> String,
 
     /// The list of all keys: the key, and what it does.
-    pub tree_keys: [(&'static str, &'static str); 36],
+    pub tree_keys: [(&'static str, &'static str); 38],
     /// Those of the Raw pane, where every letter is typed.
     pub raw_pane_keys: [(&'static str, &'static str); 15],
 }
@@ -180,6 +183,8 @@ static ENGLISH: Texts = Texts {
     no_problems: "no Problems",
     one_line: "one line only",
     shows_panel: "i shows the Detail panel",
+    mouse_on: "mouse on",
+    mouse_off: "mouse off: the terminal selects text",
     name_one_line: "a name is one line",
     quit_why: "has unsaved changes.",
     quit_keys: "s save and quit  d discard  esc stay",
@@ -291,6 +296,11 @@ static ENGLISH: Texts = Texts {
         ("x", "show the text of the file (Raw pane)"),
         ("w  ctrl+s", "save"),
         ("q  ctrl+c", "quit"),
+        (
+            "click  wheel",
+            "select, edit, drag; a key of the bottom row; scroll",
+        ),
+        ("M", "mouse off or on; off, the terminal selects text"),
         ("enter  esc", "while typing: save, cancel"),
         ("ctrl+j  alt+enter", "while typing: new line"),
         ("ctrl+a  ctrl+e", "while typing: start, end of the line"),
@@ -357,6 +367,8 @@ static CHINESE: Texts = Texts {
     no_problems: "沒有問題",
     one_line: "只能有一行",
     shows_panel: "按 i 顯示詳細資料",
+    mouse_on: "滑鼠已開啟",
+    mouse_off: "滑鼠已關閉：由終端機選取文字",
     name_one_line: "名稱只能有一行",
     quit_why: "有尚未存檔的修改。",
     quit_keys: "s 存檔並離開  d 捨棄  esc 留下",
@@ -471,6 +483,8 @@ static CHINESE: Texts = Texts {
         ("x", "顯示檔案的原始文字"),
         ("w  ctrl+s", "存檔"),
         ("q  ctrl+c", "離開"),
+        ("click  wheel", "選取、展開、編輯、按底部列的按鍵；捲動"),
+        ("M", "關閉或開啟滑鼠；關閉時由終端機選取文字"),
         ("enter  esc", "輸入時：儲存、取消"),
         ("ctrl+j  alt+enter", "輸入時：換行"),
         ("ctrl+a  ctrl+e", "輸入時：到行首、行尾"),

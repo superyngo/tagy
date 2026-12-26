@@ -57,6 +57,16 @@ impl Raw {
         self.anchor.is_some()
     }
 
+    /// A press or a drag is about to move the caret; `extend` selects from
+    /// where it is, or from where a selection began.
+    pub fn click(&mut self, caret: usize, extend: bool) {
+        match extend {
+            true => _ = self.anchor.get_or_insert(caret),
+            false => self.end_selection(),
+        }
+        self.column = None;
+    }
+
     pub fn end_selection(&mut self) {
         (self.anchor, self.marking) = (None, false);
     }

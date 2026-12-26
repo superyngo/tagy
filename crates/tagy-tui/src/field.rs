@@ -143,6 +143,22 @@ impl Field {
         }
     }
 
+    /// Puts the cursor at this place of the drawn text.
+    pub fn click(&mut self, column: u16, row: u16) {
+        let (top, _) = self.area.scroll_offset();
+        let at = self
+            .area
+            .screen_to_data(usize::from(top) + usize::from(row), usize::from(column));
+        let short = |n: usize| u16::try_from(n).unwrap_or(u16::MAX);
+        self.area
+            .move_cursor(CursorMove::Jump(short(at.0), short(at.1)));
+    }
+
+    /// Scrolls the drawn text; the cursor stays in view.
+    pub fn scroll(&mut self, rows: i16) {
+        self.area.scroll((rows, 0));
+    }
+
     pub fn paste(&mut self, text: &str, texts: &Texts) {
         // Terminals send a line break as a carriage return.
         let text = text.replace("\r\n", "\n").replace('\r', "\n");

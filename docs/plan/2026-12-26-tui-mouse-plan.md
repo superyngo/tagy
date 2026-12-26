@@ -1,6 +1,6 @@
-# tagy-tui 3: the mouse, and the width of the Detail panel
+# tagy-tui: the mouse, and the width of the Detail panel
 
-Status: In progress; approved by the owner 2026-12-26, with every recommended choice
+Status: Done; approved by the owner 2026-12-26, with every recommended choice
 
 **Goal:** a click, the wheel and a drag work in the terminal as on the web page (BACKLOG O37), and the width and
 visibility of the **Detail panel** are kept between runs (O38).
@@ -171,3 +171,17 @@ One commit for tasks 1 (O38) and one for 2-7 (O37), each with its changelog entr
 
 The keys that select text, and Shift+click, come from documents, not from a trial in a real terminal. Windows and Linux
 terminals were not run. The times have no output to a real terminal in them. Exit and panic with the mouse on were only read.
+
+## Outcome, 2026-12-26
+
+On 10 MB, median of 11, without a real terminal: a click on a row 51 µs, `▸` of the root 11 ms (worst 23), the wheel 46-179 µs,
+a step of the divider 177 µs. In a pty and in tmux the built binary turns the mouse on once, and off after `q` and after a panic.
+
+Differs from the plan:
+
+- A click on the **Detail panel** leaves a tree that the wheel has moved where it is; so does a click in the **Raw pane**.
+- `n N` on the bottom row does nothing: it names two keys. A click outside an empty search bar ends the search.
+- A resize while the divider is dragged keeps the width.
+
+Known: after the wheel has moved the selected row out of view, the hints for opening and closing it are missing until the
+next key. The line that adds an **Attribute** shows only while the panel has the focus, as before.

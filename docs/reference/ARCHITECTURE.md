@@ -292,7 +292,10 @@ Uses only the public **Session** interface and keeps no copy of document state.
   starts prints to stderr and exits 1; without a terminal that includes the first error of a file
   that is not well-formed. Asks before opening more than 50 MB. Turns bracketed paste
   on, so that a pasted line break does not act as `Enter`, and off again also after a panic. When a check is
-  due and no key comes for `REST` (300 ms), `run` calls `App::check` before it waits on.
+  due and no event comes for `REST` (300 ms), `run` calls `App::check` before it waits on, not during a drag.
+  `set_mouse` asks for presses, releases, drags and the wheel (modes 1000, 1002, 1006; on Windows the console's own
+  functions) while `App::mouse` is set, and turns them off on leaving and after a panic. After a press `run` draws
+  before it reads the next event.
 - `src/file.rs` `resource` answers a **Resource request**: only a file, of at most 16 MB. `App::check` does so until there
   is none. `Session::open` gets the path as it was given, so a DTD is looked for beside the file.
 - `src/state.rs`: what is kept between runs, the width and visibility of the **Detail panel**, as `key=value` lines. The
@@ -308,6 +311,11 @@ Uses only the public **Session** interface and keeps no copy of document state.
 - `src/field.rs`: `Field` — the box the user types in, around `ratatui-textarea`: a `Target` (what the
   text becomes), the keys, line endings, and the **Intent** to send. A refusal leaves it open.
   `Target::Search` is the search bar: the only one in the tree's title row, sent on every key.
+- `src/mouse.rs`: `App::on_mouse`, a part of `app`. `ui::draw` leaves in `App::hits` what is where (`Hit`), the last
+  one winning; a `Hit` names a Node, a part or a key, not a row, which may move before the press is handled. A press
+  first saves or closes an open field. The wheel moves only the view under the pointer; `App::scrolled` then keeps it
+  away from the selection, caret or chosen **Problem** until a key. A drag of the divider moves it once for all events
+  that have come (`apply_drag`).
 - `src/raw.rs`: the **Raw pane**'s caret movement, text selection and keys. `Raw::on_key` turns a key
   into an `Action`; the text stays in the **Session**, asked for by the line (`Session::raw_line`).
   `cells` says what each character looks like and in which column; plain ASCII lines skip it.
@@ -506,7 +514,8 @@ Uses only the public **Session** interface and keeps no copy of document state.
   round-tripping and tree/view-layer behavior below the Session seam.
 - `crates/tagy-tui`: unit tests press keys on an `App` and draw on ratatui's in-memory
   `TestBackend`; `tests/cli.rs` runs the built `tagy` for every message printed before the screen
-  starts. Three ignored tests time keys on a 10 MB file, in the tree, in the **Problems list** and in the **Raw pane**.
+  starts. Ignored tests time keys on a 10 MB file, in the tree, in the **Problems list** and in the **Raw pane**, and the
+  mouse. Mouse tests find their cells in the hit map of a drawn frame.
 - `web/tests/core_test.ts`: drives the built wasm through every **Intent**, with characters of two
   UTF-16 units, and compares random typing with a JavaScript string. It also fails when `types.ts` and
   the core differ in an **Intent** or in a field of a **Snapshot** or a **Problem**.
