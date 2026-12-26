@@ -4,6 +4,7 @@
 
 ### 2026-12-26
 
+- fix(core): a Markdown list item can be moved into another item and out of its list (O66)
 - docs: a session start reads the latest changelog days and the open backlog only, and older Done rows are in `BACKLOG-done.md`
 - feat(core): MoveTo takes all selected Nodes, and is refused under the Filter (O66)
 - feat(tui): the mouse works in the terminal (O37)

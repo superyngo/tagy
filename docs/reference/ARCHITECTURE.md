@@ -179,6 +179,8 @@ No `tagy-tauri` yet — it lands with the plan that first needs it.
   the marks for each kind of edit, sometimes in more than one way; what comes out has to parse to what was asked for, with
   every other Node as it was. `src/session/markdown_nodes.rs` does the same for edits that change which Nodes there are:
   `replace_blocks` writes blocks in place of others, and `edit::markdown::restructure` compares the new tree with a `Want`.
+  A list item that `MoveTo` takes to a parent that is no list goes into the list beside its new place, else it brings a
+  new one, numbered from 1 where it stands under a text (M36).
 - `src/session.rs` / `src/snapshot.rs`: the Session seam — the only public surface (`Session::
   load`, `dispatch`, `snapshot`, `serialize`, `mark_saved`, `copy`, `cut`, `trailing_comment`) and
   the Snapshot/View row shapes hosts read. Every edit ends in `Session::finish`, which records the

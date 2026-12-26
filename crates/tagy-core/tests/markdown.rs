@@ -646,6 +646,52 @@ fn a_comment_hides_and_gives_back() {
     refused(edit("<!-- -->\n", " ", Intent::Unremark), "no markup");
 }
 
+/// An item stands in a list: the one beside its new place, else a new one.
+#[test]
+fn a_moved_item_brings_its_list() {
+    // The row `nth` of those with `tag`, to the row `target_nth` of `target`.
+    let to = |text: &str, (tag, nth): (&str, usize), (target, at): (&str, usize), position| {
+        let session = load(text);
+        let row = |tag: &str, nth: usize| {
+            let rows = rows(&session);
+            let mut found = rows.iter().filter(|row| row.text.starts_with(tag));
+            found.nth(nth).unwrap().id
+        };
+        let (moved, target) = (row(tag, nth), row(target, at));
+        let mut session = load(text);
+        let done = session.dispatch(Intent::MoveTo(moved, target, position));
+        done.map_err(|refused| refused.reason.to_string())?;
+        let after = session.serialize();
+        assert!(
+            rows(&session).iter().any(|row| row.id == moved),
+            "{after:?}"
+        );
+        session.dispatch(Intent::Undo).unwrap();
+        assert_eq!(session.serialize(), text);
+        Ok::<_, String>(after)
+    };
+    let item = |nth| ("item", nth);
+    let list = "- a\n- b\n- c\n";
+    assert_eq!(to(list, item(2), item(1), Inside), ok("- a\n- b\n  - c\n"));
+    assert_eq!(to(list, item(0), item(1), Inside), ok("- b\n  - a\n- c\n"));
+    // Into the list that is there already.
+    assert_eq!(
+        to("- a\n- b\n  - x\n- c\n", item(3), item(1), Inside),
+        ok("- a\n- b\n  - x\n  - c\n")
+    );
+    // A list under a text is read as one only from 1.
+    assert_eq!(
+        to("1. a\n2. b\n3. c\n", item(2), item(1), Inside),
+        ok("1. a\n2. b\n   1. c\n")
+    );
+    // Out of its list, to before a heading.
+    let page = "# A\n\none\n\n## B\n\n- x\n- y\n";
+    assert_eq!(
+        to(page, item(0), ("heading level=\"2\"", 0), Before),
+        ok("# A\n\none\n\n- x\n\n## B\n\n- y\n")
+    );
+}
+
 #[test]
 fn a_node_goes_to_another_place() {
     let to = |text: &str, moved: &str, target: &str, position| {

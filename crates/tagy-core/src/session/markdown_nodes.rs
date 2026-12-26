@@ -238,12 +238,18 @@ impl Session {
     /// `block` as items like `beside`, which comes `by` numbers earlier.
     /// `None` when it is no list.
     fn as_items(&self, block: &str, (beside, by): (&Node, u64)) -> Option<String> {
+        let model = markdown::mark_of(&self.text[beside.span.clone()]);
+        self.with_marks(block, model, by)
+    }
+
+    /// The list `block` with the marks of one that goes on as `model` does:
+    /// its numbers count from that of `model` and `by` more.
+    fn with_marks(&self, block: &str, model: &str, by: u64) -> Option<String> {
         let nodes = markdown::parse(block).0;
         let [list] = &nodes[..] else { return None };
         if list.tag() != "list" {
             return None;
         }
-        let model = markdown::mark_of(&self.text[beside.span.clone()]);
         let number = model.trim_end_matches(['.', ')']).parse::<u64>().ok();
         let mut out = String::new();
         let mut at = list.span.start;
@@ -474,7 +480,26 @@ impl Session {
             }));
         }
         let all_selected = self.selected == Some(moved) && self.several().is_some();
-        let (parent, place) = self.markdown_place(target, position)?;
+        let (mut parent, mut place) = self.markdown_place(target, position)?;
+        let mut position = position;
+        // Items stand in a list: in the one beside the place, else in a new
+        // one that they bring.
+        let items = moving
+            .clone()
+            .all(|index| children_at(&self.nodes, &from)[index].tag() == "item");
+        let needs_list = |parent: &[usize]| items && tag_at(&self.nodes, parent) != "list";
+        if needs_list(&parent) {
+            let siblings = children_at(&self.nodes, &parent);
+            let is_list =
+                |&index: &usize| siblings.get(index).is_some_and(|node| node.tag() == "list");
+            let before = place.checked_sub(1).filter(is_list);
+            if let Some(list) = before.or(Some(place).filter(is_list)) {
+                let end = siblings[list].children.len();
+                place = if before.is_some() { end } else { 0 };
+                parent.push(list);
+                position = InsertPosition::Inside;
+            }
+        }
         if parent == from {
             if moving.start <= place && place <= moving.end {
                 if !all_selected {
@@ -502,9 +527,22 @@ impl Session {
         {
             return Err(refusal(Reason::OtherMarkdown));
         }
-        let text = self.markdown_fragment(&from, moving.clone());
+        let mut text = self.markdown_fragment(&from, moving.clone());
+        // Under a text, a list of numbers is read as one only from 1.
+        if needs_list(&parent) && tag_at(&self.nodes, &parent) == "item" {
+            let mark = markdown::mark_of(&text);
+            if let Some(end) = mark.strip_prefix(|c: char| c.is_ascii_digit()) {
+                let end = end.trim_start_matches(|c: char| c.is_ascii_digit());
+                text = self
+                    .with_marks(&text, &format!("1{end}"), 0)
+                    .unwrap_or(text);
+            }
+        }
         let moved_nodes = &children_at(&self.nodes, &from)[moving.clone()];
-        let want = moved_nodes.iter().map(Want::Same).collect();
+        let mut want: Vec<Want> = moved_nodes.iter().map(Want::Same).collect();
+        if needs_list(&parent) {
+            want = vec![Want::New("list", want)];
+        }
         let (left, gone) = self.vanishing(from.clone(), moving, Some(&parent));
         if left == parent && !is_line {
             // Both places are in one row of blocks.

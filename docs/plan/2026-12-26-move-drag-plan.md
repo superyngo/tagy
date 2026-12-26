@@ -203,6 +203,10 @@ refusals come from `dispatch`.
 5. **Markdown nesting** (C5). `markdown_nodes.rs` `move_markdown_to`. Approach open: find why `restructured` with an
    insert and a removal draft refuses where delete then insert succeeds; if needed, two Parts as XML does, carrying IDs.
    Check: the two refused cases give paste's text and keep IDs.
+   Done 2026-12-26, the first way. The cause: the wanted tree had the item right under its new parent, and Markdown
+   puts a list around it. Where there is a list beside the place, the item goes into that one; else the wanted tree has
+   a new list. Ordered items that go under another item are numbered from 1, as another number is no list there. Inline
+   content moved between blocks is still refused.
 6. **Design page.** `design/system/pages/15-drag.tsx` (states: before, inside, after, level choice, several, refused,
    edge scroll, phone if C2/C3 B); fix the stale "Move" text in `07-move-copy-paste.tsx`. `deno task check`, `build`,
    `shot`. **Owner reviews before task 8.**
