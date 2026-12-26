@@ -16,6 +16,7 @@ import {
   toolButton,
   viewButton,
 } from "./dom.ts";
+import { Drag } from "./drag.ts";
 import { download, dropped, launched, OpenFile, pick, type PickedFile } from "./files.ts";
 import { Field, type Target } from "./field.ts";
 import { onKey } from "./keys.ts";
@@ -24,7 +25,7 @@ import { ProblemList } from "./problems.ts";
 import { Raw } from "./raw.ts";
 import { RepairView } from "./repair.ts";
 import { EXAMPLE, type Language, language, setLanguage, STRINGS } from "./strings.ts";
-import { Tree } from "./tree.ts";
+import { label, Tree } from "./tree.ts";
 import type { Crumb, Intent, LoadError, NodeId, Selection, Snapshot } from "./types.ts";
 
 /** A file above this many bytes is asked about first. */
@@ -356,7 +357,7 @@ function drawProblems(): void {
 /** Checks the document once nothing is done for a moment. */
 function restart(): void {
   clearTimeout(rest);
-  if (view === "tree" && snapshot?.problems.check_due) rest = setTimeout(check, REST);
+  if (view === "tree" && snapshot?.problems.check_due && !drag.active) rest = setTimeout(check, REST);
 }
 
 /** Leaves the Detail panel alone: it stays the same, and text may be marked in it. */
@@ -1136,6 +1137,32 @@ addEventListener("click", (event) => {
 
 /** Then its menu is for all of them. */
 const isAmongSeveral = (row: Element) => several() !== null && row.getAttribute("aria-selected") === "true";
+
+const drag = new Drag(tree, {
+  session: () => session!,
+  begin(id) {
+    const row = tree.element.querySelector(`[data-id="${id}"]`);
+    if (busy || !row || !settle()) return null;
+    if (!isAmongSeveral(row)) session!.dispatch({ SelectNode: id });
+    const { selection } = session!.snapshot(0, 0);
+    const all = selection!.several;
+    const at = (row: number) => session!.snapshot(row, row + 1).rows[0];
+    return {
+      moved: selection!.id,
+      several: all && [at(all.rows.start).id, at(all.rows.end - 1).id],
+      label: all ? STRINGS.nodes(all.count) : label(at(selection!.row!)),
+    };
+  },
+  restore({ moved, several }) {
+    if (!several) return moved;
+    session!.dispatch({ SelectNode: several[0] });
+    session!.dispatch({ SelectTo: several[1] });
+    return session!.snapshot(0, 0).selection!.id;
+  },
+  refresh,
+  isInside: (id) => session!.snapshot(0, 0).selection!.breadcrumb.some((crumb) => crumb.id === id),
+  tell: (reason) => reason === null ? clearStatus() : tell(reason, true),
+});
 
 let lastClick = { id: -1, time: 0 };
 tree.element.addEventListener("click", (event) => {

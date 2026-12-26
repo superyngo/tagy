@@ -126,6 +126,14 @@ impl Session {
         self.core.raw_text(0..len).map(str::to_string)
     }
 
+    /// The rows that go when `moved` is dragged, or a `Refusal`.
+    pub fn dragged(&self, moved: JsValue) -> Answer {
+        match self.core.dragged(from_value(moved)?) {
+            Ok(rows) => send(&rows),
+            Err(refusal) => self.refused(Err(refusal)),
+        }
+    }
+
     /// The `DropPlace` for `moved` dragged over `zone` of the row `row`,
     /// `null` where nothing would happen, or a `Refusal`.
     #[wasm_bindgen(js_name = dropAt)]

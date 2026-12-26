@@ -105,8 +105,8 @@ chooses one.
 
 Open **<https://tagy.turkeyang.net/>**. The same editor as a web page, with the same keys and also by mouse: **Format** above the tree
 formats the whole document (in the browser without `.editorconfig`), the two buttons beside it open and close all of the tree, double-click to open, click a
-value in the Detail panel to edit it, **Fix** at a Problem that tagy can fix, right-click or `⋮` for what can be done with a Node, `Shift` and a click to select several. Drop a file
-on the page or choose **Open**. Files stay on your computer. Chrome saves into the file itself; other
+value in the Detail panel to edit it, **Fix** at a Problem that tagy can fix, right-click or `⋮` for what can be done with a Node, `Shift` and a click to select several. Drag a row
+to move its Node elsewhere; `Esc` stops it. Drop a file on the page or choose **Open**. Files stay on your computer. Chrome saves into the file itself; other
 browsers save a copy as a download.
 
 After the first visit it works without a network. It can be installed as an app from the browser's address bar

@@ -151,6 +151,44 @@ fn several_selected_nodes_are_one() {
     assert_eq!(drop(&session, "b", "e", Bottom, 1), at(After, "e", 6, 1));
 }
 
+/// The texts of the rows that go with the row `moved`.
+fn dragged(session: &Session, moved: &str) -> Vec<String> {
+    let rows = session.dragged(id(session, moved)).unwrap();
+    let all = session.snapshot(rows).rows.into_iter();
+    all.map(|row| row.text).collect()
+}
+
+#[test]
+fn the_rows_that_go_along() {
+    let text =
+        "<r>\n  <!--1-->\n  <!--2-->\n  <a><x/></a> <!--t-->\n\n  <!--3-->\n  <b/>\n  <c/>\n</r>";
+    let mut session = open(text, "x.xml");
+    assert_eq!(dragged(&session, "a"), ["1", "2", "a", "x"]);
+    assert_eq!(dragged(&session, "2"), ["1", "2"]);
+    assert_eq!(dragged(&session, "c"), ["c"]);
+    let select = |session: &mut Session, text| {
+        let id = id(session, text);
+        session.dispatch(Intent::SelectNode(id)).unwrap();
+    };
+    select(&mut session, "b");
+    session
+        .dispatch(Intent::ExtendSelection(MoveDirection::Down))
+        .unwrap();
+    assert_eq!(dragged(&session, "c"), ["3", "b", "c"]);
+    session.dispatch(Intent::ToggleComments).unwrap();
+    assert_eq!(dragged(&session, "a"), ["a", "x"]);
+    session.dispatch(Intent::Search("a".into())).unwrap();
+    session.dispatch(Intent::ToggleFilter).unwrap();
+    let refused = session.dragged(id(&session, "a")).unwrap_err();
+    assert!(refused.reason.to_string().contains("filter"));
+
+    let session = open("one\n\n<!-- c -->\n\n- a\n- b\n", "x.md");
+    assert_eq!(
+        dragged(&session, "list type=\"bullet\" tight=\"true\"")[0],
+        "list type=\"bullet\" tight=\"true\""
+    );
+}
+
 /// Where a place is given, `MoveTo` changes the text or says why not.
 #[test]
 fn every_place_is_a_move() {

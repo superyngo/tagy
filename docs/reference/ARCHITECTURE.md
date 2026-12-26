@@ -185,6 +185,7 @@ No `tagy-tauri` yet — it lands with the plan that first needs it.
   under the pointer, the zone of it (`DropZone`) and how far in the pointer is, the `MoveTo` to send and the line or
   frame to draw (`DropPlace`), nothing, or why not. It makes only checks that the kinds of the Nodes answer; `MoveTo` can
   still refuse. Of the levels below the last row of a subtree it takes the nearest one where the Nodes can be.
+  `Session::dragged` gives the View rows that go, with the comments of the Node.
 - `src/session.rs` / `src/snapshot.rs`: the Session seam — the only public surface (`Session::
   load`, `dispatch`, `snapshot`, `serialize`, `mark_saved`, `copy`, `cut`, `trailing_comment`) and
   the Snapshot/View row shapes hosts read. Every edit ends in `Session::finish`, which records the
@@ -387,6 +388,11 @@ Uses only the public **Session** interface and keeps no copy of document state.
 - `src/tree.ts`: the **Document tree**. It draws the rows in the window and a page around them, and asks
   for others only when these run out. Its element is at most 15 million pixels high, because Firefox
   stops drawing above 16 million; beyond that the scroll bar is scaled.
+- `src/drag.ts`: Nodes dragged with a mouse or pen (M36): the press, the scrolling at an edge, the row that opens after
+  600 ms, the label at the pointer. It asks `dropAt` when the pointer comes to another place, `tree.ts` draws the line or
+  frame, and the release sends `MoveTo`. While it lasts, every key but `Escape` does nothing, no check starts, and
+  `Tree.stays` keeps the tree from scrolling to the selected row. Opening a row ends a selection of several, so
+  `restore` selects them again.
 - `src/problems.ts`: the **Problems list** (M31), drawn for its window only and scaled like the tree. `app.ts` counts
   the 300 ms (`REST`) before `check`, not during a press, and checks at once when the list is opened or an entry is
   chosen while a check is due. `check` leaves the **Detail panel** as it is, so that marked text stays marked. The list

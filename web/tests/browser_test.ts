@@ -1159,6 +1159,197 @@ for (const name of Object.keys(BROWSERS) as Name[]) {
         await page.close();
       });
 
+      await t.step("Nodes dragged with the mouse", async () => {
+        const all = "<r>\n  <a/>\n  <b>\n    <c/>\n  </b>\n  <!--d-->\n  <d/>\n  <e>\n    text\n  </e>\n</r>\n";
+        const page = await visit(browser);
+        await open(page, await onDisk("drag.xml", all));
+        await waitStatus(page, "opened");
+        const box = async (label: string) => {
+          const row = await page.$(`xpath/.//*[@role="treeitem"][contains(., '${label}')]`);
+          assert(row, `no row ${label}`);
+          return (await row.boundingBox())!;
+        };
+        const hold = async (label: string) => {
+          const { x, y } = await box(label);
+          await page.mouse.move(x + 90, y + 10);
+          await page.mouse.down();
+          await page.mouse.move(x + 90, y + 13);
+          assert.equal(await page.$("[data-chip]"), null, "not yet a drag");
+        };
+        /** `down`: from 0 to 1 in the row. `depth`: how far in. */
+        const over = async (label: string, down: number, depth = 7) => {
+          const { x, y } = await box(label);
+          await page.mouse.move(x + 8 + depth * 12, y + down * 20, { steps: 3 });
+        };
+        /** What shows where it would go. */
+        const mark = () =>
+          page.$eval("[role=tree]", (tree) => {
+            const line = tree.querySelector<HTMLElement>("[data-line]")!;
+            const into = tree.querySelector("[data-into]")?.textContent;
+            if (into) return `in ${into}`;
+            if (line.hidden) return (tree as HTMLElement).dataset.drop ?? "";
+            const { left, top } = line.getBoundingClientRect();
+            const rows = [...tree.querySelectorAll("[role=treeitem]")].map((row) => row.getBoundingClientRect());
+            return `${rows.filter((row) => row.top < top).length}, ${(left - rows[0].left - 4) / 12} deep`;
+          });
+        const text = () => saved(page, "drag.xml");
+        const undone = async () => {
+          await press(page, "z");
+          assert.equal(await text(), all);
+        };
+        const marked = async () => (await rows(page)).filter((row) => row.startsWith("*")).join("").replace("▾", "");
+
+        // Down, with its comment, which has a colour too.
+        await hold("<d>");
+        await over("<e>", 0.5);
+        assert.equal(await page.$eval("[data-chip]", (chip) => chip.textContent), "<d>");
+        assert.deepEqual(await page.$$eval("[data-along]", (rows) => rows.map((row) => row.textContent)), ["<!--d-->"]);
+        assert.equal(await mark(), "in ▸<e>");
+        await over("<e>", 0.1);
+        assert.equal(await mark(), "none", "it is there already");
+        await over("<e>", 0.9, 1);
+        assert.equal(await mark(), "7, 1 deep");
+        await page.mouse.up();
+        assert.equal(await page.$("[data-chip], [data-along], [data-drop]"), null);
+        assert.equal(await marked(), "*<d>");
+        assert.equal(
+          await text(),
+          "<r>\n  <a/>\n  <b>\n    <c/>\n  </b>\n  <e>\n    text\n  </e>\n  <!--d-->\n  <d/>\n</r>\n",
+        );
+        await undone();
+
+        // Up, as the first child of an open Element.
+        await hold("<d>");
+        await over("<b>", 0.9);
+        assert.equal(await mark(), "3, 2 deep");
+        await page.mouse.up();
+        assert.equal(
+          await text(),
+          "<r>\n  <a/>\n  <b>\n    <!--d-->\n    <d/>\n    <c/>\n  </b>\n  <e>\n    text\n  </e>\n</r>\n",
+        );
+        await undone();
+
+        // Below the last row of an Element, the pointer chooses how deep.
+        await hold("<a>");
+        await over("<c>", 0.9, 5);
+        assert.equal(await mark(), "4, 2 deep");
+        await over("<c>", 0.9, 1);
+        assert.equal(await mark(), "4, 1 deep");
+
+        // Escape, and then the release does nothing.
+        await press(page, "d", "Escape");
+        assert.equal(await mark(), "");
+        await over("<b>", 0.5);
+        assert.equal(await page.$("[data-chip]"), null);
+        await page.mouse.up();
+        assert.equal(await marked(), "*<a>");
+        assert.equal(await text(), all);
+
+        // Beside the root, on itself and out of the tree there is no place.
+        await hold("<b>");
+        await over("<r>", 0.1);
+        await waitStatus(page, "beside the root");
+        await over("<c>", 0.5);
+        assert.equal(await mark(), "none");
+        assert.equal(await page.$eval("[role=status]", (status) => status.textContent), "");
+        await over("<e>", 0.5);
+        await page.mouse.move(400, 10, { steps: 3 });
+        assert.equal(await mark(), "none");
+        await page.mouse.up();
+        assert.equal(await text(), all);
+        assert.equal(await marked(), "*<b>");
+
+        // Of several, any takes all. A row that was opened on the way closes again.
+        await clickRow(page, "<a>");
+        await chord(page, "Shift", "ArrowDown");
+        await hold("<c>");
+        await over("<e>", 0.5);
+        assert.equal(await page.$eval("[data-chip]", (chip) => chip.textContent), "2 Nodes");
+        await page.waitForSelector("text/▾");
+        await page.waitForFunction(() => document.querySelector("[role=tree]")!.textContent!.includes("text"));
+        assert.equal(await marked(), "*<a>*<b>*<c>");
+        await over("<e>", 0.1, 1);
+        assert.equal(await mark(), "6, 1 deep");
+        await page.mouse.up();
+        assert((await rows(page)).includes("▸<e>"));
+        assert.equal(await marked(), "*<a>*<b>*<c>");
+        assert.equal(
+          await text(),
+          "<r>\n  <!--d-->\n  <d/>\n  <a/>\n  <b>\n    <c/>\n  </b>\n  <e>\n    text\n  </e>\n</r>\n",
+        );
+        await undone();
+
+        // The right button ends it, without a menu.
+        await hold("<a>");
+        await over("<e>", 0.5);
+        await page.mouse.down({ button: "right" });
+        assert.equal(await mark(), "");
+        assert.equal(await page.$("[role=menu]"), null);
+        await page.mouse.up({ button: "right" });
+        await page.mouse.up();
+        assert.equal(await page.$("[role=menu]"), null);
+
+        // Under the Filter there is none.
+        await press(page, "/");
+        await page.keyboard.type("a");
+        await press(page, "Enter", "f");
+        const { x, y } = await box("<a>");
+        await page.mouse.move(x + 50, y + 10);
+        await page.mouse.down();
+        await page.mouse.move(x + 50, y - 10, { steps: 3 });
+        await waitStatus(page, "filter");
+        assert.equal(await page.$("[data-chip]"), null);
+        await page.mouse.up();
+        await press(page, "Escape");
+        assert.equal(await text(), all);
+
+        // Two clicks still open a row.
+        await clickRow(page, "<e>", 2);
+        assert.equal((await rows(page))[6], "*▾<e>");
+        await page.close();
+      });
+
+      await t.step("a drag at the edge scrolls, a finger only scrolls", async () => {
+        const page = await visit(browser);
+        const many = Array.from({ length: 200 }, (_, at) => `  <n${at}/>\n`).join("");
+        await open(page, await onDisk("edge.xml", `<r>\n${many}</r>\n`));
+        await waitStatus(page, "opened");
+        const tree = (await (await page.$("[role=tree]"))!.boundingBox())!;
+        const top = () => page.$eval("[role=tree]", (tree) => tree.scrollTop);
+        await page.mouse.move(100, tree.y + 50);
+        await page.mouse.down();
+        await page.mouse.move(100, tree.y + tree.height - 3, { steps: 5 });
+        await page.waitForFunction(() => document.querySelector("[role=tree]")!.scrollTop > 200);
+        await page.mouse.move(100, tree.y + tree.height / 2, { steps: 3 });
+        const rested = await top();
+        // Longer than two frames.
+        await new Promise((resolve) => setTimeout(resolve, 100));
+        assert(Math.abs(await top() - rested) < 2, "it stops away from the edge");
+        await page.mouse.wheel({ deltaY: 300 });
+        await page.waitForFunction((from) => document.querySelector("[role=tree]")!.scrollTop > from, {}, rested + 200);
+        await page.mouse.up();
+        const [before, after] = (await rows(page)).join().match(/<n(\d+)>,\*<n1>,<n(\d+)>/)!.slice(1).map(Number);
+        assert(before > 20 && after === before + 1);
+        await page.close();
+
+        if (name === "firefox") return;
+        const phone = await browser.newPage();
+        await phone.emulate({
+          viewport: { width: 360, height: 640, hasTouch: true, isMobile: true },
+          userAgent: await browser.userAgent(),
+        });
+        await phone.goto(url);
+        await open(phone, await onDisk("edge.xml", `<r>\n${many}</r>\n`));
+        await waitStatus(phone, "opened");
+        await phone.touchscreen.touchStart(100, 350);
+        for (let y = 340; y > 200; y -= 10) await phone.touchscreen.touchMove(100, y);
+        assert.equal(await phone.$("[data-chip]"), null);
+        await phone.touchscreen.touchEnd();
+        await phone.waitForFunction(() => document.querySelector("[role=tree]")!.scrollTop > 50);
+        assert(await isOff(phone, "Undo"));
+        await phone.close();
+      });
+
       await t.step("a text of only white space shows signs", async () => {
         const page = await visit(browser);
         await open(page, await onDisk("space.xml", `<r xml:space="preserve">\r\n\t <a/> <b/></r>`));

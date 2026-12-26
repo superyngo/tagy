@@ -298,6 +298,7 @@ Deno.test("dropAt says where dragged Nodes go, or why not", () => {
   const [r, a, b] = ["r", "a", "b"].map((tag) => rowId(session, tag));
   const place = { target: b, position: "After", line_row: 3, line_depth: 1 } as const;
   assert.deepEqual(session.dropAt(a, 2, "Bottom", 0), place);
+  assert.deepEqual(session.dragged(a), { start: 1, end: 2 });
   assert.equal(session.dropAt(a, 1, "Top", 1), null);
   assert.match((session.dropAt(a, 0, "Top", 0) as Refusal).message, /root/);
   send(session, { MoveTo: [a, place.target, place.position] });

@@ -15,6 +15,34 @@ struct Place {
 }
 
 impl Session {
+    /// The View rows that `MoveTo` takes along with `moved`: those of the
+    /// other selected **Nodes** when it is one of them, of what is inside,
+    /// and of the comments that belong to them. Refused when nothing can be
+    /// moved now.
+    pub fn dragged(&self, moved: NodeId) -> Result<Range<usize>, Refusal> {
+        if self.filter().is_some() {
+            return Err(refusal(Reason::EndFilterFirst));
+        }
+        let (parent, range) = self.targets(moved)?;
+        let gone = match self.format {
+            SourceFormat::Markdown => range,
+            SourceFormat::Xml | SourceFormat::Html => self.extent(&parent, range).gone,
+        };
+        let siblings = &children_at(&self.nodes, &parent)[gone];
+        let mut kept = self.rows.borrow_mut();
+        let rows = kept.get_or_insert_with(|| view::rows(&self.nodes, &self.view()));
+        let row = |node: &Node| rows.iter().position(|row| row.id == node.id);
+        // A blank at either end has no row.
+        let start = siblings.iter().find_map(row);
+        let last = siblings.iter().rev().find_map(row);
+        let (Some(start), Some(last)) = (start, last) else {
+            return Err(refusal(Reason::NoSuchNode));
+        };
+        let depth = rows[last].depth;
+        let inside = rows[last + 1..].iter().take_while(|row| row.depth > depth);
+        Ok(start..last + 1 + inside.count())
+    }
+
     /// What `MoveTo` to send when `moved`, and with it the other selected
     /// Nodes when it is one of them, are dropped on `zone` of the View row
     /// `row`; a `row` after the last one is the space below the tree. `depth`

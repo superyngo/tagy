@@ -36,6 +36,9 @@ its trigger comes up. The table was built from each skill's index, not from read
 - The number of **Problems** is at the end of the web page's bottom row; on a phone the open **Problems list** takes
   the place of the **Detail panel** (`13`; owner, 2026-12-25). It has the sign of the most severe one. When the list cuts
   the message of the chosen entry, the bottom row has all of it, on more lines if needed (`13`, B; owner, 2026-12-25).
+- On the web page a **Node** is dragged with a mouse or pen (`15`; owner, 2026-12-26): a line or a frame shows where it
+  goes, and a comment that goes along has the color of the selection, but lighter. A finger scrolls and opens the menu;
+  on a phone and by keyboard the way is Cut and paste. Dragging one of several selected **Nodes** takes them all.
 - The web page is public at `https://tagy.turkeyang.net/`, from each push to `main` (owner, 2026-12-24). An open
   page is never replaced by a newer build; that comes at the next opening.
 

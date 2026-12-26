@@ -226,6 +226,9 @@ refusals come from `dispatch`.
    "drag: move a Node" in both languages). `worker.ts` and `keys.ts` need no change unless C3 B.
    Check: `browser_test.ts` with `page.mouse` in Chrome and Firefox (down and up, inside, Escape, refusal, filter,
    edge scroll, phone swipe still scrolls).
+   Done 2026-12-26: as planned, with these differences. `Session::dragged` is new: the rows that go, for the lighter color
+   of a comment. Out of the tree there is no place, so a release there changes nothing; above and below it the tree goes
+   on scrolling. Every other key is off during a drag. A pen was not tried: a browser may scroll with it instead.
 9. **Speed and docs.** `speed.ts`: time a far drop (release → drawn) and pointer moves. `CHANGELOG.md`,
    `ARCHITECTURE.md`, `BACKLOG.md` (close O50, O66), `ui-guide.md` decisions.
 

@@ -2,10 +2,12 @@
 
 import { el, MENU, problemMark } from "./dom.ts";
 import { STRINGS } from "./strings.ts";
-import type { NodeId, Snapshot, ViewRow } from "./types.ts";
+import type { DropPlace, NodeId, Range, Snapshot, ViewRow } from "./types.ts";
 
 export const ROW = 20;
 const STEP = 12;
+/** Left of the first level. */
+const INDENT = 4;
 /** Firefox stops drawing an element somewhere above 16 million pixels. */
 export const HIGHEST = 15_000_000;
 /** The least a row shows after its indentation. */
@@ -19,7 +21,7 @@ export class Tree {
     "aria-multiselectable": "true",
     tabindex: 0,
     "aria-label": () => STRINGS.documentTree,
-    class: "group/tree relative min-h-0 flex-1 overflow-auto bg-panel outline-none",
+    class: "group/tree relative min-h-0 flex-1 overflow-auto bg-panel outline-none data-[drop=none]:cursor-not-allowed",
   });
   private readonly space = el("div", { role: "presentation", class: "relative" });
   private readonly layer = el("div", { role: "presentation", class: "absolute inset-x-0" });
@@ -32,9 +34,27 @@ export class Tree {
   private held: ViewRow[] = [];
   /** `to`: the row after the last one that is selected; `from` is not `row` only with several. */
   private selected: { id: NodeId; row: number; from: number; to: number } | null = null;
+  /** The rows that are dragged and how deep the first is, as they are drawn from the next time on. */
+  dragged: Range & { depth: number } | null = null;
+  /** `refresh` does not scroll to the selected row. */
+  stays = false;
+  /** Told when other rows are in the window, or at another place. */
+  onPlace = () => {};
+  /** Where the dragged rows would go. */
+  private line: number | null = null;
+  private readonly lineMark = el(
+    "div",
+    {
+      role: "presentation",
+      "data-line": true,
+      hidden: true,
+      class: "pointer-events-none absolute right-1 h-0.5 bg-accent",
+    },
+    el("span", { class: "absolute -top-0.5 -left-1 size-1.5 rounded-full border border-accent bg-panel" }),
+  );
 
   constructor(private readonly snapshot: (from: number, to: number) => Snapshot) {
-    this.space.append(this.layer);
+    this.space.append(this.layer, this.lineMark);
     this.element.append(this.space);
     this.element.addEventListener("scroll", () => this.onScroll());
   }
@@ -50,6 +70,55 @@ export class Tree {
     // It is about to be selected: the next Snapshot is taken there, not where the window is now.
     this.top = this.reach(index);
     return this.snapshot(index, index + 1).rows[0];
+  }
+
+  /** What is at this point of the browser's window: the row, how far down in it from 0 to 1, and how deep. */
+  at(x: number, y: number): { index: number; row: ViewRow | undefined; down: number; depth: number } {
+    const { left, top } = this.element.getBoundingClientRect();
+    const rows = (this.top + y - top) / ROW;
+    const index = Math.min(Math.floor(rows), this.total);
+    const depth = Math.max(0, Math.floor((x - left + this.element.scrollLeft - INDENT) / STEP));
+    return { index, row: this.held[index - this.first], down: rows - index, depth };
+  }
+
+  /** False at the end. */
+  scrollBy(pixels: number): boolean {
+    const top = Math.max(0, Math.min(this.top + pixels, this.total * ROW - this.element.clientHeight));
+    if (top === this.top) return false;
+    this.top = top;
+    if (this.holdsWindow()) {
+      this.scroll();
+    } else {
+      this.take();
+      this.draw();
+    }
+    return true;
+  }
+
+  /** A line above a row, or a frame around it. `none`: the pointer is where nothing can go. */
+  showPlace(place: DropPlace | "none" | null): void {
+    if (place === null) delete this.element.dataset.drop;
+    else this.element.dataset.drop = place === "none" ? "none" : "";
+    for (const row of this.layer.querySelectorAll("[data-into]")) row.removeAttribute("data-into");
+    const shown = place === "none" ? null : place;
+    this.line = null;
+    if (shown?.position === "Inside") {
+      this.layer.children[shown.line_row - this.first]?.setAttribute("data-into", "");
+    } else if (shown) {
+      this.line = shown.line_row;
+      this.lineMark.style.left = `${shown.line_depth * STEP + INDENT}px`;
+    }
+    this.placeLine();
+  }
+
+  private placeLine(): void {
+    const { line } = this;
+    this.lineMark.hidden = line === null || line < this.first || line > this.first + this.held.length;
+    // Whole also above the first row and below the last.
+    if (line !== null) {
+      const top = Math.max(0, Math.min(line * ROW - 1, this.total * ROW - 2));
+      this.lineMark.style.top = `${top + this.shift()}px`;
+    }
   }
 
   /** For another document. */
@@ -69,7 +138,7 @@ export class Tree {
     const row = selection?.row ?? null;
     let top = this.top;
     if (selection && row !== null) {
-      if (follow || selection.id !== this.selected?.id || row !== this.selected.row) {
+      if (follow || (!this.stays && (selection.id !== this.selected?.id || row !== this.selected.row))) {
         top = this.reach(row);
         follow = true;
       }
@@ -129,13 +198,24 @@ export class Tree {
       const at = this.first + index;
       const { selected } = this;
       const isSelected = selected !== null && selected.from <= at && at < selected.to;
-      return drawRow(row, isSelected, row.id === selected?.id);
+      const element = drawRow(row, isSelected, row.id === selected?.id);
+      // A comment beside the Node that it goes with.
+      const { dragged } = this;
+      const goesAlong = dragged !== null && dragged.start <= at && at < dragged.end && row.kind === "Comment" &&
+        row.depth === dragged.depth;
+      element.toggleAttribute("data-along", goesAlong && !isSelected);
+      return element;
     }));
     if (this.selected && this.held.some((row) => row.id === this.selected!.id)) {
       this.element.setAttribute("aria-activedescendant", `row-${this.selected.id}`);
     } else {
       this.element.removeAttribute("aria-activedescendant");
     }
+    this.scroll();
+  }
+
+  /** Brings the window to `top`. */
+  private scroll(): void {
     const { clientHeight } = this.element;
     const [hidden, shown] = [this.total * ROW - clientHeight, this.space.offsetHeight - clientHeight];
     const wanted = hidden > 0 ? this.top * Math.min(1, shown / hidden) : 0;
@@ -146,8 +226,14 @@ export class Tree {
 
   /** Puts the rows where the window is; they stay in place while nothing is scaled. */
   private place(): void {
-    const scaled = this.total * ROW > HIGHEST;
-    this.layer.style.top = `${this.first * ROW + (scaled ? this.set - this.top : 0)}px`;
+    this.layer.style.top = `${this.first * ROW + this.shift()}px`;
+    this.placeLine();
+    this.onPlace();
+  }
+
+  /** Between where a row would be and where it is. */
+  private shift(): number {
+    return this.total * ROW > HIGHEST ? this.set - this.top : 0;
   }
 
   private showIndent(depth: number): void {
@@ -157,6 +243,12 @@ export class Tree {
       this.element.scrollLeft = Math.max(0, x + LEAST_TEXT - clientWidth);
     }
   }
+}
+
+/** A row in a few words. */
+export function label(row: ViewRow): string {
+  const [before, after, , shows] = frame(row);
+  return `${before}${shows(row.text.slice(0, 100))}${after}`;
 }
 
 /** `current`: the one that the keys move from. */
@@ -184,8 +276,8 @@ function drawRow(row: ViewRow, selected: boolean, current: boolean): HTMLElement
       "aria-selected": String(selected),
       "data-current": current,
       class:
-        `group/row flex h-5 cursor-default items-center gap-1 rounded-control pr-1 text-body select-none hover:bg-hover aria-selected:bg-selected -outline-offset-2 outline-accent group-focus-visible/tree:data-current:outline-2 ${color}`,
-      style: `padding-left:${row.depth * STEP + 4}px`,
+        `group/row flex h-5 cursor-default items-center gap-1 rounded-control pr-1 text-body select-none hover:bg-hover data-into:bg-hover data-along:bg-selected/50 aria-selected:bg-selected -outline-offset-2 outline-accent group-[:focus-visible:not([data-drop])]/tree:data-current:outline-2 data-into:outline-2 group-data-[drop=none]/tree:cursor-not-allowed ${color}`,
+      style: `padding-left:${row.depth * STEP + INDENT}px`,
     },
     el(
       "span",
