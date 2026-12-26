@@ -13,7 +13,7 @@ use unicode_width::{UnicodeWidthChar, UnicodeWidthStr};
 
 use crate::app::{App, Focus, Question, Then};
 use crate::field::{Field, Target};
-use crate::raw::{cells, cells_from, column_of, offset_of};
+use crate::raw::{cell_at, cells, cells_from, column_of};
 use crate::text::Texts;
 
 /// From this width on, the tree and the Detail panel show side by side.
@@ -730,11 +730,11 @@ fn raw_line(
     whitespace: bool,
 ) -> Vec<Span<'static>> {
     let text = &line.text;
-    let first = offset_of(text, left);
+    let (first, from) = cell_at(text, left);
     let content = text.trim_end_matches([' ', '\t']).len();
     let mut spans: Vec<Span> = Vec::new();
     let mut used = 0;
-    for (at, column, shown) in cells_from(&text[first..], column_of(text, first)) {
+    for (at, column, shown) in cells_from(&text[first..], from) {
         let at = first + at;
         // A wide character or a tab can begin before the first column.
         let hidden = left.saturating_sub(column);
@@ -2581,9 +2581,7 @@ mod tests {
                     times.sort();
                     let (median, worst) = (times[times.len() / 2], times[times.len() - 1]);
                     println!("{file}, {place:?}, {name}: median {median:?}, worst {worst:?}");
-                    // One long line is slow with wide characters (BACKLOG O52).
-                    let limit = if file == "lines" { 50 } else { 5000 };
-                    assert!(median.as_millis() < limit, "{file}, {name}");
+                    assert!(median.as_millis() < 50, "{file}, {name}");
                 }
             }
         }

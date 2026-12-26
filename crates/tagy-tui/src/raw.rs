@@ -272,24 +272,86 @@ fn is_plain(text: &str) -> bool {
     text.bytes().all(|byte| (b' '..=b'~').contains(&byte))
 }
 
+/// The columns of a character that is a grapheme of its own next to another
+/// such one, so that a long line need not be cut into graphemes.
+fn simple(c: char) -> Option<usize> {
+    match c {
+        ' '..='~' => Some(1),
+        '\u{3000}'..='\u{3029}' | '\u{3041}'..='\u{3096}' | '\u{30a0}'..='\u{30ff}' => Some(2),
+        '\u{3400}'..='\u{4dbf}' | '\u{4e00}'..='\u{9fff}' | '\u{ff01}'..='\u{ff60}' => Some(2),
+        _ => None,
+    }
+}
+
+/// The last place before `to` or `column` from which the line can be drawn on
+/// its own: between two simple characters. Its offset and column.
+fn near(text: &str, to: usize, column: usize) -> (usize, usize) {
+    let (mut at, mut here) = (0, 0);
+    loop {
+        // The simple characters from `at` on, but for one something may join.
+        let mut chars = text[at..].chars().peekable();
+        while let Some(c) = chars.next() {
+            let Some(width) = simple(c) else { break };
+            if chars.peek().is_some_and(|&next| simple(next).is_none()) {
+                break;
+            }
+            if at + c.len_utf8() > to || here + width > column {
+                return (at, here);
+            }
+            (at, here) = (at + c.len_utf8(), here + width);
+        }
+        // Up to the next place between two simple ones.
+        let mut last = false;
+        let end = text[at..].char_indices().find_map(|(i, c)| {
+            let now = simple(c).is_some();
+            let end = (now && last).then_some(at + i);
+            last = now;
+            end
+        });
+        let end = end.unwrap_or(text.len());
+        if end == at {
+            return (at, here);
+        }
+        let after = cells_from(&text[at..end], here).last();
+        let after = after.map_or(here, |(_, start, shown)| start + shown.width());
+        if end > to || after > column || end == text.len() {
+            return (at, here);
+        }
+        (at, here) = (end, after);
+    }
+}
+
 /// The column of the character at `offset`.
 pub fn column_of(text: &str, offset: usize) -> usize {
     let before = &text[..offset];
     if is_plain(before) {
         return offset;
     }
-    let last = cells(before).last();
-    last.map_or(0, |(_, column, shown)| column + shown.width())
+    let (at, column) = near(before, usize::MAX, usize::MAX);
+    let last = cells_from(&before[at..], column).last();
+    last.map_or(column, |(_, column, shown)| column + shown.width())
 }
 
 /// The character that covers `column`, or the end of the line.
 pub fn offset_of(text: &str, column: usize) -> usize {
+    cell_at(text, column).0
+}
+
+/// [`offset_of`], and the column where that character starts.
+pub fn cell_at(text: &str, column: usize) -> (usize, usize) {
     if is_plain(text) {
-        return column.min(text.len());
+        let at = column.min(text.len());
+        return (at, at);
     }
-    cells(text)
-        .find(|(_, start, shown)| start + shown.width() > column)
-        .map_or(text.len(), |(at, ..)| at)
+    let (from, start) = near(text, usize::MAX, column);
+    let mut end = start;
+    for (at, start, shown) in cells_from(&text[from..], start) {
+        end = start + shown.width();
+        if end > column {
+            return (from + at, start);
+        }
+    }
+    (text.len(), end)
 }
 
 /// The first column to show so that `column` is among `width`. It goes in
@@ -356,5 +418,70 @@ mod tests {
         assert_eq!(keep_column(6, 26, 20), 12);
         assert_eq!(keep_column(40, 39, 20), 25);
         assert_eq!(keep_column(40, 5, 20), 0);
+    }
+
+    /// The short cut of a long line finds what drawing all of it finds.
+    #[test]
+    fn a_column_is_the_same_as_when_the_whole_line_is_drawn() {
+        for c in (0..0x11_0000).filter_map(char::from_u32) {
+            if let Some(width) = simple(c) {
+                let text = format!("a{c}{c}a");
+                let found = (c.to_string().width(), text.graphemes(true).count());
+                assert_eq!(found, (width, 4), "{c:?}");
+            }
+        }
+        // Some that stand alone, then some that join or change their width.
+        let parts = [
+            "a",
+            "b",
+            " ",
+            "\t",
+            "一",
+            "。",
+            "é",
+            "\u{301}",
+            "\u{200d}",
+            "😀",
+            "\u{1f1e6}",
+            "\u{600}",
+            "\u{903}",
+            "\r",
+            "\n",
+            "\u{1100}",
+            "\u{1161}",
+            "क",
+            "\u{94d}",
+            "\u{fe0f}",
+            "\u{ff9e}",
+            "\u{302a}",
+        ];
+        let mut seed = 1u64;
+        let mut random = |below: usize| {
+            seed ^= seed << 13;
+            seed ^= seed >> 7;
+            seed ^= seed << 17;
+            (seed % below as u64) as usize
+        };
+        fn drawn(text: &str) -> usize {
+            cells(text)
+                .last()
+                .map_or(0, |(_, at, shown)| at + shown.width())
+        }
+        for _ in 0..20_000 {
+            let text: String = (0..random(14))
+                .map(|_| {
+                    let among = if random(2) == 0 { 5 } else { parts.len() };
+                    parts[random(among)]
+                })
+                .collect();
+            for (at, _) in text.char_indices().chain([(text.len(), ' ')]) {
+                assert_eq!(column_of(&text, at), drawn(&text[..at]), "{text:?} {at}");
+            }
+            for column in 0..drawn(&text) + 3 {
+                let found = cells(&text).find(|(_, at, shown)| at + shown.width() > column);
+                let whole = found.map_or((text.len(), drawn(&text)), |(at, start, _)| (at, start));
+                assert_eq!(cell_at(&text, column), whole, "{text:?} {column}");
+            }
+        }
     }
 }

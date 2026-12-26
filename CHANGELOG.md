@@ -4,6 +4,7 @@
 
 ### 2026-12-26
 
+- perf(tui): a key far into a long line of Chinese or Japanese is fast (O52)
 - fix(web): a tighter top row on a phone, with room for the file name (O69)
 - fix(web): the page loads again by itself when its script does not come (O67)
 - test: the scripts find and use an Element of the page at once (O72)
