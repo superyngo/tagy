@@ -1498,17 +1498,17 @@ fn move_to_refuses_moving_a_node_into_its_own_descendant() {
 }
 
 #[test]
-fn move_to_refuses_inside_a_self_closing_element() {
-    let text = "<root><a/><b/></root>".to_string();
-    let mut session = Session::load(&text, "x.xml").unwrap();
+fn move_to_inside_a_self_closing_element_gives_it_an_end_tag() {
+    let mut session = Session::load("<root><a/><b/></root>", "x.xml").unwrap();
     let a_id = row_id(&session, "a");
     let b_id = row_id(&session, "b");
 
-    let err = session
+    session
         .dispatch(Intent::MoveTo(b_id, a_id, InsertPosition::Inside))
-        .unwrap_err();
-    assert!(!err.reason.to_string().is_empty());
-    assert_eq!(session.serialize(), text);
+        .unwrap();
+    assert_eq!(session.serialize(), "<root><a><b/></a></root>");
+    assert_eq!(row_id(&session, "a"), a_id);
+    assert_eq!(row_id(&session, "b"), b_id);
 }
 
 #[test]

@@ -4,6 +4,7 @@
 
 ### 2026-12-26
 
+- feat(core): a Node can be moved into an Element of one tag (O66)
 - fix(core): a moved Node gets its own line and indentation, and leaves comments with their Nodes (O66)
 - refactor(core): Move gives every Node its ID by where it lands (O50)
 - docs: plan the mouse in the terminal, and the drag of a Node on the web page (O37, O38, O50, O66)

@@ -119,7 +119,8 @@ No `tagy-tauri` yet — it lands with the plan that first needs it.
   `apply_placed` (M36) is the second half of `MoveTo`: the first is a removal like a delete's, and this one puts the
   moved Nodes in and gives them their ids back through `carry_over`, also when their lines moved sideways. What was
   moved has to begin and end as Nodes of its own, else it would join a text beside it; only an HTML Element without an
-  end tag may go on after it. `widen_for_trailing_blank` and `widen_for_leading_comments` are shared with
+  end tag may go on after it. Into an Element of one tag, `MoveTo` uses `Kept::Filled` as an insert does, then
+  `carry_over`. `widen_for_trailing_blank` and `widen_for_leading_comments` are shared with
   `delete_node`, through `Session::extent`.
 - `src/format.rs`: **Format** (M30). Writes the text of the document, or of some siblings, again as one
   replacement; `edit::apply_spaced` then checks that only white space differs, and keeps every ID. `Content`

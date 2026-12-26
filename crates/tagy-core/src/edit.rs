@@ -1203,7 +1203,7 @@ pub(crate) fn apply_spaced(
 /// Gives `new` the ids of `old`, whole subtrees included, when they are the
 /// same Nodes but for white space in and between texts. Texts of `old` with
 /// nothing between them are one in `new`. `false` when they are not the same.
-fn carry_over<'a>(
+pub(crate) fn carry_over<'a>(
     old: impl IntoIterator<Item = &'a Node>,
     new: &mut [Node],
     next_id: &mut u32,

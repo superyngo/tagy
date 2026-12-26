@@ -1798,8 +1798,19 @@ impl Session {
     }
 
     /// `InsertNode` inside an Element without an end tag: it gets one.
-    fn fill(&mut self, mut path: Vec<usize>, text: String) -> Result<(), Refusal> {
-        if let Some(reason) = self.content_error(&text, path.len()) {
+    fn fill(&mut self, path: Vec<usize>, text: String) -> Result<(), Refusal> {
+        let first_new_id = self.next_id;
+        let (edit, filled) = self.filled(path, &text)?;
+        let children = &edit.nodes[filled].children;
+        let selected = first_inserted(children, first_new_id).or(self.selected);
+        self.commit(edit, selected);
+        Ok(())
+    }
+
+    /// The edit that gives the Element of one tag at `path` an end tag and
+    /// `text` between the two, and where that Element is among its Nodes.
+    fn filled(&mut self, mut path: Vec<usize>, text: &str) -> Result<(Edit, usize), Refusal> {
+        if let Some(reason) = self.content_error(text, path.len()) {
             return Err(refusal(reason));
         }
         let node = node_at(&self.nodes, &path);
@@ -1809,7 +1820,7 @@ impl Session {
         let markup = text.starts_with('<').then(|| text.trim_end());
         let content = match (markup, self.own_line(&path, node.span.start)) {
             (Some(markup), Some(indent)) => self.on_own_lines(markup, indent, node.span.start),
-            _ => text,
+            _ => text.to_string(),
         };
         let open = self.text[..node.span.end - "/>".len()].trim_end().len();
         let splice = Splice {
@@ -1817,7 +1828,6 @@ impl Session {
             text: format!(">{content}</{tag}>"),
         };
         let index = path.pop().expect("path to a Node is never empty");
-        let first_new_id = self.next_id;
         let edit = edit::apply_kept(
             doc!(self),
             splice,
@@ -1826,10 +1836,8 @@ impl Session {
             Kept::Filled,
             &mut self.next_id,
         )?;
-        let filled = &edit.nodes[index - edit.run.range.start];
-        let selected = first_inserted(&filled.children, first_new_id).or(self.selected);
-        self.commit(edit, selected);
-        Ok(())
+        let filled = index - edit.run.range.start;
+        Ok((edit, filled))
     }
 
     /// `markup` between the tags of an Element that starts at `outer` and is
@@ -2505,6 +2513,10 @@ impl Session {
         parent_path: &[usize],
         gone: &Range<usize>,
     ) -> Result<bool, Refusal> {
+        // Nothing is in an Element of one tag yet.
+        if position == InsertPosition::Inside && self.self_closing(target)?.is_some() {
+            return Ok(false);
+        }
         let path = self.locate(target)?;
         let node = node_at(&self.nodes, &path);
         let (_, parent, old_range) = insert_position(node, path, position)?;
@@ -2529,6 +2541,21 @@ impl Session {
         blank_lines: &str,
         carried_old: &[Node],
     ) -> Result<Edit, Refusal> {
+        if let (InsertPosition::Inside, Some(path)) = (position, self.self_closing(target)?) {
+            let (mut edit, filled) = self.filled(path, &moved_text)?;
+            let children = &mut edit.nodes[filled].children;
+            if !edit::carry_over(carried_old, children, &mut self.next_id) {
+                return Err(doc!(self).others_changed());
+            }
+            // A text of only white space has nothing that `carry_over` knows
+            // it by.
+            if children.len() == carried_old.len() {
+                for (new, old) in children.iter_mut().zip(carried_old) {
+                    new.id = old.id;
+                }
+            }
+            return Ok(edit);
+        }
         let (offset, parent_path, index, mut placed) =
             self.placed_insert(target, position, moved_text.clone())?;
         // On a line of its own, `placed` has white space around the Nodes.
@@ -2956,10 +2983,10 @@ fn insert_position(
                     close_tag_name_span: Some(span),
                     ..
                 } => span.clone(),
-                NodeKind::Element {
-                    tag, empty: true, ..
-                } => {
-                    return Err(refusal(Reason::NothingInside(tag.clone())));
+                NodeKind::Element { empty: true, .. } => {
+                    return Err(refusal(Reason::Internal(
+                        "an Element of one tag gets an end tag first".into(),
+                    )));
                 }
                 // HTML lets its end tag out.
                 NodeKind::Element { .. } => {

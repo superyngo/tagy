@@ -89,7 +89,6 @@ pub enum Reason {
     OnlyMiscBesideRoot,
     TextBesideText,
     JoinsTexts,
-    NothingInside(String),
     AlwaysEmpty(String),
     InsideLeaf,
     ClosesNothingHere(String),
@@ -371,10 +370,6 @@ impl Reason {
             Self::JoinsTexts => both(
                 "this would join two texts into one",
                 "這會把兩段文字連成一段",
-            ),
-            Self::NothingInside(a) => both(
-                &format!("nothing can go inside <{a}/>; it would have to be <{a}></{a}>"),
-                &format!("<{a}/> 裡面不能放東西；要先寫成 <{a}></{a}>"),
             ),
             Self::AlwaysEmpty(a) => both(
                 &format!("nothing can go inside <{a}>"),

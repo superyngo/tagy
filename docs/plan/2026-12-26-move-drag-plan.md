@@ -196,6 +196,7 @@ refusals come from `dispatch`.
    on; trimming it glued `li` to `li`. After `six` is moved up, the line of `</ul>` keeps two spaces, as after a delete
    or cut. Blank lines are also left out beside text (mixed content) and under `xml:space="preserve"`.
 3. **Self-closing target.** Use `fill`'s `Kept::Filled` path, then `carry_over(old, filled.children)`. Check: row 9.
+   Done 2026-12-26: as planned; `fill` shares its edit with `MoveTo`.
 4. **Several rows and Filter.** `perform`: remove `MoveTo` from `OneNodeOnly`; `move_to` uses `targets`, keeps the
    selection; `EndFilterFirst` for `MoveTo`. Check: new tests; `siblings.rs` with a selection of two.
 5. **Markdown nesting** (C5). `markdown_nodes.rs` `move_markdown_to`. Approach open: find why `restructured` with an

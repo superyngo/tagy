@@ -169,6 +169,34 @@ fn an_empty_parent_gets_lines_of_its_own() {
 }
 
 #[test]
+fn an_element_of_one_tag_gets_an_end_tag() {
+    moved(
+        "x.xml",
+        "<r>\n  <m/>\n  <e/>\n</r>\n",
+        "m",
+        Inside,
+        "e",
+        "<r>\n  <e>\n    <m/>\n  </e>\n</r>\n",
+    );
+    moved(
+        "x.xml",
+        "<r>\n  <!--c-->\n  <m>\n    <x/>\n  </m> <!--t-->\n\n  <e k=\"1\" />\n</r>\n",
+        "m",
+        Inside,
+        "e k=\"1\"",
+        "<r>\n  <e k=\"1\">\n    <!--c-->\n    <m>\n      <x/>\n    </m> <!--t-->\n  </e>\n</r>\n",
+    );
+    moved(
+        "x.xml",
+        "<r><t>x</t><e/></r>",
+        "x",
+        Inside,
+        "e",
+        "<r><t></t><e>x</e></r>",
+    );
+}
+
+#[test]
 fn to_where_it_is_nothing_happens() {
     moved("x.xml", NESTED, "b", After, "m k=\"1\"", NESTED);
     moved("x.xml", NESTED, "b", Inside, "a", NESTED);
@@ -249,6 +277,11 @@ fn only_the_two_places_change() {
         for &target in &ids {
             for position in [Before, After, Inside] {
                 let mut session = open(text, "x.xml");
+                // An Element of one tag is written anew to hold something.
+                let one_tag = session.copy(target).is_ok_and(|t| t.ends_with("/>"));
+                if position == Inside && one_tag {
+                    continue;
+                }
                 if session
                     .dispatch(Intent::MoveTo(node, target, position))
                     .is_err()

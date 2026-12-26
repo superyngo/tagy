@@ -1159,11 +1159,11 @@ fn an_edit_of_the_first_last_or_only_child_can_be_undone() {
 fn a_refused_move_puts_the_node_back() {
     let mut session = load("<r>\n  <a>x</a>\n\n  <b>y</b>\n  <c/>\n</r>");
     open_all(&mut session);
-    let (x, y, c) = (id(&session, "x"), id(&session, "y"), id(&session, "c"));
-    let a = select(&mut session, "a");
+    let (x, y) = (id(&session, "x"), id(&session, "y"));
+    select(&mut session, "a");
     let before = state(&session);
-    for (moved, to, position) in [(a, c, Inside), (x, y, Before), (x, y, After)] {
-        let intent = Intent::MoveTo(moved, to, position);
+    for position in [Before, After] {
+        let intent = Intent::MoveTo(x, y, position);
         session.dispatch(intent).unwrap_err();
         assert_eq!(state(&session), before);
         assert!(!session.snapshot(0..0).can_undo);

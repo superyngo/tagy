@@ -126,7 +126,6 @@ fn all() -> Vec<Reason> {
         refused(xml, 1, paste("<zz>")),
         refused(xml, 1, paste("<zz><b></zz>")),
         refused(xml, 0, |id| Intent::MoveTo(id, root, After)),
-        refused(xml, 2, |id| Intent::MoveTo(id, empty, Inside)),
         refused(xml, 1, |id| Intent::RenameTag(id, String::new())),
         refused(xml, 1, |id| Intent::RenameTag(id, s("z z"))),
         refused(xml, 1, |id| Intent::SetAttribute(id, s("b"), s("'\""))),
