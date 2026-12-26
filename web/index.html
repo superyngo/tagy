@@ -11,8 +11,26 @@
     <link rel="stylesheet" href="app.css">
     <script>
     // The page's own code cannot tell that it never came. It replaces the text below when it runs.
+    // On the document: the `load` of an element does not come to the window.
+    document.addEventListener("load", (event) => {
+      if (event.target instanceof HTMLScriptElement) {
+        try {
+          sessionStorage.removeItem("retries");
+        } catch {}
+      }
+    }, true);
     addEventListener("error", (event) => {
-      if (event.target instanceof HTMLScriptElement) document.getElementById("failed").hidden = false;
+      if (!(event.target instanceof HTMLScriptElement)) return;
+      // While a new build is put on the server, its script may only not be there yet.
+      try {
+        const retries = Number(sessionStorage.getItem("retries"));
+        if (retries < 3) {
+          sessionStorage.setItem("retries", retries + 1);
+          setTimeout(() => location.reload(), 1000 * 2 ** retries);
+          return;
+        }
+      } catch {}
+      document.getElementById("failed").hidden = false;
     }, true);
     </script>
     <script type="module" src="app.js"></script>

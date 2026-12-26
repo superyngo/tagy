@@ -1,7 +1,7 @@
 // The built page in the installed Chrome and Firefox, with real keys and clicks.
 
 import assert from "node:assert/strict";
-import type { Browser, ElementHandle, Page } from "puppeteer-core";
+import type { Browser, ElementHandle, HTTPRequest, Page } from "puppeteer-core";
 import { serve } from "../serve.ts";
 import { BROWSERS, launch, type Name } from "./browsers.ts";
 
@@ -1388,21 +1388,38 @@ for (const name of Object.keys(BROWSERS) as Name[]) {
         await Promise.all([page.waitForNavigation(), click(page, "Reload")]);
         await page.waitForSelector("text/Try an example");
 
-        for (const broken of [/\/tagy_ffi-\w+\.wasm$/, /\/app-\w+\.js$/]) {
+        // A file that does not come, at the first `times` loads of the page; how many loads there were.
+        const without = async (broken: RegExp, times: number, told: () => Promise<unknown>) => {
           await forget(page);
           await page.setRequestInterception(true);
-          const refuse = (request: import("puppeteer-core").HTTPRequest) =>
-            broken.test(request.url()) ? request.respond({ status: 404, body: "" }) : request.continue();
+          let loads = 0;
+          const refuse = (request: HTTPRequest) => {
+            if (request.isNavigationRequest()) loads++;
+            return loads <= times && broken.test(request.url())
+              ? request.respond({ status: 404, body: "" })
+              : request.continue();
+          };
           page.on("request", refuse);
           await page.goto(url);
-          await page.waitForFunction(() => {
+          await told();
+          page.off("request", refuse);
+          await page.setRequestInterception(false);
+          return loads;
+        };
+        const told = () =>
+          page.waitForFunction(() => {
             const failed = document.getElementById("failed");
             return document.querySelector("dialog")?.textContent?.includes("tagy has stopped") ||
               (failed && !failed.hidden);
           });
-          page.off("request", refuse);
-          await page.setRequestInterception(false);
-        }
+        await without(/\/tagy_ffi-\w+\.wasm$/, Infinity, told);
+        // The script is asked for again: once is enough here, and after 3 more times the page gives up.
+        const script = /\/app-\w+\.js$/;
+        const came = () => page.waitForSelector("text/Try an example");
+        assert.equal(await without(script, 1, came), 2);
+        // The count starts again once the script has run.
+        await page.waitForFunction(() => sessionStorage.getItem("retries") === null);
+        assert.equal(await without(script, Infinity, told), 4);
         await page.close();
       });
 

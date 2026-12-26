@@ -4,6 +4,7 @@
 
 ### 2026-12-26
 
+- fix(web): the page loads again by itself when its script does not come (O67)
 - test: the scripts find and use an Element of the page at once (O72)
 - docs: the owner's phone opens `.md` files on the public page (O64)
 - docs: record the accepted times of Markdown, and the check on a phone that is left (O64)

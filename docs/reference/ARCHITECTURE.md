@@ -382,6 +382,8 @@ Uses only the public **Session** interface and keeps no copy of document state.
   so the files of two builds never mix. The files of older builds are removed last. `CORE` (the name of the core),
   `FILES` (the file names that open, by type, from the core) and `BUILD` (date and commit, `+` for changes after it) are
   put into the script.
+  When `app.js` does not come, as during a change of builds, the script written in `index.html` loads the page
+  again after 1, 2 and 4 seconds; only then does the page say that it could not be loaded.
 - `dist/_headers`: what is sent with every file, written by `build.ts` in the form Cloudflare reads. Its policy
   lets the page load from and send to its own server only. Firefox reports each refusal as an error of the
   page, so the tests notice when the page needs something that is not allowed.
