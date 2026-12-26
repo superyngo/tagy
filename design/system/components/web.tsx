@@ -149,3 +149,33 @@ export function StartPanel(props: { dropping?: boolean; children: Child }): Mark
     </div>
   );
 }
+
+/// Where a dragged Node would land, shown on the row under the pointer: a line above or below it that
+/// starts at the depth the Node would get, or a frame for "inside". The child is one `TreeRow`.
+export function DropRow(
+  props: { drop: "before" | "after" | "inside"; depth?: number; children: Child },
+): Markup {
+  if (props.drop === "inside") {
+    return <div class="rounded-control bg-hover outline-2 -outline-offset-2 outline-accent">{props.children}</div>;
+  }
+  return (
+    <div class="relative">
+      {props.children}
+      <span
+        class={`absolute right-1 h-0.5 bg-accent ${props.drop === "before" ? "-top-px" : "-bottom-px"}`}
+        style={`left:${(props.depth ?? 0) * 12 + 4}px`}
+      >
+        <span class="absolute -top-0.5 -left-1 size-1.5 rounded-full border border-accent bg-panel" />
+      </span>
+    </div>
+  );
+}
+
+/// What is being dragged, beside the pointer: the label of the Node, or how many there are.
+export function DragChip(props: { label: string }): Markup {
+  return (
+    <span class="inline-block max-w-48 truncate rounded-control border border-border bg-surface px-1.5 font-mono text-label text-text shadow-menu">
+      {props.label}
+    </span>
+  );
+}

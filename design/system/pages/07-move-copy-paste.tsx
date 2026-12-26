@@ -44,11 +44,11 @@ export default function MoveCopyPaste(): Markup {
   return (
     <Page
       title="Move, copy, and paste"
-      subtitle="Move reorders a Node among siblings or into another parent, keeping its indentation and comments. Copy, cut, and paste add no new figures here: a refused paste is the same Refusal already shown for Insert, and a pasted Node is a plain new row like any other."
+      subtitle="Move reorders a Node among siblings or puts it into another parent; its comments go with it. Copy, cut, and paste add no new figures here: a refused paste is the same Refusal already shown for Insert, and a pasted Node is a plain new row like any other."
     >
       <Section
         title="Move"
-        description="Acts on the Node's Extent: its leading comments and Trailing blank lines move with it."
+        description="Acts on the Node's Extent: its leading comments, Trailing comment and Trailing blank lines move with it. As a last child it takes no blank lines along."
       >
         <Row columns={2}>
           <Figure title="Reorder among siblings" caption="Swaps with the neighbouring sibling.">

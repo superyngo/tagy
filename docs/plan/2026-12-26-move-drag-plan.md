@@ -1,7 +1,6 @@
 # tagy-core M36: Move sets its IDs itself, and drag a Node into another parent
 
-Status: In progress; approved by the owner 2026-12-26, with choice A in C1 to C5. Task 8 waits for the owner's
-review of the design page
+Status: In progress; approved by the owner 2026-12-26, with choice A in C1 to C5, and the design page the same day
 
 **Goal:** `Move` no longer guesses which **Node** is which (BACKLOG O50), and on the web page a **Node** can be dragged into
 another parent and looks hand-written there (O66).
@@ -210,6 +209,8 @@ refusals come from `dispatch`.
 6. **Design page.** `design/system/pages/15-drag.tsx` (states: before, inside, after, level choice, several, refused,
    edge scroll, phone if C2/C3 B); fix the stale "Move" text in `07-move-copy-paste.tsx`. `deno task check`, `build`,
    `shot`. **Owner reviews before task 8.**
+   Done 2026-12-26: the owner approved the page, with one addition: a comment that goes along has the colour of the
+   selection too, but lighter. So the host also needs the rows that go (task 8).
 7. **`drop_at`** in core, `tagy-ffi`, `types.ts`. Check: `tests/` cases per zone, `core_test.ts`.
    Done 2026-12-26: `Session::drop_at` in `session/drag.rs`, `dropAt` in JavaScript:
    `dropAt(moved, row, zone, depth): DropPlace | Refusal | null`, with `DropPlace`

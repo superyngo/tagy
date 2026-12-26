@@ -70,14 +70,15 @@ export function Breadcrumb(props: { path: string[] }): Markup {
   );
 }
 
-export type RowState = "default" | "selected" | "dimmed" | "subtle";
+export type RowState = "default" | "selected" | "dimmed" | "subtle" | "along";
 
 const INDENT = ["pl-1", "pl-4", "pl-7", "pl-10", "pl-13"] as const;
 const DISCLOSURE = { expanded: "▾", collapsed: "▸" } as const;
 
 /// One Document tree View row: indent by depth, optional disclosure triangle (Elements with
 /// children only), CDATA marker, severity mark, one line of label text. `preview` is the start of the text
-/// inside a closed Element of Markdown. `menu` shows the ⋮ button.
+/// inside a closed Element of Markdown. `menu` shows the ⋮ button. "along" is a comment that goes with the
+/// Node that is dragged.
 export function TreeRow(
   props: {
     depth: number;
@@ -90,8 +91,12 @@ export function TreeRow(
     menu?: boolean;
   },
 ): Markup {
-  const background = props.state === "selected" ? "bg-selected" : "";
-  const color = props.state === "dimmed" ? "text-dim" : props.state === "subtle" ? "text-muted" : "text-text";
+  const background = props.state === "selected" ? "bg-selected" : props.state === "along" ? "bg-selected/50" : "";
+  const color = props.state === "dimmed" || props.state === "along"
+    ? "text-dim"
+    : props.state === "subtle"
+    ? "text-muted"
+    : "text-text";
   return (
     <div
       class={`flex h-5 items-center gap-1 rounded-control pr-1 text-body ${
