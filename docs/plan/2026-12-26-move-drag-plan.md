@@ -191,6 +191,10 @@ refusals come from `dispatch`.
 2. **`MoveTo` XML/HTML.** The trial, cleaned: no-op check without the dummy `"<x/>"` call, no `text_before` clone and
    the now dead "moved to where it was" block, delete `carry_moved_ids`, HTML trailing white space. Update the 9 tests.
    Check: table rows 1-8, 10-17 as tests in `intents.rs`, plus the HTML `six` case.
+   Done 2026-12-26, with `tests/move_to.rs`. Two differences. The moved text is not trimmed in `move_to`:
+   `placed_insert` trims it where it gives a line of its own, and `apply_placed` lets an element without an end tag run
+   on; trimming it glued `li` to `li`. After `six` is moved up, the line of `</ul>` keeps two spaces, as after a delete
+   or cut. Blank lines are also left out beside text (mixed content) and under `xml:space="preserve"`.
 3. **Self-closing target.** Use `fill`'s `Kept::Filled` path, then `carry_over(old, filled.children)`. Check: row 9.
 4. **Several rows and Filter.** `perform`: remove `MoveTo` from `OneNodeOnly`; `move_to` uses `targets`, keeps the
    selection; `EndFilterFirst` for `MoveTo`. Check: new tests; `siblings.rs` with a selection of two.

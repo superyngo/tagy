@@ -4,6 +4,7 @@
 
 ### 2026-12-26
 
+- fix(core): a moved Node gets its own line and indentation, and leaves comments with their Nodes (O66)
 - refactor(core): Move gives every Node its ID by where it lands (O50)
 - docs: plan the mouse in the terminal, and the drag of a Node on the web page (O37, O38, O50, O66)
 - perf(tui): a key far into a long line of Chinese or Japanese is fast (O52)

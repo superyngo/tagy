@@ -1044,6 +1044,72 @@ pub(crate) fn apply_swapped(
     })
 }
 
+/// The second half of `MoveTo`: `splice` puts the moved Nodes `old` in before
+/// the child `index`, and `markup` is where they are in the new text. They
+/// keep their ids, subtrees included, though lines inside them may have moved
+/// sideways; so do the Nodes around.
+pub(crate) fn apply_placed(
+    doc: Doc,
+    splice: Splice,
+    markup: Range<usize>,
+    parent_path: &[usize],
+    index: usize,
+    old: &[Node],
+    next_id: &mut u32,
+) -> Result<Edit, Refusal> {
+    let siblings = children_at(doc.nodes, parent_path);
+    let mut run = run_beside(siblings, parent_path, &(index..index));
+    // White space on either side may grow.
+    if !parent_path.is_empty() {
+        run.range.start = run.range.start.min(index.saturating_sub(1));
+        run.range.end = run.range.end.max((index + 1).min(siblings.len()));
+    }
+    let splices = vec![splice];
+    let mut new = parse_run(doc, &run, &splices)?;
+    // What was moved has to begin and end as Nodes of its own.
+    let first = new.iter().position(|node| node.span.start == markup.start);
+    let first = first.ok_or_else(joins_texts)?;
+    let end = first
+        + new[first..]
+            .iter()
+            .take_while(|node| node.span.start < markup.end)
+            .count();
+    // An HTML Element without an end tag goes on to what comes next.
+    let runs_on = |node: &Node| {
+        matches!(
+            node.kind,
+            NodeKind::Element {
+                close_tag_name_span: None,
+                empty: false,
+                ..
+            }
+        )
+    };
+    let ends = new[first..end].last().is_some_and(|last| {
+        last.span.end == markup.end || last.span.end > markup.end && runs_on(last)
+    });
+    if !ends || end - first != old.len() {
+        return Err(joins_texts());
+    }
+    let before = &siblings[run.range.start..index];
+    let after = &siblings[index..run.range.end];
+    let same = carry_over(before, &mut new[..first], next_id)
+        && carry_over(old, &mut new[first..end], next_id)
+        && carry_over(after, &mut new[end..], next_id);
+    if !same {
+        return Err(doc.others_changed());
+    }
+    // A text of only white space has nothing that `carry_over` knows it by.
+    for (new, old) in new[first..end].iter_mut().zip(old) {
+        new.id = old.id;
+    }
+    Ok(Edit {
+        run,
+        splices,
+        nodes: new,
+    })
+}
+
 /// Where the Nodes that [`apply_kept`] replaces are after it.
 #[derive(Debug, Clone, Copy)]
 pub(crate) enum Kept {
@@ -1656,23 +1722,6 @@ fn carry_ids(old: &Node, new: &Node) -> Result<Node, String> {
         children,
         span: new.span.clone(),
     })
-}
-
-/// Gives `nodes[start..]` the ids of `old`, whole subtrees included, one Node
-/// each: moved Nodes keep their identity (§Node identity), also where
-/// [`splice`] took them for new. The caller knows where they landed. `Err`
-/// if they are not the same Nodes by content — not expected, since their
-/// text was moved as it was.
-pub(crate) fn carry_moved_ids(
-    nodes: &mut [Node],
-    start: usize,
-    old: &[Node],
-) -> Result<(), String> {
-    for (offset, o) in old.iter().enumerate() {
-        let node = nodes.get_mut(start + offset).ok_or("it is gone")?;
-        *node = carry_ids(o, node)?;
-    }
-    Ok(())
 }
 
 /// Assigns `n`, and every Node in its subtree, a never-before-used id from

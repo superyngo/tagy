@@ -1842,6 +1842,24 @@ impl Session {
         format!("{eol}{inner}{markup}{eol}{indent}")
     }
 
+    /// The index among `siblings` that an insert at `position` goes to:
+    /// `index` is where `insert_position` says, and no Node is put between
+    /// another and its **Extent**.
+    fn placed_index(&self, siblings: &[Node], index: usize, position: InsertPosition) -> usize {
+        match position {
+            InsertPosition::Before => edit::widen_for_leading_comments(siblings, &self.text, index),
+            // A comment on the same line stays with the target, also with a
+            // space between them.
+            InsertPosition::After => {
+                edit::trailing_comment_of(siblings, index - 1, &self.text).unwrap_or(index - 1) + 1
+            }
+            InsertPosition::Inside => siblings
+                .iter()
+                .rposition(|n| !edit::is_hidden_whitespace(n))
+                .map_or(0, |last| last + 1),
+        }
+    }
+
     /// Where an inserted `text` goes, as an offset, a parent path and an
     /// index, and `text` with its line break and indentation. Markup next
     /// to a Node that starts its own line gets a line of its own, indented
@@ -1864,7 +1882,7 @@ impl Session {
         // The Node to line up with, and the one to come after.
         let (beside, last) = match position {
             InsertPosition::Before => {
-                let start = edit::widen_for_leading_comments(siblings, &self.text, index);
+                let start = self.placed_index(siblings, index, position);
                 let text = match (markup, self.own_line(&parent_path, offset)) {
                     (Some(markup), Some(indent)) => {
                         format!("{}{eol}{indent}", fitted(markup, indent, self.format))
@@ -1873,18 +1891,9 @@ impl Session {
                 };
                 return Ok((siblings[start].span.start, parent_path, start, text));
             }
-            InsertPosition::After => {
-                let target = index - 1;
-                // A comment on the same line stays with the target, also
-                // with a space between them.
-                let last = edit::trailing_comment_of(siblings, target, &self.text);
-                (target, last.unwrap_or(target))
-            }
+            InsertPosition::After => (index - 1, self.placed_index(siblings, index, position) - 1),
             InsertPosition::Inside => {
-                let Some(last) = siblings
-                    .iter()
-                    .rposition(|n| !edit::is_hidden_whitespace(n))
-                else {
+                let Some(last) = self.placed_index(siblings, index, position).checked_sub(1) else {
                     let (Some(markup), Some(indent)) =
                         (markup, self.own_line(&parent_path, node.span.start))
                     else {
@@ -2389,34 +2398,21 @@ impl Session {
         Ok(())
     }
 
-    /// `MoveTo`: repositions `moved` before, after, or inside `target` —
-    /// anywhere in the tree, not just a same-parent swap (§Move, copy, and
-    /// paste, story 53, M11). Two sequential internal edits instead of a
-    /// new dual-parent `splice` shape: `delete_node`'s own removal
-    /// mechanism (Node-only, no Extent — `Move`'s own Extent-awareness is
-    /// not yet covered, see the M11 plan's "Not in M11"), then
-    /// `insert_position`/`apply_structural` again for the placement,
-    /// re-locating `target` by id against the post-removal tree first (so
-    /// a same-parent move to a non-adjacent position falls out of this for
-    /// free, with no index bookkeeping by hand). `insert_position`'s own
-    /// default path gives the newly spliced-in subtree(s) fresh ids, same
-    /// as a plain `InsertNode`; `edit::carry_moved_ids` swaps those for
-    /// the carried Node(s)' own old ones (§Node identity) at the known
-    /// destination position. The second edit is worked out on the document
-    /// the first one leaves; when it is refused, the first is taken back.
+    /// `MoveTo`: puts `moved` before, after, or inside `target`, anywhere in
+    /// the tree (story 53). It is taken out as `DeleteNode` takes it, with its
+    /// **Extent** and its lines, and put in as `InsertNode` puts markup in, on
+    /// a line of its own with the indentation of its new place (story 54).
+    /// Every Node keeps its id. Its **Trailing blank lines** go along, unless
+    /// it becomes the last child there.
     ///
-    /// M12 grows the removal step with a best-effort carry of `moved`'s
-    /// own **Trailing blank lines**; M13 grows it again with `moved`'s own
-    /// leading comments, always carried (no collision check needed — see
-    /// the M13 plan's "Why always carried"), each keeping its own id via
-    /// the same `carry_moved_ids` call, now generalized to a Node range.
+    /// Two edits, one undo step: the second is worked out on the document the
+    /// first one leaves, and when it is refused, the first is taken back. To
+    /// where `moved` is already, nothing is done.
     ///
-    /// Refused when `moved` or `target` doesn't exist, when they are the
-    /// same Node, when `target` is `moved` itself or one of its own
-    /// descendants (would move a Node into itself), when `moved` is a
-    /// document's only root Element (same guard `delete_node` has), or
-    /// when `Inside` targets a Leaf node or a self-closing Element (same
-    /// guard `insert_position`/`InsertNode` has).
+    /// Refused when `moved` or `target` doesn't exist, when they are the same
+    /// Node, when `target` is inside `moved`, when `moved` is the only root
+    /// Element, when nothing can be inside `target`, and when the text would
+    /// not read as the same Nodes there.
     fn move_to(
         &mut self,
         moved: NodeId,
@@ -2429,7 +2425,6 @@ impl Session {
         let moved_path = self.locate(moved)?;
         let target_path_before = self.locate(target)?;
         let moved_node = node_at(&self.nodes, &moved_path);
-        let moved_span = moved_node.span.clone();
         if target_path_before.starts_with(moved_path.as_slice()) {
             return Err(refusal(Reason::MoveIntoItself));
         }
@@ -2461,38 +2456,17 @@ impl Session {
             }
         }
 
+        let Extent { gone, text, span } = self.extent(&src_parent_path, src_index..src_index + 1);
+        if self.is_there(target, position, &src_parent_path, &gone)? {
+            return Ok(());
+        }
         let siblings = children_at(&self.nodes, &src_parent_path);
-        let leading_start = edit::widen_for_leading_comments(siblings, &self.text, src_index);
-
-        // M19: sweep forward over the moved Node's own Trailing comment,
-        // if any, before M12's own Trailing-blank-lines sweep below — so
-        // that sweep, when it runs, starts from the swallowed comment's
-        // own index instead (mirrors M18's `delete_node` composition).
-        let (comment_end, after_comment_index) =
-            edit::widen_for_trailing_comment(siblings, &self.text, src_index, moved_span.end);
-        let (widened_end, _) = edit::widen_for_trailing_blank(
-            siblings,
-            &self.text,
-            after_comment_index - 1,
-            comment_end,
-        );
-        let splice_start = siblings[leading_start].span.start;
-
-        // Leading comments (§Extent's leading comments, M13) and the
-        // moved Node's own Trailing comment (M19): always carried — a
-        // Comment's own markup delimiter can't merge with adjacent Text,
-        // so (unlike the Trailing blank-line run below) no collision is
-        // possible and no drop path is needed. `carried_old` therefore
-        // reaches `after_comment_index`, one slot past the moved Node
-        // when a Trailing comment was swallowed above.
-        let carried_old: Vec<Node> = siblings[leading_start..after_comment_index].to_vec();
-        let moved_text = self.text[splice_start..comment_end].to_string();
-        let blank_lines = self.text[comment_end..widened_end].to_string();
-
-        let gone = leading_start..after_comment_index;
+        let carried_old: Vec<Node> = siblings[gone.clone()].to_vec();
+        let moved_text = self.text[text.clone()].to_string();
+        let blank_lines = self.text[text.end..span.end].to_string();
         let removal = edit::apply_structural(
             doc!(self),
-            splice_start..widened_end,
+            self.removable(&src_parent_path, span),
             String::new(),
             &src_parent_path,
             gone.clone(),
@@ -2506,7 +2480,6 @@ impl Session {
         if self.filter().is_some() {
             self.search.kept.insert(moved);
         }
-        let text_before = self.text.clone();
         let removed = Part::make(&mut self.text, &mut self.nodes, &self.search, removal);
         let placement =
             match self.place_moved(target, position, moved_text, &blank_lines, &carried_old) {
@@ -2519,18 +2492,31 @@ impl Session {
             };
         let placed = Part::make(&mut self.text, &mut self.nodes, &self.search, placement);
 
-        // Moved to where it was is no step, unless ids changed places.
-        let mut changed = true;
-        if self.text == text_before {
-            let ids = edit::document_order_ids(&self.nodes);
-            placed.undo(&mut self.text, &mut self.nodes, &self.search, self.format);
-            removed.undo(&mut self.text, &mut self.nodes, &self.search, self.format);
-            changed = edit::document_order_ids(&self.nodes) != ids;
-            removed.redo(&mut self.text, &mut self.nodes, &self.search, self.format);
-            placed.redo(&mut self.text, &mut self.nodes, &self.search, self.format);
-        }
-        self.finish(vec![removed, placed], changed, selected);
+        self.finish(vec![removed, placed], true, selected);
         Ok(())
+    }
+
+    /// Whether the siblings `gone` at `parent_path` would be put where they
+    /// are: nothing but hidden white space is between them and the place.
+    fn is_there(
+        &self,
+        target: NodeId,
+        position: InsertPosition,
+        parent_path: &[usize],
+        gone: &Range<usize>,
+    ) -> Result<bool, Refusal> {
+        let path = self.locate(target)?;
+        let node = node_at(&self.nodes, &path);
+        let (_, parent, old_range) = insert_position(node, path, position)?;
+        if parent != parent_path {
+            return Ok(false);
+        }
+        let siblings = children_at(&self.nodes, parent_path);
+        let at = self.placed_index(siblings, old_range.start, position);
+        let between = at.min(gone.start)..at.max(gone.end);
+        Ok(between
+            .filter(|i| !gone.contains(i))
+            .all(|i| edit::is_hidden_whitespace(&siblings[i])))
     }
 
     /// The second half of `MoveTo`: puts what the first took out before,
@@ -2543,43 +2529,52 @@ impl Session {
         blank_lines: &str,
         carried_old: &[Node],
     ) -> Result<Edit, Refusal> {
-        let target_path = edit::locate(&self.nodes, target).ok_or_else(|| {
-            refusal(Reason::Internal(
-                "the move target was lost by removing the moved Node".into(),
-            ))
-        })?;
-        let target_node = node_at(&self.nodes, &target_path);
-        let (offset, dest_parent_path, dest_old_range) =
-            insert_position(target_node, target_path, position)?;
-        let dest_index = dest_old_range.start;
-
-        // Best-effort Extent carry (§Extent's Trailing blank lines, M12):
-        // a run was swallowed from the source above; reproduce it right
-        // after the moved Node (and its own Trailing comment, M19) at
-        // the destination too, unless that would collide with hidden
-        // whitespace already sitting there (the common `After` case
-        // where the target isn't the last child) — a collision is
-        // dropped, not refused, same convention M7/M11 use for their own
-        // hidden-whitespace edge cases.
-        let dest_siblings = children_at(&self.nodes, &dest_parent_path);
-        let collides = matches!(
-            dest_siblings.get(dest_old_range.end),
-            Some(ws) if edit::is_hidden_whitespace(ws)
-        );
-        let blank_lines = if collides { "" } else { blank_lines };
-
-        let mut edit = edit::apply_structural(
+        let (offset, parent_path, index, mut placed) =
+            self.placed_insert(target, position, moved_text.clone())?;
+        // On a line of its own, `placed` has white space around the Nodes.
+        let as_is = placed == moved_text;
+        let lead = match as_is {
+            true => 0,
+            false => placed.len() - placed.trim_start().len(),
+        };
+        let start = offset + lead;
+        let end = start
+            + match as_is {
+                true => placed.len(),
+                false => placed.trim().len(),
+            };
+        // Blank lines go along, but not to stand before an end tag, nor
+        // where white space is content.
+        let siblings = children_at(&self.nodes, &parent_path);
+        let is_text = |node: &Node| {
+            matches!(&node.kind, NodeKind::Leaf(LeafKind::Text { content, .. })
+                if !content.trim().is_empty())
+        };
+        if !siblings[index..].iter().all(edit::is_hidden_whitespace)
+            && !siblings.iter().any(is_text)
+            && !edit::preserves_space(&self.nodes, &parent_path)
+        {
+            // An HTML Element without an end tag holds its blank lines
+            // itself, and only on a line of its own they were trimmed off.
+            if !as_is {
+                let tail = &moved_text[moved_text.trim_end().len()..];
+                let held = &tail[..edit::trailing_blank_run_len(tail)];
+                placed.insert_str(end - offset, held);
+            }
+            placed.insert_str(end - offset, blank_lines);
+        }
+        edit::apply_placed(
             doc!(self),
-            offset..offset,
-            format!("{moved_text}{blank_lines}"),
-            &dest_parent_path,
-            dest_old_range,
+            Splice {
+                range: offset..offset,
+                text: placed,
+            },
+            start..end,
+            &parent_path,
+            index,
+            carried_old,
             &mut self.next_id,
-        )?;
-        let start = dest_index - edit.run.range.start;
-        edit::carry_moved_ids(&mut edit.nodes, start, carried_old)
-            .map_err(|_| doc!(self).others_changed())?;
-        Ok(edit)
+        )
     }
 
     /// Windowed View rows, the total row count, and the selection (§The

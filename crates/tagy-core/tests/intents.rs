@@ -1554,10 +1554,10 @@ fn move_to_refuses_a_nonexistent_target_id() {
     assert_eq!(session.serialize(), "<root><a/></root>");
 }
 
-// --- MoveTo Extent: Trailing blank lines (M12) -----------------------------
+// --- MoveTo Extent: Trailing blank lines (M12, M36) -----------------------------
 
 #[test]
-fn move_to_after_carries_the_moved_nodes_trailing_blank_run_when_nothing_follows_the_target() {
+fn move_to_the_last_child_leaves_the_trailing_blank_run_out() {
     let text = "<root><p><m/>\n\n\n  <n/></p><q><y/></q></root>".to_string();
     let mut session = Session::load(&text, "x.xml").unwrap();
     let root_id = row_id(&session, "root");
@@ -1571,13 +1571,10 @@ fn move_to_after_carries_the_moved_nodes_trailing_blank_run_when_nothing_follows
         .dispatch(Intent::MoveTo(m_id, y_id, InsertPosition::After))
         .unwrap();
 
-    // m's own blank-line run (the first two of its three newlines, the
-    // same `trailing_blank_run_len` swallow M9 already locks in) goes with
-    // it to the new position, right after m, not left behind at the old
-    // one — y is q's only child, so nothing there to collide with.
+    // Blank lines do not go to stand before an end tag (M36).
     assert_eq!(
         session.serialize(),
-        "<root><p>\n  <n/></p><q><y/><m/>\n\n</q></root>"
+        "<root><p>\n  <n/></p><q><y/><m/></q></root>"
     );
     assert_eq!(row_id(&session, "root"), root_id);
     assert_eq!(row_id(&session, "p"), p_id);
@@ -1588,8 +1585,7 @@ fn move_to_after_carries_the_moved_nodes_trailing_blank_run_when_nothing_follows
 }
 
 #[test]
-fn move_to_after_drops_the_trailing_blank_run_instead_of_refusing_when_the_target_is_not_the_last_child(
-) {
+fn move_to_before_a_node_takes_the_trailing_blank_run_along() {
     let text = "<root><p><m/>\n\n\n  <n/></p><q><y/>\n  <z/></q></root>".to_string();
     let mut session = Session::load(&text, "x.xml").unwrap();
     let m_id = row_id(&session, "m");
@@ -1601,14 +1597,10 @@ fn move_to_after_drops_the_trailing_blank_run_instead_of_refusing_when_the_targe
         .dispatch(Intent::MoveTo(m_id, y_id, InsertPosition::After))
         .unwrap();
 
-    // The destination already has its own hidden-whitespace separator
-    // right after y (before z) — carrying m's run there would merge the
-    // two on reparse, so it is dropped instead of refusing the move: m
-    // still lands exactly where asked, every other Node's own separator
-    // untouched.
+    // A Node follows there, so m's blank lines go along (M36).
     assert_eq!(
         session.serialize(),
-        "<root><p>\n  <n/></p><q><y/><m/>\n  <z/></q></root>"
+        "<root><p>\n  <n/></p><q><y/><m/>\n\n\n  <z/></q></root>"
     );
     assert_eq!(row_id(&session, "m"), m_id);
     assert_eq!(row_id(&session, "n"), n_id);
@@ -1638,7 +1630,7 @@ fn move_to_before_carries_the_moved_nodes_trailing_blank_run() {
 }
 
 #[test]
-fn move_to_inside_carries_the_moved_nodes_trailing_blank_run() {
+fn move_to_inside_leaves_the_trailing_blank_run_out() {
     let text = "<root><p><m/>\n\n\n  <n/></p><q><y><z/></y></q></root>".to_string();
     let mut session = Session::load(&text, "x.xml").unwrap();
     let m_id = row_id(&session, "m");
@@ -1652,7 +1644,7 @@ fn move_to_inside_carries_the_moved_nodes_trailing_blank_run() {
 
     assert_eq!(
         session.serialize(),
-        "<root><p>\n  <n/></p><q><y><z/><m/>\n\n</y></q></root>"
+        "<root><p>\n  <n/></p><q><y><z/><m/></y></q></root>"
     );
     assert_eq!(row_id(&session, "m"), m_id);
     assert_eq!(row_id(&session, "n"), n_id);
@@ -1750,7 +1742,7 @@ fn move_to_carries_a_stack_of_two_leading_comments_keeping_both_their_own_ids() 
 }
 
 #[test]
-fn move_to_carries_both_a_leading_comment_and_a_trailing_blank_run_together() {
+fn move_to_takes_the_leading_comment_and_leaves_no_line_behind() {
     let text = "<root><p>\n  <!-- c -->\n  <m/>\n\n\n  <n/></p><q><y/></q></root>".to_string();
     let mut session = Session::load(&text, "x.xml").unwrap();
     let c_id = row_id(&session, " c ");
@@ -1762,16 +1754,11 @@ fn move_to_carries_both_a_leading_comment_and_a_trailing_blank_run_together() {
         .dispatch(Intent::MoveTo(m_id, y_id, InsertPosition::After))
         .unwrap();
 
-    // The leading comment (always carried, M13) and the trailing
-    // blank-line run (best-effort carried, M12 — no collision here, y is
-    // q's only child) both travel with m to the new site; n is left
-    // behind in p with its own separator correctly shortened, same as
-    // M9's own delete test already locks in. The comment now sits
-    // directly after y with no separator, so it is y's own Trailing
-    // comment (M17) and has no row of its own any more.
+    // The comment goes with m; into a line it goes as it is, so it is then y's
+    // Trailing comment, as after a paste.
     assert_eq!(
         session.serialize(),
-        "<root><p>\n  \n  <n/></p><q><y/><!-- c -->\n  <m/>\n\n</q></root>"
+        "<root><p>\n  <n/></p><q><y/><!-- c -->\n  <m/></q></root>"
     );
     assert_eq!(session.copy(c_id).unwrap(), "<!-- c -->");
     assert_eq!(session.trailing_comment(y_id), Some(" c ".to_string()));
@@ -1911,7 +1898,7 @@ fn move_to_inside_carries_the_moved_nodes_direct_trailing_comment() {
 }
 
 #[test]
-fn move_to_carries_a_trailing_comment_and_a_trailing_blank_run_after_it_together() {
+fn move_to_the_last_child_takes_the_trailing_comment_but_no_blank_run() {
     let text = "<root><p><m/><!-- c -->\n\n\n  <n/></p><q><y/></q></root>".to_string();
     let mut session = Session::load(&text, "x.xml").unwrap();
     let m_id = row_id(&session, "m");
@@ -1922,14 +1909,10 @@ fn move_to_carries_a_trailing_comment_and_a_trailing_blank_run_after_it_together
         .dispatch(Intent::MoveTo(m_id, y_id, InsertPosition::After))
         .unwrap();
 
-    // The Trailing comment (always carried, M19) and the blank-line run
-    // right after it (best-effort carried, M12 — no collision here, y is
-    // q's only child) both travel with m, in Extent's own order (Node,
-    // Trailing comment, Trailing blank lines) — mirroring M18's
-    // `delete_node` composition on the MoveTo side.
+    // The comment is m's; the blank lines would stand before an end tag.
     assert_eq!(
         session.serialize(),
-        "<root><p>\n  <n/></p><q><y/><m/><!-- c -->\n\n</q></root>"
+        "<root><p>\n  <n/></p><q><y/><m/><!-- c --></q></root>"
     );
     assert_eq!(session.trailing_comment(m_id), Some(" c ".to_string()));
     assert_eq!(row_id(&session, "m"), m_id);
@@ -1938,7 +1921,7 @@ fn move_to_carries_a_trailing_comment_and_a_trailing_blank_run_after_it_together
 }
 
 #[test]
-fn move_to_after_keeps_the_trailing_comment_but_drops_the_blank_run_on_collision() {
+fn move_to_takes_the_trailing_comment_and_the_blank_run_before_a_node() {
     let text = "<root><p><m/><!-- c -->\n\n\n  <n/></p><q><y/>\n  <z/></q></root>".to_string();
     let mut session = Session::load(&text, "x.xml").unwrap();
     let m_id = row_id(&session, "m");
@@ -1950,14 +1933,10 @@ fn move_to_after_keeps_the_trailing_comment_but_drops_the_blank_run_on_collision
         .dispatch(Intent::MoveTo(m_id, y_id, InsertPosition::After))
         .unwrap();
 
-    // The destination already has its own hidden-whitespace separator
-    // right after y (before z) — carrying m's blank-line run there would
-    // merge the two on reparse, so (same M12 convention) only the run is
-    // dropped; the always-carried Trailing comment, markup-delimited and
-    // never at merge risk, is untouched.
+    // Both go along, in Extent's order (M36).
     assert_eq!(
         session.serialize(),
-        "<root><p>\n  <n/></p><q><y/><m/><!-- c -->\n  <z/></q></root>"
+        "<root><p>\n  <n/></p><q><y/><m/><!-- c -->\n\n\n  <z/></q></root>"
     );
     assert_eq!(session.trailing_comment(m_id), Some(" c ".to_string()));
     assert_eq!(row_id(&session, "m"), m_id);
@@ -1967,7 +1946,7 @@ fn move_to_after_keeps_the_trailing_comment_but_drops_the_blank_run_on_collision
 }
 
 #[test]
-fn move_to_with_no_trailing_comment_behaves_exactly_as_m12() {
+fn move_to_with_no_trailing_comment_takes_nothing_else_along() {
     let text = "<root><p><m/>\n\n\n  <n/></p><q><y/></q></root>".to_string();
     let mut session = Session::load(&text, "x.xml").unwrap();
     let m_id = row_id(&session, "m");
@@ -1978,12 +1957,9 @@ fn move_to_with_no_trailing_comment_behaves_exactly_as_m12() {
         .dispatch(Intent::MoveTo(m_id, y_id, InsertPosition::After))
         .unwrap();
 
-    // m's next sibling is Text (the blank-line run), not a Comment —
-    // `widen_for_trailing_comment` swallows nothing, same as if M19 were
-    // never added: only the blank-line run is carried, same as M12.
     assert_eq!(
         session.serialize(),
-        "<root><p>\n  <n/></p><q><y/><m/>\n\n</q></root>"
+        "<root><p>\n  <n/></p><q><y/><m/></q></root>"
     );
     assert_eq!(row_id(&session, "m"), m_id);
     assert_eq!(row_id(&session, "n"), n_id);

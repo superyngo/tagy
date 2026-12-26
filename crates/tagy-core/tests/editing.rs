@@ -448,10 +448,7 @@ fn a_node_leaves_the_trailing_comment_of_the_node_above_alone() {
         ),
         (|s| Intent::Move(id(s, "a"), MoveDirection::Up), SWAPPED),
         (|s| Intent::Move(id(s, "x"), MoveDirection::Down), SWAPPED),
-        (
-            |s| Intent::MoveTo(id(s, "a"), id(s, "x"), Before),
-            "<r>\n  <a/><x/><!--c-->\n  \n</r>",
-        ),
+        (|s| Intent::MoveTo(id(s, "a"), id(s, "x"), Before), SWAPPED),
     ];
     for (edit, expected) in cases {
         let mut session = load(TEXT);
@@ -579,7 +576,7 @@ fn a_trailing_comment_after_a_space_goes_with_its_node() {
     check(&|s| Intent::Move(id(s, "b"), MoveDirection::Up), moved);
     check(
         &|s| Intent::MoveTo(id(s, "a"), id(s, "q"), After),
-        "<r>\n  \n  <b/>\n  <p><q/><a/> <!--c--></p>\n</r>\n",
+        "<r>\n  <b/>\n  <p><q/><a/> <!--c--></p>\n</r>\n",
     );
     check(
         &|s| Intent::InsertNode(id(s, "a"), After, "<n/>".into()),

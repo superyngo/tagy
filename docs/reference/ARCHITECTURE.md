@@ -116,29 +116,11 @@ No `tagy-tauri` yet — it lands with the plan that first needs it.
   preceding_comment` (M20) is the backward mirror of `widen_for_following_comments`: resolves a
   Node a backward search already picked to its real owner when it is itself a Trailing comment
   attached backward to whatever precedes it — `mv`'s own `Up`-direction search.
-  `carry_moved_ids` (M11) is not a
-  `splice` shape: `MoveTo` calls it directly,
-  after `apply_structural`'s own plain-insert path has already placed the moved content and
-  given it fresh ids, to swap those for the moved content's own old ones (recursively, each
-  Node's own whole subtree) onto a known sibling range — reusing `carry_ids` rather than
-  teaching `splice` a new dual-parent shape (see the M11 plan, "Why two sequential edits"); M13
-  generalizes it from a single Node at one known position to a contiguous range of old Nodes
-  onto a matching contiguous range at one known starting index, so it can carry a moved Node's
-  relocated leading comments alongside the moved Node itself in one call — a pure
-  generalization, the single-Node case (M11/M12's own call shape) is unchanged.
-  `widen_for_trailing_blank` (M12) extracts `delete_node`'s own M9 widening check (is the next
-  sibling hidden whitespace with a blank-line run) into a shared helper so `move_to`'s own
-  removal step can reuse it too, carrying the moved Node's own Trailing blank lines to its new
-  location best-effort — dropped, not refused, when the destination's insert point is already
-  followed by hidden whitespace (see the M12 plan, "Why best-effort, not a full carry").
-  `widen_for_leading_comments` (M13) does the same kind of extraction for `delete_node`'s own
-  M10 backward comment-sweep, so `move_to`'s own removal step also widens past any leading
-  comments directly above the moved Node — carried unconditionally this time, no collision
-  check needed, since prepending a Comment's own markup delimiter can't merge with adjacent Text
-  the way M12's plain-Text Trailing-blank-line tail could (see the M13 plan, "Why always
-  carried, no best-effort drop needed"). No new `splice` shape for either: the removal side
-  still matches `removal_shape` exactly as `delete_node` does, and `MoveTo`'s insertion stays
-  a 0-width splice `splice`'s own default path already handles.
+  `apply_placed` (M36) is the second half of `MoveTo`: the first is a removal like a delete's, and this one puts the
+  moved Nodes in and gives them their ids back through `carry_over`, also when their lines moved sideways. What was
+  moved has to begin and end as Nodes of its own, else it would join a text beside it; only an HTML Element without an
+  end tag may go on after it. `widen_for_trailing_blank` and `widen_for_leading_comments` are shared with
+  `delete_node`, through `Session::extent`.
 - `src/format.rs`: **Format** (M30). Writes the text of the document, or of some siblings, again as one
   replacement; `edit::apply_spaced` then checks that only white space differs, and keeps every ID. `Content`
   tells what the white space among siblings is: layout, part of a text, or something to leave as it is.
@@ -204,7 +186,8 @@ No `tagy-tauri` yet — it lands with the plan that first needs it.
   a debug build lists them again each time and compares.
   `placed_insert` and `whole_lines` give an inserted Node its own indented line and take a deleted
   one's whole lines, and `fitted` moves the lines inside an inserted Node to its new depth (M29);
-  `MoveTo` uses none of them (BACKLOG O66). The Attribute Intents change only that Attribute's
+  `MoveTo` takes a Node out as a delete does and puts it in through `placed_insert` (M36). Its **Trailing blank
+  lines** go along, unless it becomes the last child, or comes where white space is content. The Attribute Intents change only that Attribute's
   bytes, found by `project::attribute_spans`. The Snapshot carries `can_undo`, `can_redo` and
   `unsaved`. The Snapshot also carries the selection (M21): its index
   among all rows, the Breadcrumb, and the Detail panel content, for every Node kind;
@@ -491,6 +474,7 @@ Uses only the public **Session** interface and keeps no copy of document state.
   detaching a different Node's own Trailing comment from its real, backward-attached owner;
   both swap endpoints carrying their own Trailing comment at once; and a no-comment regression
   confirming this is byte-for-byte M15's own swap.
+- `tests/move_to.rs`: `MoveTo` (M36): where the lines go, and that nothing outside the two places changes.
 - `tests/snapshot.rs`: Session-seam tests for the M21 Snapshot — fold state, selection, Breadcrumb,
   Detail panel content.
 - `tests/editing.rs`: Session-seam tests for M22 — undo and redo of every Intent, selection,
