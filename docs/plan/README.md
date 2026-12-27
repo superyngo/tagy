@@ -56,3 +56,4 @@ None.
 | 2026-12-25 | [tagy-core M35: Markdown](2026-12-25-markdown-plan.md) | Done |
 | 2026-12-26 | [tagy-tui: the mouse, and the width of the Detail panel](2026-12-26-tui-mouse-plan.md) | Done |
 | 2026-12-26 | [tagy-core M36: Move sets its IDs itself, and drag a Node](2026-12-26-move-drag-plan.md) | Done |
+| 2026-12-27 | [tagy-core M37: Validate against an XSD](2026-12-27-validate-xsd-plan.md) | Put off |

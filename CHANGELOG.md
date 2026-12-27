@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+### 2026-12-27
+
+- docs: plan the check against an XSD, and put it off (O70)
+
 ### 2026-12-26
 
 - docs: update to repo-guides 5.7.1 (version stamps only; `docs.rewrite-compare` and `docs.adapted-source` apply to later changes)
