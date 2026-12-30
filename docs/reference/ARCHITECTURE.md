@@ -167,6 +167,12 @@ No `tagy-tauri` yet — it lands with the plan that first needs it.
   text it can seem to be inside the next end tag. `match_ids` keeps the id of a Node with the same text, and of an Element with the
   same open tag, or tag. `Session::path_at` gives the Node at the caret; its ancestors open only on
   `ShowTree`. The **Snapshot** then has `raw` instead of rows, for the lines in the window.
+- `src/colors.rs`: the **Syntax colors** (O76): which part of a text is a tag, a name, a value and so on, as `colors` in
+  a `ViewRow` and a `RawLine`; the hosts choose the colors. In the tree they come from the **Node**. For the **Raw pane**
+  one line is read at a time, not parsed: the **Document buffer** keeps what is open at the start of each line (`Open`),
+  and after a change reads on until a line starts as before. The first 10,000 bytes of a row or a line have colors. In
+  Markdown some cases differ from the parser: code by indentation, a heading underlined with `===`, emphasis or code
+  over more than one line, and Markdown marks inside blocks of HTML.
 - `src/repair.rs`: the **Repair** proposal (M26): every error with its line and column, the text with
   all fixes made, which the strict parser has to accept or there is no proposal, and the rows that
   show it, built only for the window. `Session::load` opens any text: without a tree (`nodes` is
@@ -515,6 +521,8 @@ Uses only the public **Session** interface and keeps no copy of document state.
   `src/dtd/tests.rs` has the reading itself.
 - `tests/raw.rs`: the **Raw pane** — typing, undo, ids, the caret's Node, and random changes of the
   text, each compared with a new load in a debug build.
+- `tests/colors.rs`: the **Syntax colors** of the **Raw pane** in each format, and random changes, each compared with a new
+  pass in a debug build. An ignored test times 10 MB.
 - `tests/repair.rs`: every error with its fix, the rows, accepting and declining, and that every
   proposal parses, for thousands of broken texts; the W3C ones with `--include-ignored`.
 - `tests/siblings.rs`: every list of up to four siblings, with every structural Intent on every row,

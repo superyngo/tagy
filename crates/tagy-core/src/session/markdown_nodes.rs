@@ -840,7 +840,7 @@ impl Session {
         self.commit(done.edit, selected.or(done.selected));
         if !self.has_tree() {
             // As a file that is opened without anything in it.
-            self.raw = Some(Buffer::new(&self.text));
+            self.raw = Some(Buffer::new(&self.text, self.format));
         }
     }
 

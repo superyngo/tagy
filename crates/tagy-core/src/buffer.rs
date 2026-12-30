@@ -2,7 +2,9 @@
 //! typed into it since the last Apply. It holds a text of its own only once
 //! something is typed; until then it is the document.
 
+use crate::colors::{self, Colored, Open};
 use crate::reason::Reason;
+use crate::syntax::SourceFormat;
 use std::ops::Range;
 
 /// One undo step: at `at`, `old` was replaced by `new`.
@@ -19,28 +21,36 @@ pub(crate) struct Buffer {
     text: Option<String>,
     /// Where every line starts.
     lines: Vec<usize>,
+    format: SourceFormat,
+    /// What each line begins inside of, for its **Syntax colors**.
+    open: Vec<Open>,
     caret: usize,
     steps: Vec<Typed>,
     /// How many of `steps` are in the text; the rest can be redone.
     applied: usize,
     /// Whether the next letter may join the last step.
-    open: bool,
+    joins: bool,
     /// Where the text did not parse, and why. They move with the text around
     /// them until the next Apply.
     errors: Vec<(usize, Reason)>,
 }
 
 impl Buffer {
-    pub fn new(document: &str) -> Self {
-        Self {
+    pub fn new(document: &str, format: SourceFormat) -> Self {
+        let mut buffer = Self {
             text: None,
             lines: line_starts(document),
+            format,
+            open: Vec::new(),
             caret: 0,
             steps: Vec::new(),
             applied: 0,
-            open: false,
+            joins: false,
             errors: Vec::new(),
-        }
+        };
+        buffer.open = vec![Open::default(); buffer.lines.len()];
+        buffer.reopen(document, 0..buffer.lines.len());
+        buffer
     }
 
     /// Marks the errors, in source order, and puts the caret at the first.
@@ -62,7 +72,7 @@ impl Buffer {
     /// close as it can.
     pub fn reset(&mut self, document: &str) {
         let caret = self.caret;
-        *self = Self::new(document);
+        *self = Self::new(document, self.format);
         self.caret = boundary(document, caret);
     }
 
@@ -87,7 +97,7 @@ impl Buffer {
 
     pub fn move_caret(&mut self, document: &str, offset: usize) {
         self.caret = boundary(self.text(document), offset);
-        self.open = false;
+        self.joins = false;
     }
 
     /// `false` when `range` is not a place in the text.
@@ -101,7 +111,7 @@ impl Buffer {
         }
         let old = old.to_string();
         self.steps.truncate(self.applied);
-        let joined = self.open
+        let joined = self.joins
             && self
                 .steps
                 .last_mut()
@@ -115,7 +125,7 @@ impl Buffer {
         }
         self.applied = self.steps.len();
         self.replace(document, range, new);
-        self.open = true;
+        self.joins = true;
         true
     }
 
@@ -138,7 +148,7 @@ impl Buffer {
         self.replace(document, range, &old);
         self.steps[last].old = old;
         self.applied = last;
-        self.open = false;
+        self.joins = false;
         true
     }
 
@@ -152,7 +162,7 @@ impl Buffer {
         self.replace(document, range, &new);
         self.steps[self.applied].new = new;
         self.applied += 1;
-        self.open = false;
+        self.joins = false;
         true
     }
 
@@ -181,6 +191,39 @@ impl Buffer {
         }
         self.caret = range.start + new.len();
         debug_assert_eq!(self.lines, line_starts(self.text(document)));
+        let added = new.matches('\n').count();
+        self.open
+            .splice(first..last, std::iter::repeat_n(Open::default(), added));
+        self.reopen(document, first - 1..first + added);
+        debug_assert_eq!(self.open, Self::new(self.text(document), self.format).open);
+    }
+
+    /// Finds again what the lines after `changed` begin inside of.
+    fn reopen(&mut self, document: &str, changed: Range<usize>) {
+        let start = colors::at_start(self.text(document), self.format);
+        // A line further down can begin or end the **Front matter**.
+        let from = match std::mem::replace(&mut self.open[0], start) == start {
+            true => changed.start,
+            false => 0,
+        };
+        let text = self.text.as_deref().unwrap_or(document);
+        let mut open = self.open[from];
+        let ends = self.lines[from + 1..].iter();
+        let mut start = self.lines[from];
+        for ((&end, kept), line) in ends.zip(&mut self.open[from + 1..]).zip(from..) {
+            open = colors::after(content(&text[start..end]), open, line == 0, self.format);
+            start = end;
+            let same = std::mem::replace(kept, open) == open;
+            if same && line + 1 >= changed.end {
+                break;
+            }
+        }
+    }
+
+    /// The **Syntax colors** of `line`, whose place is `place`.
+    pub fn colors(&self, document: &str, line: usize, place: Range<usize>) -> Vec<Colored> {
+        let text = &self.text(document)[place];
+        colors::of_line(text, self.open[line], line == 0, self.format)
     }
 
     pub fn total_lines(&self) -> usize {
@@ -197,9 +240,7 @@ impl Buffer {
         let text = self.text(document);
         let start = *self.lines.get(line)?;
         let end = self.lines.get(line + 1).copied().unwrap_or(text.len());
-        let content = text[start..end].strip_suffix('\n');
-        let content = content.map(|line| line.strip_suffix('\r').unwrap_or(line));
-        Some(start..content.map_or(end, |content| start + content.len()))
+        Some(start..start + content(&text[start..end]).len())
     }
 }
 
@@ -230,6 +271,12 @@ impl Typed {
         }
         false
     }
+}
+
+/// `line` without its line break.
+fn content(line: &str) -> &str {
+    let content = line.strip_suffix('\n');
+    content.map_or(line, |line| line.strip_suffix('\r').unwrap_or(line))
 }
 
 fn line_starts(text: &str) -> Vec<usize> {

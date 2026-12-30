@@ -187,6 +187,20 @@ Deno.test("a color is where JavaScript finds it", () => {
     ...[["Name", "k"], ["Mark", "="], ["Value", `"${ASTRAL}${WIDE}"`]],
     ...[["Name", "b"], ["Mark", "="], ["Value", '"x"']],
   ]);
+
+  const session = load(`<r>\n${ASTRAL}<b>${WIDE}</b></r>`);
+  send(session, "ShowRaw");
+  const { text, colors } = look(session).raw!.lines[1];
+  assert.deepEqual(colors.map(({ start, end }) => text.slice(start, end)), [
+    "<",
+    "b",
+    ">",
+    "</",
+    "b",
+    "></",
+    "r",
+    ">",
+  ]);
 });
 
 Deno.test("typing in the Raw pane goes where JavaScript means", () => {

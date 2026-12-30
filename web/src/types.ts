@@ -94,7 +94,7 @@ export interface Snapshot {
   repair: RepairPane | null;
 }
 
-export type ColorKind = "Tag" | "Name" | "Value" | "Mark";
+export type ColorKind = "Tag" | "Name" | "Value" | "Mark" | "Comment" | "Declaration" | "Heading";
 
 /** A part of a text with the color of its syntax. */
 export interface Colored {
@@ -192,6 +192,7 @@ export interface RawPane {
 
 export interface RawLine {
   text: string;
+  colors: Colored[];
   selected: boolean;
   error: string | null;
 }

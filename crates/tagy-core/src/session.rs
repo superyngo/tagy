@@ -408,7 +408,7 @@ impl Session {
             let _ = session.propose(text, errors);
         } else if !session.has_tree() {
             // Without anything in it: only as text can it get some.
-            session.raw = Some(Buffer::new(text));
+            session.raw = Some(Buffer::new(text, session.format));
         }
         Ok(session)
     }
@@ -444,8 +444,10 @@ impl Session {
     fn mark(&mut self, errors: repair::Errors) {
         let list = errors.list.into_iter();
         let list = list.map(|(at, error)| (at, error.reason)).collect();
-        let text = &self.text;
-        self.raw.get_or_insert_with(|| Buffer::new(text)).mark(list);
+        let (text, format) = (&self.text, self.format);
+        self.raw
+            .get_or_insert_with(|| Buffer::new(text, format))
+            .mark(list);
     }
 
     fn has_tree(&self) -> bool {
@@ -698,7 +700,7 @@ impl Session {
             }
             Intent::ShowRaw => {
                 if self.raw.is_none() {
-                    self.raw = Some(Buffer::new(&self.text));
+                    self.raw = Some(Buffer::new(&self.text, self.format));
                     self.caret_to_selected();
                     if self.selected.is_none() {
                         self.select_at_caret();
@@ -2748,6 +2750,7 @@ impl Session {
         Some(RawLine {
             start: place.start,
             text: buffer.text(&self.text)[place.clone()].to_string(),
+            colors: buffer.colors(&self.text, line, place.clone()),
             selected,
             error: buffer.error_in(&place).cloned(),
         })

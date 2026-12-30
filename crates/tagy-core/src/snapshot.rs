@@ -127,6 +127,8 @@ pub struct RawLine {
     /// Where the line starts.
     pub start: usize,
     pub text: String,
+    /// The **Syntax colors** of `text`, in order; the rest has none.
+    pub colors: Vec<Colored>,
     /// Whether the selected Node is on it. Never while the text is
     /// `changed`.
     pub selected: bool,

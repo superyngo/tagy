@@ -269,6 +269,7 @@ struct WireRawPane {
 #[derive(Serialize)]
 struct WireRawLine {
     text: String,
+    colors: Vec<Colored>,
     selected: bool,
     error: Option<String>,
 }
@@ -352,10 +353,14 @@ impl Session {
         WireRawPane {
             lines: lines
                 .into_iter()
-                .map(|line| WireRawLine {
-                    text: line.text,
-                    selected: line.selected,
-                    error: line.error.map(|reason| reason.text(self.language)),
+                .map(|mut line| {
+                    colors_to_utf16(&line.text, &mut line.colors);
+                    WireRawLine {
+                        text: line.text,
+                        colors: line.colors,
+                        selected: line.selected,
+                        error: line.error.map(|reason| reason.text(self.language)),
+                    }
                 })
                 .collect(),
             total_lines,

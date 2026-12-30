@@ -72,7 +72,7 @@ Answered 2026-12-30: palette **A**, brighter comments in italics, no switch; the
 
 - [x] **1. Colors of the tree, core.** `colors` in `ViewRow`, from `row_parts`; `tagy-ffi`, `types.ts`; a new term in
       the glossary. Verify: tests for each kind of **Node**, wide characters, a **Match** across two kinds.
-- [ ] **2. Colors of the Raw pane, core.** `colors.rs`; the starts of the lines kept by the **Document buffer**.
+- [x] **2. Colors of the Raw pane, core.** `colors.rs`; the starts of the lines kept by the **Document buffer**.
       Verify: tests for each row of the table, for `<script>` and `<style>`, a DOCTYPE with declarations inside, a
       text that does not parse; after random changes the kept starts are the same as those of a new pass; times with
       10 MB, also for typing `<!--` in the first line.
@@ -85,6 +85,12 @@ Answered 2026-12-30: palette **A**, brighter comments in italics, no switch; the
 
 Each task is one commit with its changelog; only the last is followed by a push. Before each commit: `cargo test`,
 clippy without a warning.
+
+## Results
+
+Task 2, as wasm with 10 MB, from the change to the lines in the window: a letter in the first line 1 ms; `<!--` there 7 ms
+in XML, a new code block in Markdown 16 ms. To undo those 23 and 26 ms, of which 5 are not from the colors. Showing the
+**Raw pane** 36 and 27 ms.
 
 ## Risks
 
