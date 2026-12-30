@@ -1,4 +1,5 @@
 mod buffer;
+mod colors;
 mod dtd;
 mod edit;
 mod format;
@@ -12,6 +13,7 @@ mod syntax;
 mod tree;
 mod validate;
 
+pub use colors::{ColorKind, Colored};
 pub use dtd::ResourceError;
 pub use edit::Refusal;
 pub use format::FormatStyle;

@@ -1,6 +1,6 @@
 # Syntax colors in the tree and the Raw pane
 
-Status: Waiting for approval
+Status: In progress
 
 **Goal:** tags, names, values and marks have their own colors, in the tree and in the **Raw pane**, for XML, HTML and
 Markdown, in the web page and the terminal (BACKLOG O76).
@@ -15,6 +15,8 @@ same for all three.
 Markdown; the **Detail panel**, the **Problems list** and a **Repair**; a light theme; colors chosen by the user.
 
 ## Questions for the owner
+
+Answered 2026-12-30: palette **A**, brighter comments in italics, no switch; the plan is approved.
 
 1. Which palette: **A** calm (recommended), **B** strong, or **C** few colors?
 2. May comments in the tree of the web page become brighter? Today their contrast is 3.0, and 2.2 on the selected
@@ -68,7 +70,7 @@ Markdown; the **Detail panel**, the **Problems list** and a **Repair**; a light 
 
 ## Tasks
 
-- [ ] **1. Colors of the tree, core.** `colors` in `ViewRow`, from `row_parts`; `tagy-ffi`, `types.ts`; a new term in
+- [x] **1. Colors of the tree, core.** `colors` in `ViewRow`, from `row_parts`; `tagy-ffi`, `types.ts`; a new term in
       the glossary. Verify: tests for each kind of **Node**, wide characters, a **Match** across two kinds.
 - [ ] **2. Colors of the Raw pane, core.** `colors.rs`; the starts of the lines kept by the **Document buffer**.
       Verify: tests for each row of the table, for `<script>` and `<style>`, a DOCTYPE with declarations inside, a

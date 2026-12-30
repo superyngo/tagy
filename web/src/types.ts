@@ -94,6 +94,15 @@ export interface Snapshot {
   repair: RepairPane | null;
 }
 
+export type ColorKind = "Tag" | "Name" | "Value" | "Mark";
+
+/** A part of a text with the color of its syntax. */
+export interface Colored {
+  start: number;
+  end: number;
+  kind: ColorKind;
+}
+
 export interface ViewRow {
   id: NodeId;
   depth: number;
@@ -102,6 +111,8 @@ export interface ViewRow {
   /** The beginning of the text inside a closed Element of Markdown; else empty. */
   preview: string;
   matches: Range[];
+  /** Of an Element, in order; another Node has one color, which its `kind` says. */
+  colors: Colored[];
   fold: "Expanded" | "Collapsed" | null;
   problem: Severity | null;
 }

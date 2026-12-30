@@ -179,6 +179,16 @@ Deno.test("a match is where JavaScript finds it", () => {
   assert.deepEqual(row.matches.map(({ start, end }) => row.text.slice(start, end)), ["key", "key"]);
 });
 
+Deno.test("a color is where JavaScript finds it", () => {
+  const { rows } = look(load(`<${WIDE} k="${ASTRAL}${WIDE}" b="x"/>`));
+  const colored = rows[0].colors.map(({ start, end, kind }) => [kind, rows[0].text.slice(start, end)]);
+  assert.deepEqual(colored, [
+    ["Tag", WIDE],
+    ...[["Name", "k"], ["Mark", "="], ["Value", `"${ASTRAL}${WIDE}"`]],
+    ...[["Name", "b"], ["Mark", "="], ["Value", '"x"']],
+  ]);
+});
+
 Deno.test("typing in the Raw pane goes where JavaScript means", () => {
   const session = load(`<r>\r\n  ${WIDE}${ASTRAL}x\r\n</r>`);
   send(session, "ShowRaw");

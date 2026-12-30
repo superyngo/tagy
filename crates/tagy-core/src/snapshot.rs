@@ -4,6 +4,7 @@
 //! windowed View rows, the total count, and the selection with its
 //! Breadcrumb and Detail panel content.
 
+use crate::colors::Colored;
 use crate::reason::Reason;
 use crate::session::InsertPosition;
 pub use crate::tree::node::{DeclarationKind, NodeId};
@@ -198,6 +199,9 @@ pub struct ViewRow {
     /// Where in `text` the searched text is. Empty on a **Match** whose
     /// **Trailing comment** has it.
     pub matches: Vec<Range<usize>>,
+    /// The **Syntax colors** of `text`, in order; the rest has none. Empty
+    /// but for an Element: another Node has one color, which its `kind` says.
+    pub colors: Vec<Colored>,
     /// `None` when the row has nothing to open.
     pub fold: Option<Fold>,
     /// The most severe **Problem** of the Node; of a closed one, also of
@@ -290,6 +294,7 @@ impl ViewRow {
             text: search::row_text(node),
             preview: String::new(),
             matches: Vec::new(),
+            colors: search::row_colors(node),
             fold: row.fold,
             problem: None,
         }

@@ -6,6 +6,7 @@
 
 use super::node::{Found, LeafKind, Node, NodeId, NodeKind};
 use super::view;
+use crate::colors::{self, ColorKind, Colored};
 use crate::edit::{self, Run};
 use std::collections::HashSet;
 use std::ops::Range;
@@ -199,6 +200,28 @@ pub(crate) fn row_text(node: &Node) -> String {
     let mut text = String::new();
     row_parts(node, |part| text.push_str(part));
     text
+}
+
+/// The **Syntax colors** in the row of an Element.
+pub(crate) fn row_colors(node: &Node) -> Vec<Colored> {
+    let NodeKind::Element {
+        tag, attributes, ..
+    } = &node.kind
+    else {
+        return Vec::new();
+    };
+    // As `row_parts` puts them, but a value has its quotes.
+    let attributes = attributes.iter().flat_map(|(name, value)| {
+        [
+            (" ", None),
+            (name.as_str(), Some(ColorKind::Name)),
+            ("=", Some(ColorKind::Mark)),
+            ("\"", Some(ColorKind::Value)),
+            (value.as_str(), Some(ColorKind::Value)),
+            ("\"", Some(ColorKind::Value)),
+        ]
+    });
+    colors::of_parts(std::iter::once((tag.as_str(), Some(ColorKind::Tag))).chain(attributes))
 }
 
 fn row_parts(node: &Node, mut out: impl FnMut(&str)) {

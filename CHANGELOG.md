@@ -4,6 +4,7 @@
 
 ### 2026-12-30
 
+- feat(core): a row of the tree tells which part is a tag, a name, a value or a mark (O76)
 - docs(design): plan for syntax colors, and three palettes to choose from, for approval (O76)
 - feat(tui,web): a click on the name of an Attribute edits it, in its own place; a new one is typed there too (O75)
 - docs(design): draw the name of an Attribute edited in its place, for approval (O75)

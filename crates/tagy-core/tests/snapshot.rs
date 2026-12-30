@@ -392,3 +392,45 @@ fn detail_shows_a_trailing_comment_on_any_node_kind() {
         );
     }
 }
+
+/// Each colored part of a row's text, with its kind.
+fn colored(text: &str, name: &str) -> Vec<Vec<String>> {
+    let session = Session::load(text, name).unwrap();
+    let rows = session.snapshot(0..usize::MAX).rows;
+    let of_row = |row: &tagy_core::ViewRow| {
+        let part = |c: &tagy_core::Colored| format!("{:?} {}", c.kind, &row.text[c.start..c.end]);
+        row.colors.iter().map(part).collect()
+    };
+    rows.iter().map(of_row).collect()
+}
+
+#[test]
+fn a_row_tells_the_colors_of_an_element() {
+    let row = [
+        "Tag 書",
+        "Name 名",
+        "Mark =",
+        "Value \"a=\"b\"",
+        "Name x",
+        "Mark =",
+        "Value \"\"",
+    ];
+    let xml = "<?xml version=\"1.0\"?>\n<!--c-->\n<書 名='a=\"b' x=''>t<![CDATA[u]]></書>";
+    let rows = colored(xml, "x.xml");
+    assert_eq!(rows[2], row);
+    let others = rows.iter().enumerate().filter(|(at, _)| *at != 2);
+    assert!(others.into_iter().all(|(_, colors)| colors.is_empty()));
+
+    let rows = colored("# T\n\n[a](b)\n", "x.md").concat();
+    assert_eq!(
+        rows[..4],
+        ["Tag heading", "Name level", "Mark =", "Value \"1\""]
+    );
+}
+
+#[test]
+fn a_very_long_row_has_colors_at_its_start_only() {
+    let attributes: String = (0..5000).map(|i| format!(" a{i}=\"v\"")).collect();
+    let rows = colored(&format!("<r{attributes}/>"), "x.xml");
+    assert!((1000..5000).contains(&rows[0].len()), "{}", rows[0].len());
+}

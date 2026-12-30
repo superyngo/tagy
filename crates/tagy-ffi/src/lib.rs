@@ -11,8 +11,8 @@ use serde::Serialize;
 use serde_wasm_bindgen::{from_value, Serializer};
 use std::ops::Range;
 use tagy_core::{
-    Intent, Language, LoadError, NodeId, Problem, Problems, RawPane, Reason, Refusal, RepairPane,
-    RepairRow, SearchState, Selection, Severity, Snapshot, ViewRow,
+    Colored, Intent, Language, LoadError, NodeId, Problem, Problems, RawPane, Reason, Refusal,
+    RepairPane, RepairRow, SearchState, Selection, Severity, Snapshot, ViewRow,
 };
 use wasm_bindgen::prelude::*;
 
@@ -316,6 +316,7 @@ impl Session {
         } = snapshot;
         for row in &mut rows {
             to_utf16(&row.text, &mut row.matches);
+            colors_to_utf16(&row.text, &mut row.colors);
         }
         WireSnapshot {
             rows,
@@ -443,6 +444,19 @@ fn utf16_len(text: &str) -> usize {
 fn to_utf16(text: &str, places: &mut [Range<usize>]) {
     for place in places {
         *place = utf16_len(&text[..place.start])..utf16_len(&text[..place.end]);
+    }
+}
+
+/// They are in order, so each letter is counted once.
+fn colors_to_utf16(text: &str, colors: &mut [Colored]) {
+    let (mut byte, mut units) = (0, 0);
+    let mut count = |to: usize| {
+        units += utf16_len(&text[byte..to]);
+        byte = to;
+        units
+    };
+    for color in colors {
+        (color.start, color.end) = (count(color.start), count(color.end));
     }
 }
 

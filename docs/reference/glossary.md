@@ -183,6 +183,11 @@ A **Node** whose text contains the searched text: its **View row**'s text as sho
 **Trailing comment**. Upper and lower case are the same.
 _Avoid_: Hit, result.
 
+**Syntax color**:
+The color of a part of a text that comes from what it is: a tag, a name, a value, a mark such as `<`, a comment, a
+**Declaration**, a heading. The core says which part is what, the host which color it has.
+_Avoid_: Highlight (which could be a **Match**), theme.
+
 **Filter**:
 A view that shows only **Matches** and their ancestors. Never changes the document.
 _Avoid_: Search (which only finds), hide.
