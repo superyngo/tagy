@@ -6,6 +6,7 @@ import {
   DetailField,
   GhostRow,
   InlineField,
+  NameField,
   Refusal,
   Region,
   TreeRow,
@@ -190,6 +191,17 @@ function RefusedField(): Markup {
   );
 }
 
+function NamePanel(props: { width?: number; children: Child }): Markup {
+  return (
+    <AppWindow width={props.width ?? 320} height={190}>
+      <Region title="Detail panel" grow>
+        <DetailField name="tag" value="book" />
+        {props.children}
+      </Region>
+    </AppWindow>
+  );
+}
+
 function KeysPanel(props: { language: "en" | "zh-TW" }): Markup {
   const chinese = props.language === "zh-TW";
   return (
@@ -247,11 +259,72 @@ export default function WebControls(): Markup {
           >
             <NodeMenu />
           </Figure>
-          <Figure title="Attribute menu" caption="A click on the value edits it at once; the menu has the rest.">
+          <Figure
+            title="Attribute menu"
+            caption="A click on the name or the value edits it at once; the menu has the rest."
+          >
             <AttributeMenu />
           </Figure>
           <Figure title="A field, refused" caption="The field stays open with what was typed; the reason is below it.">
             <RefusedField />
+          </Figure>
+        </Row>
+      </Section>
+      <Section
+        title="The name of an Attribute"
+        description="A click on the name edits the name, a click on the value the value. Each box stands where the text was."
+      >
+        <Row columns={3}>
+          <Figure title="At rest" caption="Name left, value right. The pointer is a text cursor over both.">
+            <NamePanel>
+              <DetailField name="id" value="b1" />
+              <DetailField name="lang" value="en" />
+              <GhostRow label="Attribute" />
+            </NamePanel>
+          </Figure>
+          <Figure title="The value, edited" caption="As until now.">
+            <NamePanel>
+              <DetailField name="id" value="b1" />
+              <DetailField name="lang" value="en" editing />
+              <GhostRow label="Attribute" />
+            </NamePanel>
+          </Figure>
+          <Figure
+            title="The name, edited"
+            caption="The box is half as wide as the panel. The value moves right and stays in view; the other lines stay."
+          >
+            <NamePanel>
+              <DetailField name="id" value="b1" />
+              <NameField name="lang" value="en" />
+              <GhostRow label="Attribute" />
+            </NamePanel>
+          </Figure>
+        </Row>
+        <Row columns={3}>
+          <Figure
+            title="A new one"
+            caption="The name comes first, in the same place. Enter or Tab goes on to the value."
+          >
+            <NamePanel>
+              <DetailField name="id" value="b1" />
+              <DetailField name="lang" value="en" />
+              <NameField name="year" />
+            </NamePanel>
+          </Figure>
+          <Figure title="A name, refused" caption="The reason is below; what was typed stays.">
+            <NamePanel>
+              <DetailField name="id" value="b1" />
+              <NameField name="la ng" value="en" />
+              <Refusal reason="not a valid attribute name" />
+              <GhostRow label="Attribute" />
+            </NamePanel>
+          </Figure>
+          <Figure title="A narrow panel" caption="A long name takes more lines; a long value is cut at the edge.">
+            <NamePanel width={220}>
+              <DetailField name="id" value="b1" />
+              <NameField name="xsi:schemaLocation" value="http://example.org/book.xsd" />
+              <GhostRow label="Attribute" />
+            </NamePanel>
           </Figure>
         </Row>
       </Section>

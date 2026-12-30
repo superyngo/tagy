@@ -47,6 +47,7 @@ where it stands (O75). In the web page and the terminal.
       *2026-12-30: done. Close all takes 12-13 ms with 10 MB in the browser, closing one level 19-20.*
 - [ ] **2. Design.** The states of the name on design page `10`: edited, new, refused, and in a narrow window.
       Verify: screenshots. **The owner approves before any code of task 3 or 4.**
+      *2026-12-30: drawn, waits for the owner.*
 - [ ] **3. Web page.** `field.ts` (box, then value), `detail.ts` (the name can be clicked), `app.ts` (the click).
       Verify: `deno task test` in Chrome and Firefox: click on name and value, rename, new, refusal, `Esc`, a long
       name, Markdown; a screenshot against the design page.

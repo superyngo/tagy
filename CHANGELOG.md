@@ -4,6 +4,7 @@
 
 ### 2026-12-30
 
+- docs(design): draw the name of an Attribute edited in its place, for approval (O75)
 - feat(core): close all, and close one level, also close the Elements at the top (O74)
 - docs: plan for close all and the names of Attributes; push O74, O75 and O76 when each is done
 

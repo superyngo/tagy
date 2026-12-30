@@ -128,6 +128,19 @@ export function DetailField(props: { name: string; value: string; editing?: bool
   );
 }
 
+/// The name of an Attribute while it is edited: in its own place, half of the panel wide, with
+/// the value in view beside it. A new Attribute has no value yet.
+export function NameField(props: { name: string; value?: string }): Markup {
+  return (
+    <div class="flex items-start gap-2 px-1 py-0.5 text-label">
+      <span class="min-h-5 w-1/2 shrink-0 rounded-control border border-accent bg-panel px-1 font-mono text-body wrap-anywhere text-text">
+        {props.name}
+      </span>
+      <span class="truncate pt-0.5 font-mono text-text">{props.value ?? ""}</span>
+    </div>
+  );
+}
+
 /// An editable text box: Wrap's pre-filled tag, Insert's template, or a Detail field being
 /// edited. The accent border marks it as live input, not a label.
 export function InlineField(props: { value: string }): Markup {
