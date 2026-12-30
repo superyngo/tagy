@@ -79,7 +79,7 @@ Answered 2026-12-30: palette **A**, brighter comments in italics, no switch; the
 - [x] **3. Web page.** The chosen palette in `theme.ts`, the other two deleted there and on the design page; `tree.ts`,
       `raw.ts`. Verify: `deno task test` in Chrome and Firefox; screenshots against the design page; `deno task speed`
       with no action slower than 50 ms that was not before.
-- [ ] **4. Terminal.** `Palette`, `tree_row` and `raw_line` in `ui.rs`. Verify: `cargo test -p tagy-tui` with
+- [x] **4. Terminal.** `Palette`, `tree_row` and `raw_line` in `ui.rs`. Verify: `cargo test -p tagy-tui` with
       `NO_COLOR`, the selected row, a cut row, a found text; by hand in `tmux`, on a dark and a light background.
 - [ ] **5. Finish.** `README.md`, `ARCHITECTURE.md`, `ui-guide.md`; close O76. Commit, push, and check the public page.
 
@@ -95,6 +95,9 @@ from the colors.
 Task 3: with that alone, three actions in Firefox took 54-61 ms that were not over 50 ms before: **Apply**, and with HTML
 also showing the text. So the lines are now read only down to the window, and kept after an Apply: 31, 43 and 29 ms.
 `deno task speed` misses only what it missed before.
+
+Task 4: the times are those of the version before, all under 50 ms. Seen in `tmux`, with and without `NO_COLOR`, and
+its output drawn on a dark and on a light background.
 
 ## Risks
 

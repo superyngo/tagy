@@ -8,7 +8,7 @@ use ratatui::style::{Color, Modifier, Style};
 use ratatui::text::{Line, Span};
 use ratatui::widgets::Paragraph;
 use ratatui::Frame;
-use tagy_core::{Detail, DetailBody, Fold, InsertPosition, RawLine, RawPane};
+use tagy_core::{ColorKind, Detail, DetailBody, Fold, InsertPosition, RawLine, RawPane};
 use tagy_core::{RepairPane, RepairRow, Severity, ViewRow, ViewRowKind};
 use unicode_width::{UnicodeWidthChar, UnicodeWidthStr};
 
@@ -87,6 +87,19 @@ impl Palette {
 
     fn dim(&self) -> Style {
         Style::new().add_modifier(Modifier::DIM)
+    }
+
+    /// A **Syntax color**.
+    fn syntax(&self, kind: ColorKind) -> Style {
+        match kind {
+            _ if !self.color => Style::new(),
+            ColorKind::Tag => Style::new().fg(Color::Blue),
+            ColorKind::Name => Style::new(),
+            ColorKind::Value => Style::new().fg(Color::Green),
+            ColorKind::Mark | ColorKind::Declaration => self.dim(),
+            ColorKind::Comment => self.dim().add_modifier(Modifier::ITALIC),
+            ColorKind::Heading => Style::new().fg(Color::Blue).add_modifier(Modifier::BOLD),
+        }
     }
 }
 
@@ -914,7 +927,14 @@ fn draw_raw(frame: &mut Frame, app: &App, pane: &RawPane, area: Rect, hits: &mut
             _ if line.selected => Span::styled(" ▎", palette.accent()),
             _ => Span::raw("  "),
         };
-        let mut spans = raw_line(line, app.raw.left, width, &selected, pane.whitespace_shown);
+        let mut spans = raw_line(
+            line,
+            app.raw.left,
+            width,
+            &selected,
+            pane.whitespace_shown,
+            palette,
+        );
         spans.insert(0, mark);
         Line::from(spans)
     }));
@@ -940,12 +960,14 @@ fn raw_line(
     width: usize,
     selected: &Range<usize>,
     whitespace: bool,
+    palette: &Palette,
 ) -> Vec<Span<'static>> {
     let text = &line.text;
     let (first, from) = cell_at(text, left);
     let content = text.trim_end_matches([' ', '\t']).len();
     let mut spans: Vec<Span> = Vec::new();
     let mut used = 0;
+    let mut colors = line.colors.iter().peekable();
     for (at, column, shown) in cells_from(&text[first..], from) {
         let at = first + at;
         // A wide character or a tab can begin before the first column.
@@ -964,12 +986,14 @@ fn raw_line(
             _ if hidden > 0 => " ".repeat(columns),
             _ => shown.to_string(),
         };
-        let mut style = Style::new();
+        while colors.next_if(|color| color.end <= at).is_some() {}
+        let color = colors.peek().filter(|color| color.start <= at);
+        let mut style = color.map_or(Style::new(), |color| palette.syntax(color.kind));
         if trailing {
             style = style.add_modifier(Modifier::DIM);
         }
         if selected.contains(&(line.start + at)) {
-            style = style.add_modifier(Modifier::REVERSED);
+            style = Style::new().add_modifier(Modifier::REVERSED);
         }
         match spans.last_mut() {
             Some(last) if last.style == style => last.content.to_mut().push_str(&shown),
@@ -1109,17 +1133,22 @@ fn tree_row(
         .iter()
         .map(|place| shown(place.start) + before..shown(place.end) + before)
         .collect();
-    let (text, places) = fit_places(&text, width.saturating_sub(used), &places);
+    let left = width.saturating_sub(used);
+    let colors = match selected {
+        None => row_colors(row, &text, left, palette),
+        Some(_) => Vec::new(),
+    };
+    let (text, places) = fit_places(&text, left, &places);
     let mut from = 0;
     let found = palette.found(selected);
     let mut found_spans = Vec::new();
     for place in places {
-        spans.push(Span::styled(text[from..place.start].to_string(), style));
+        colored(&mut spans, &text, from..place.start, style, &colors);
         found_spans.push(spans.len());
         spans.push(Span::styled(text[place.clone()].to_string(), found));
         from = place.end;
     }
-    spans.push(Span::styled(text[from..].to_string(), style));
+    colored(&mut spans, &text, from..text.len(), style, &colors);
     let used: usize = spans.iter().map(Span::width).sum();
     // At least a letter and the sign that it is cut.
     if !row.preview.is_empty() && used + 3 <= width {
@@ -1136,6 +1165,67 @@ fn tree_row(
         }
     }
     Line::from(spans)
+}
+
+/// The **Syntax colors** of an Element's row, in order, in `text` as it is
+/// drawn: with `<` and `>`, and cut.
+fn row_colors(
+    row: &ViewRow,
+    text: &str,
+    width: usize,
+    palette: &Palette,
+) -> Vec<(Range<usize>, Style)> {
+    if row.kind != ViewRowKind::Element || !palette.color {
+        return Vec::new();
+    }
+    let kinds = [
+        ColorKind::Tag,
+        ColorKind::Name,
+        ColorKind::Value,
+        ColorKind::Mark,
+    ];
+    // One kind at a time: places side by side become one.
+    let mut colors: Vec<_> = (kinds.into_iter())
+        .flat_map(|kind| {
+            let is_mark = kind == ColorKind::Mark;
+            let of_kind = row.colors.iter().filter(|color| color.kind == kind);
+            let places: Vec<_> = (is_mark.then_some(0..1).into_iter())
+                .chain(of_kind.map(|color| color.start + 1..color.end + 1))
+                .chain(is_mark.then_some(text.len() - 1..text.len()))
+                .collect();
+            let (_, places) = fit_places(text, width, &places);
+            places
+                .into_iter()
+                .map(move |place| (place, palette.syntax(kind)))
+        })
+        .collect();
+    colors.sort_by_key(|(place, _)| place.start);
+    colors
+}
+
+/// Adds `part` of `text`; what has no color of its own is in `style`.
+fn colored(
+    spans: &mut Vec<Span<'static>>,
+    text: &str,
+    part: Range<usize>,
+    style: Style,
+    colors: &[(Range<usize>, Style)],
+) {
+    let mut add = |part: Range<usize>, style| {
+        if !part.is_empty() {
+            spans.push(Span::styled(text[part].to_string(), style));
+        }
+    };
+    let mut at = part.start;
+    for (place, color) in colors {
+        let (start, end) = (place.start.max(at), place.end.min(part.end));
+        if start < end {
+            add(at..start, style);
+            add(start..end, *color);
+            at = end;
+        }
+    }
+    add(at..part.end, style);
 }
 
 /// A text of only white space, as signs: it would look like an empty row.
@@ -2052,7 +2142,7 @@ mod tests {
         );
         let buffer = buffer(&mut app, 80, 14);
         let is_dim = |x, y| buffer[(x, y)].modifier.contains(Modifier::DIM);
-        assert!(!is_dim(3, 3) && is_dim(23, 3) && !is_dim(23, 4));
+        assert!(!is_dim(4, 3) && is_dim(23, 3) && !is_dim(23, 4));
 
         press(&mut app, &[Char('p'), Char('m')]);
         let rows = screen(&mut app, 80, 14).concat();
@@ -2398,6 +2488,72 @@ mod tests {
             assert_eq!(style(8, 5), style(7, 5));
             assert_eq!(style(9, 5), Modifier::empty());
         }
+    }
+
+    /// A letter for each cell of a row up to `width`: `b`lue, `g`reen,
+    /// `d`im, `c`yan, `r`eversed, or `.`; capitals are bold or italic.
+    fn looks(app: &mut App, width: u16, row: u16) -> String {
+        let shown = buffer(app, width, 12);
+        let look = |x| {
+            let cell = &shown[(x, row)];
+            let look = match cell.fg {
+                _ if cell.modifier.contains(Modifier::REVERSED) => 'r',
+                Color::Blue => 'b',
+                Color::Green => 'g',
+                Color::Cyan => 'c',
+                _ if cell.modifier.contains(Modifier::DIM) => 'd',
+                _ => '.',
+            };
+            match cell.modifier.intersects(Modifier::BOLD | Modifier::ITALIC) {
+                true => look.to_ascii_uppercase(),
+                false => look,
+            }
+        };
+        (0..width).map(look).collect()
+    }
+
+    #[test]
+    fn an_element_row_has_syntax_colors() {
+        let mut app = app("<r><!--c--><ab 名=\"xyz\">t</ab></r>", 40, 12);
+        let row = |app: &mut App, y| looks(app, 40, y);
+        // ` ▾ <ab 名="xyz">` on row 5, `<r>` is selected.
+        assert_eq!(
+            screen(&mut app, 40, 12)[5].trim_end(),
+            "   ▸ <ab 名=\"xyz\">"
+        );
+        assert_eq!(row(&mut app, 3).trim_end_matches('r'), "");
+        assert!(row(&mut app, 4).starts_with(".....DDDDDDDD."));
+        assert!(row(&mut app, 5).starts_with(".....dbb...dgggggd."));
+        press(&mut app, &[Char('/'), Char('y'), Char('z')]);
+        assert!(row(&mut app, 5).starts_with(".....dbb...dggCCgd."));
+        press(&mut app, &[Esc]);
+        app.palette.color = false;
+        assert!(row(&mut app, 5).starts_with("..................."));
+    }
+
+    #[test]
+    fn a_cut_row_keeps_its_syntax_colors() {
+        let text = format!("<r><ab c=\"{}\"/></r>", "一".repeat(50));
+        let mut app = app(&text, 40, 12);
+        let row = screen(&mut app, 40, 12)[4].trim_end().to_string();
+        assert!(row.ends_with('…'), "{row}");
+        let looks = looks(&mut app, 40, 4);
+        assert!(looks.starts_with(".....dbb..dgg.g.g.g"), "{looks}");
+    }
+
+    #[test]
+    fn a_line_of_the_text_has_syntax_colors() {
+        let mut app = app("<r>\n<a b='1'>t</a>  \n<!-- c\n--></r>", 40, 12);
+        press(&mut app, &[Char('x')]);
+        let row = |app: &mut App, y| looks(app, 40, y)[2..].trim_end_matches('.').to_string();
+        assert_eq!(row(&mut app, 4), "db..dgggd.ddbd");
+        assert_eq!(row(&mut app, 5), "DDDDDD");
+        assert_eq!(row(&mut app, 6), "DDDddbd");
+        app.on_key(KeyEvent::new(Down, KeyModifiers::SHIFT));
+        app.on_key(KeyEvent::new(Right, KeyModifiers::SHIFT));
+        assert!(row(&mut app, 4).starts_with("rb..d"));
+        app.palette.color = false;
+        assert_eq!(row(&mut app, 5), "");
     }
 
     #[test]
