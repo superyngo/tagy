@@ -170,6 +170,12 @@ impl Session {
         self.core.has_root()
     }
 
+    /// Whether an **Attribute** can have no other name.
+    #[wasm_bindgen(js_name = hasFixedNames)]
+    pub fn has_fixed_names(&self) -> bool {
+        self.core.has_fixed_names()
+    }
+
     /// What to propose as the tag of a **Wrap** that the user did not ask for.
     #[wasm_bindgen(js_name = wrapTag)]
     pub fn wrap_tag(&self) -> String {

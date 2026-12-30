@@ -712,6 +712,12 @@ impl App {
         self.open_field(target, id, &content);
     }
 
+    /// Opens the field for the name of an Attribute.
+    fn open_name(&mut self, id: NodeId, attribute: usize) {
+        let name = self.attributes()[attribute].0.clone();
+        self.open_field(Target::Name(name.clone()), id, &name);
+    }
+
     fn open_field(&mut self, target: Target, id: NodeId, content: &str) {
         self.field = Some(Field::new(target, id, content, self.session.uses_crlf()));
         self.refresh();
@@ -1064,10 +1070,7 @@ impl App {
                 self.focus = Focus::Tree;
                 self.refresh();
             }
-            (KeyCode::Char('n'), Some(Part::Attribute(index))) => {
-                let name = self.attributes()[index].0.clone();
-                self.open_field(Target::Name(name.clone()), id, &name);
-            }
+            (KeyCode::Char('n'), Some(Part::Attribute(index))) => self.open_name(id, index),
             (KeyCode::Char('a'), Some(_)) if self.is_element() => {
                 self.open_field(Target::NewName, id, "");
             }

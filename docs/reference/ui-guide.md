@@ -39,6 +39,8 @@ its trigger comes up. The table was built from each skill's index, not from read
 - On the web page a **Node** is dragged with a mouse or pen (`15`; owner, 2026-12-26): a line or a frame shows where it
   goes, and a comment that goes along has the color of the selection, but lighter. A finger scrolls and opens the menu;
   on a phone and by keyboard the way is Cut and paste. Dragging one of several selected **Nodes** takes them all.
+- The name of an **Attribute** is edited where it stands, in a box of half the panel, with the value beside it; a new one
+  is typed there too (`10`; owner, 2026-12-30). In Markdown the names are fixed: a click only chooses the line.
 - The web page is public at `https://tagy.turkeyang.net/`, from each push to `main` (owner, 2026-12-24). An open
   page is never replaced by a newer build; that comes at the next opening.
 

@@ -1,6 +1,6 @@
 # Close all to the first level, and edit the name of an Attribute in its place
 
-Status: In progress. Approved 2026-12-30
+Status: Done 2026-12-30. Approved 2026-12-30
 
 **Goal:** "close all" leaves only the rows of the first level (BACKLOG O74); the name of an **Attribute** is edited
 where it stands (O75). In the web page and the terminal.
@@ -45,15 +45,15 @@ where it stands (O75). In the web page and the terminal.
       on; by hand in the terminal; in Chrome and Firefox; `deno task speed` under 50 ms for `0`. Commit, push, and
       check the public page.
       *2026-12-30: done. Close all takes 12-13 ms with 10 MB in the browser, closing one level 19-20.*
-- [ ] **2. Design.** The states of the name on design page `10`: edited, new, refused, and in a narrow window.
+- [x] **2. Design.** The states of the name on design page `10`: edited, new, refused, and in a narrow window.
       Verify: screenshots. **The owner approves before any code of task 3 or 4.**
-      *2026-12-30: drawn, waits for the owner.*
-- [ ] **3. Web page.** `field.ts` (box, then value), `detail.ts` (the name can be clicked), `app.ts` (the click).
+      *2026-12-30: drawn, and approved by the owner.*
+- [x] **3. Web page.** `field.ts` (box, then value), `detail.ts` (the name can be clicked), `app.ts` (the click).
       Verify: `deno task test` in Chrome and Firefox: click on name and value, rename, new, refusal, `Esc`, a long
       name, Markdown; a screenshot against the design page.
-- [ ] **4. Terminal.** `draw_field` in `ui.rs`, the click in `mouse.rs`. Verify: `cargo test -p tagy-tui` with the
+- [x] **4. Terminal.** `draw_field` in `ui.rs`, the click in `mouse.rs`. Verify: `cargo test -p tagy-tui` with the
       same cases, wide characters and a narrow panel; by hand in `tmux`.
-- [ ] **5. Finish.** `README.md`, `ui-guide.md`; close O74 and O75. Commit, push, and check the public page.
+- [x] **5. Finish.** `README.md`, `ui-guide.md`; close O74 and O75. Commit, push, and check the public page.
 
 Before each commit: `cargo test`, clippy without a warning, changelog.
 

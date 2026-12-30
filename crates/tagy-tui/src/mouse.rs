@@ -181,8 +181,12 @@ impl App {
                 let found = self.detail.parts.iter().position(|p| p.0 == part);
                 if let Some(index) = found {
                     self.choose_part(index);
-                    if value {
-                        self.open_part(index);
+                    match part {
+                        _ if value => self.open_part(index),
+                        Part::Attribute(attribute) if !self.session.has_fixed_names() => {
+                            self.open_name(id, attribute);
+                        }
+                        _ => {}
                     }
                 }
             }
@@ -429,7 +433,7 @@ impl App {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::app::tests::{app, chinese, press, type_text};
+    use crate::app::tests::{app, app_of, chinese, press, type_text};
     use crate::app::Question;
     use ratatui::backend::TestBackend;
     use ratatui::buffer::Buffer;
@@ -701,13 +705,24 @@ mod tests {
     }
 
     #[test]
-    fn a_name_in_the_detail_panel_is_chosen_and_a_value_edited() {
+    fn a_name_and_a_value_in_the_detail_panel_are_edited() {
         let mut app = app(NESTED, 80, 14);
         click_row(&mut app, 1);
         click(&mut app, part(Part::Attribute(0), false));
         assert_eq!(app.focus, Focus::Detail);
+        let name = |app: &App| app.field.as_ref().map(|field| field.target.clone());
+        assert_eq!(name(&app), Some(Target::Name("x".into())));
+        // Then the keys are for that Attribute.
+        press(&mut app, &[Esc]);
+        assert_eq!(app.focus, Focus::Detail);
         assert_eq!(app.chosen_part(), Some(Part::Attribute(0)));
+        // A press elsewhere saves the name; the word "tag" is no name.
+        click(&mut app, part(Part::Attribute(0), false));
+        press(&mut app, &[Char('y')]);
+        click(&mut app, part(Part::Content, false));
         assert!(app.field.is_none());
+        assert!(app.session.serialize().contains("<a xy='1'>"));
+        press(&mut app, &[Char('z')]);
         click(&mut app, part(Part::Attribute(0), true));
         assert_eq!(app.field.as_ref().map(Field::text), Some("1".into()));
         press(&mut app, &[Esc]);
@@ -723,6 +738,16 @@ mod tests {
         click_row(&mut app, 3);
         click(&mut app, |hit| hit == Hit::Detail);
         assert_eq!((app.focus, app.field.is_none()), (Focus::Detail, true));
+    }
+
+    #[test]
+    fn a_name_of_markdown_is_only_chosen_by_a_click() {
+        let mut app = app_of("a.md", "# One\n", 80, 14);
+        click(&mut app, part(Part::Attribute(0), false));
+        assert_eq!(app.chosen_part(), Some(Part::Attribute(0)));
+        assert!(app.field.is_none());
+        click(&mut app, part(Part::Attribute(0), true));
+        assert_eq!(app.field.as_ref().map(Field::text), Some("1".into()));
     }
 
     #[test]
@@ -787,7 +812,7 @@ mod tests {
 
         // The name of a new Attribute: its value is empty.
         click(&mut app, part(Part::Attribute(0), false));
-        press(&mut app, &[Char('a')]);
+        press(&mut app, &[Esc, Char('a')]);
         type_text(&mut app, "n");
         click_row(&mut app, 3);
         assert!(app.field.is_none(), "{:?}", app.notice);

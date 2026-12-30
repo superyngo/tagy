@@ -385,7 +385,9 @@ function showDetail(): void {
   if (field && !field.part) detail.replaceChildren(field.box.element);
   else {
     const at = field?.part ? { part: field.part, element: field.box.element } : null;
-    detail.replaceChildren(...(count ? drawDetail(snapshot!.selection!.detail, chosen, at) : []));
+    detail.replaceChildren(
+      ...(count ? drawDetail(snapshot!.selection!.detail, chosen, at, session!.hasFixedNames()) : []),
+    );
     if (several()) {
       detail.append(el("div", { class: "px-1 py-0.5 text-label text-muted" }, STRINGS.selected(several()!.count)));
     }
@@ -591,6 +593,7 @@ function openField(
     target,
     id,
     content,
+    value: typeof target === "object" && "Name" in target ? valueOf(target.Name) : "",
     isNew,
     crlf: session!.usesCrlf(),
     node: part ? undefined : { name: isElement ? `<${label}>` : label, isElement },
@@ -655,6 +658,15 @@ function settle(): boolean {
   return true;
 }
 
+function valueOf(name: string): string {
+  const { body } = snapshot!.selection!.detail;
+  return "Element" in body ? body.Element.attributes.find(([each]) => each === name)![1] : "";
+}
+
+function rename(name: string): void {
+  openField({ Name: name }, `=${name}`, name);
+}
+
 function editPart(part: Part): void {
   const { body, trailing_comment } = snapshot!.selection!.detail;
   if (part === "comment") openField("Comment", part, trailing_comment!.content, { id: trailing_comment!.id });
@@ -663,7 +675,7 @@ function editPart(part: Part): void {
   else if ("Comment" in body) openField("Comment", part, body.Comment.content);
   else if ("Declaration" in body) openField("Declaration", part, body.Declaration.body);
   else if (part === "content") openField("Tag", part, body.Element.tag);
-  else openField({ Value: part.slice(1) }, part, body.Element.attributes.find(([name]) => `=${name}` === part)![1]);
+  else openField({ Value: part.slice(1) }, part, valueOf(part.slice(1)));
 }
 
 /** After the selected Node; inside the root Element, which can have no Element beside it. */
@@ -737,7 +749,7 @@ function onPart(key: string): boolean {
   else if (key === "a" && "Element" in body) editPart("add");
   // A text has no Attributes: it gets a tag first.
   else if (key === "a" && "Text" in body) openField("Wrap", null, session!.wrapTag(), { attributeNext: true });
-  else if (key === "n" && part.startsWith("=")) openField({ Name: part.slice(1) }, part, part.slice(1));
+  else if (key === "n" && part.startsWith("=")) rename(part.slice(1));
   else if (key === "d" && part.startsWith("=")) send({ RemoveAttribute: [id, part.slice(1)] });
   else if (key === "d" && part === "comment") send({ DeleteNode: trailing_comment!.id });
   else return false;
@@ -1216,6 +1228,7 @@ detail.addEventListener("click", (event) => {
   showDetail();
   if (at) partMenu(parts()[index], at);
   else if (target.closest("[data-value]")) editPart(parts()[index]);
+  else if (target.closest("[data-name]")) rename(parts()[index].slice(1));
 });
 detail.addEventListener("contextmenu", (event) => {
   const target = event.target as Element;

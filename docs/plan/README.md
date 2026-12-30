@@ -57,4 +57,4 @@ None.
 | 2026-12-26 | [tagy-tui: the mouse, and the width of the Detail panel](2026-12-26-tui-mouse-plan.md) | Done |
 | 2026-12-26 | [tagy-core M36: Move sets its IDs itself, and drag a Node](2026-12-26-move-drag-plan.md) | Done |
 | 2026-12-27 | [tagy-core M37: Validate against an XSD](2026-12-27-validate-xsd-plan.md) | Put off |
-| 2026-12-30 | [Close all to the first level, and edit the name of an Attribute in its place](2026-12-30-close-all-attribute-name-plan.md) | In progress |
+| 2026-12-30 | [Close all to the first level, and edit the name of an Attribute in its place](2026-12-30-close-all-attribute-name-plan.md) | Done |

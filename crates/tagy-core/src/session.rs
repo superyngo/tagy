@@ -1774,6 +1774,11 @@ impl Session {
         self.format != SourceFormat::Markdown
     }
 
+    /// Whether an **Attribute** can have no other name: Markdown has no place for one.
+    pub fn has_fixed_names(&self) -> bool {
+        self.format == SourceFormat::Markdown
+    }
+
     /// What an automatic **Wrap** proposes: empty where only the user knows.
     pub fn wrap_tag(&self) -> &'static str {
         match self.format {

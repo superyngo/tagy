@@ -765,6 +765,13 @@ for (const name of Object.keys(BROWSERS) as Name[]) {
         await press(page, "Escape", "z", "z");
         assert.equal(await saved(page, "page.md"), before);
 
+        // Its names are fixed: a click only chooses the line.
+        await clickRow(page, "<heading");
+        assert.equal(await page.$("[data-name]"), null);
+        await (await (await part(page, "=level"))!.$("span"))!.click();
+        assert.equal(await page.$("textarea"), null);
+        assert.equal(await page.$eval("[data-part='=level']", (each) => each.ariaSelected), "true");
+
         // A long text is cut where the row ends.
         await page.setViewport({ width: 360, height: 640 });
         await open(page, await onDisk("long.md", `${"word ".repeat(100)}\n`));
@@ -901,6 +908,48 @@ for (const name of Object.keys(BROWSERS) as Name[]) {
           await enter(page, "q");
         };
         assert.equal(await edited("field.xml", "<a", rename), renamed);
+        const nameByMouse = async (page: Page) => {
+          await (await (await part(page, "=x"))!.$("[data-name]"))!.click();
+          // The box stands where the name was, the value beside it; a press on the value changes nothing.
+          const [box, beside, panel] = await page.$eval(
+            "textarea",
+            (area) =>
+              [area, area.parentElement!.nextElementSibling!, area.closest("[role=listbox]")!].map((each) => {
+                const { left, right, top, bottom } = each.getBoundingClientRect();
+                return { left, right, top, bottom, text: each.textContent };
+              }),
+          );
+          assert(box.left - panel.left < 20 && box.right - box.left <= (panel.right - panel.left) / 2);
+          assert(beside.left >= box.right && beside.right <= panel.right && beside.top < box.bottom);
+          assert.equal(beside.text, "1");
+          await page.mouse.click(beside.left + 3, beside.top + 6);
+          assert(await page.$eval("textarea", (area) => area === document.activeElement));
+          await away(page, "q");
+        };
+        assert.equal(await edited("field.xml", "<a", nameByMouse), renamed);
+        // Cancelled, the keys are for that Attribute; a refusal keeps what was typed; a long name takes more lines.
+        const escaped = async (page: Page) => {
+          const name = async () => (await (await part(page, "=x"))!.$("[data-name]"))!.click();
+          await name();
+          await retype(page, "q w");
+          await press(page, "Enter");
+          assert.match((await text(page, "[role=alert]"))!, /✖.+/);
+          assert.equal(await page.$eval("textarea", (area) => area.value), "q w");
+          const height = () => page.$eval("textarea", (area) => area.offsetHeight);
+          const low = await height();
+          await retype(page, "long".repeat(20));
+          assert(await height() > low * 1.5);
+          await press(page, "Escape");
+          assert.equal(await page.$("textarea"), null);
+          await press(page, "d");
+        };
+        assert.equal(await edited("field.xml", "<a", escaped), without);
+        // The word "tag" is not a name.
+        const onTag = async (page: Page) => {
+          await (await (await part(page, "content"))!.$("span"))!.click();
+          assert.equal(await page.$("textarea"), null);
+        };
+        assert.equal(await edited("field.xml", "<a", onTag), LINES);
         const renameByMenu = async (page: Page) => {
           await attribute("Rename")(page);
           await away(page, "q");

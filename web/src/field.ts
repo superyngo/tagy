@@ -24,6 +24,8 @@ interface Options {
   /** The Node to change. */
   id: NodeId;
   content: string;
+  /** For a name: the value, which stays in view beside it. */
+  value?: string;
   /** Whether the file ends its lines with CRLF. */
   crlf: boolean;
   /** An Attribute that is not there yet. */
@@ -45,7 +47,7 @@ export class Field {
   private readonly content: string;
   private readonly crlf: boolean;
 
-  constructor({ target, id, content, crlf, isNew = false, node, submit, cancel }: Options) {
+  constructor({ target, id, content, value = "", crlf, isNew = false, node, submit, cancel }: Options) {
     this.place = target;
     this.id = id;
     this.isNew = isNew;
@@ -91,6 +93,21 @@ export class Field {
         el("div", { class: "p-1" }, this.area),
         this.error,
         el("div", { class: "flex justify-end gap-2 p-1" }, no, yes),
+      );
+    } else if (this.isName) {
+      const beside = el("span", { class: "min-w-0 flex-1 truncate pt-0.5 font-mono text-text" }, value);
+      // The text field keeps the focus.
+      beside.addEventListener("mousedown", (event) => event.preventDefault());
+      this.element = el(
+        "div",
+        {},
+        el(
+          "div",
+          { class: "flex items-start gap-2 px-1 py-0.5 text-label" },
+          el("div", { class: "w-1/2 shrink-0" }, this.area),
+          beside,
+        ),
+        this.error,
       );
     } else {
       this.element = el(
@@ -138,9 +155,13 @@ export class Field {
     return typeof this.place === "object" && "Insert" in this.place;
   }
 
+  /** The name of an Attribute: it stands in the place of the name. */
+  private get isName(): boolean {
+    return this.place === "NewName" || (typeof this.place === "object" && "Name" in this.place);
+  }
+
   private get oneLine(): boolean {
-    const { place } = this;
-    return place === "Tag" || place === "NewName" || place === "Wrap" || (typeof place === "object" && "Name" in place);
+    return this.place === "Tag" || this.place === "Wrap" || this.isName;
   }
 
   get changed(): boolean {

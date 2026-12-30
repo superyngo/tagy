@@ -680,9 +680,9 @@ fn draw_field(frame: &mut Frame, app: &App, field: &Field, area: Rect, hits: &mu
     let t = app.texts;
     let (label, replaced) = match &field.target {
         Target::Tag => (t.tag, find(&|p| p == Part::Content)),
-        Target::Name(name) => (t.name, attribute(name)),
+        Target::Name(name) => ("", attribute(name)),
         Target::Value(name) => (name.as_str(), attribute(name)),
-        Target::NewName => (t.name, find(&|p| p == Part::Add)),
+        Target::NewName => ("", find(&|p| p == Part::Add)),
         Target::Insert(_) | Target::Search => ("", None),
         Target::Wrap => (t.tag, None),
         Target::Comment if app.selection().is_some_and(|s| s.id != field.id) => {
@@ -703,8 +703,20 @@ fn draw_field(frame: &mut Frame, app: &App, field: &Field, area: Rect, hits: &mu
         "" => 0,
         _ => app.detail.names.max(label.width()).min(width / 2) + 2,
     };
+    // The name of an Attribute is edited in its place: its value stays beside it.
+    let value = match &field.target {
+        Target::Name(name) => {
+            let mut all = app.attributes().iter();
+            Some(all.find(|(n, _)| n == name).map_or("", |(_, value)| value))
+        }
+        Target::NewName => Some(""),
+        _ => None,
+    };
     // The last column stays free for a cursor after a full row.
-    let field_width = (width - label_width) as u16;
+    let field_width = match value {
+        Some(_) => width / 2,
+        None => width - label_width,
+    } as u16;
     let errors = match &field.error {
         Some(message) => wrap(&format!("! {message}"), width),
         None => Vec::new(),
@@ -736,10 +748,14 @@ fn draw_field(frame: &mut Frame, app: &App, field: &Field, area: Rect, hits: &mu
             .map(indented),
     );
     let row = lines.len() as u16;
-    lines.push(Line::styled(
-        format!(" {}", fit(label, label_width.saturating_sub(2))),
-        app.palette.dim(),
-    ));
+    let beside = match value {
+        Some(value) => {
+            let before = usize::from(field_width) + 2;
+            format!("{:before$}{}", "", fit(value, width - before))
+        }
+        None => fit(label, label_width.saturating_sub(2)),
+    };
+    lines.push(Line::styled(format!(" {beside}"), app.palette.dim()));
     lines.resize(lines.len() + height - 1, Line::default());
     let error_style = Style::new().add_modifier(Modifier::BOLD);
     lines.extend(
@@ -1744,6 +1760,46 @@ mod tests {
     }
 
     #[test]
+    fn a_name_is_edited_in_its_place() {
+        let mut app = app(BOOKS, 80, 14);
+        press(&mut app, &[End, Up, Up, Up, Tab, Down, Char('n')]);
+        type_text(&mut app, "é一");
+        let rows = panel(&mut app, 14);
+        assert_eq!(
+            rows[1..4],
+            [" tag   book", " idé一         b1", " lang  en"]
+        );
+        type_text(&mut app, " x");
+        press(&mut app, &[Enter]);
+        assert!(panel(&mut app, 14)[3].starts_with(" ! "));
+        press(&mut app, &[Backspace, Backspace]);
+        // A long name takes more rows; the value stays beside the first.
+        type_text(&mut app, "-long-name");
+        let rows = panel(&mut app, 14);
+        assert!(rows[2].ends_with("  b1") && !rows[3].is_empty(), "{rows:?}");
+        assert_eq!(rows[4], " lang  en");
+        press(&mut app, &[Enter]);
+        assert!(app.field.is_none() && app.unsaved());
+        press(&mut app, &[Char('z'), Char('a')]);
+        type_text(&mut app, "year");
+        assert_eq!(panel(&mut app, 14)[4], " year");
+        press(&mut app, &[Enter]);
+        assert_eq!(panel(&mut app, 14)[4], " year");
+    }
+
+    #[test]
+    fn a_long_value_is_cut_beside_its_name() {
+        let value = "http://example.org/一二三.xsd";
+        for width in [60, 80] {
+            let mut app = app(&format!("<r location='{value}'/>"), width, 14);
+            press(&mut app, &[Tab, Down, Char('n')]);
+            let rows = screen(&mut app, width, 14);
+            let row = rows.iter().find(|row| row.contains(" location ")).unwrap();
+            assert!(row.contains("  http") && row.ends_with('…'), "{row}");
+        }
+    }
+
+    #[test]
     fn a_refusal_shows_under_the_field() {
         let mut app = app(BOOKS, 80, 14);
         press(&mut app, &[End, Up, Up, Up, Tab, Down, Enter]);
@@ -1780,7 +1836,7 @@ mod tests {
         let mut app = self::app(&format!("<r{attributes}/>"), 80, 10);
         press(&mut app, &[Tab, End, Enter]);
         let rows = panel(&mut app, 10);
-        assert_eq!((rows[5].as_str(), rows[6].as_str()), (" a29  29", " name"));
+        assert_eq!((rows[5].as_str(), rows[6].as_str()), (" a29  29", ""));
     }
 
     #[test]

@@ -84,7 +84,7 @@ is no sure fix, the text opens at once with the errors marked.
 While typing a change, `Enter` saves, `Ctrl+J` starts a new line and `Esc` cancels. Text is written as typed,
 so `<` and `&` are `&lt;` and `&amp;`.
 
-The mouse works too. Click a row to select it, `▸` or `▾` to open or close it, a value in the Detail panel to edit it,
+The mouse works too. Click a row to select it, `▸` or `▾` to open or close it, a name or a value in the Detail panel to edit it,
 a label of the path, a Problem, or the number of Problems in the title row. Click a label of the bottom row, as `w save`
 or `d discard`, to press its key. Double-click a row to open or close it. The wheel scrolls what is under the pointer and
 leaves the selection. A click elsewhere while typing saves. Drag the line beside the Detail panel to change its width,
@@ -105,7 +105,7 @@ chooses one.
 
 Open **<https://tagy.turkeyang.net/>**. The same editor as a web page, with the same keys and also by mouse: **Format** above the tree
 formats the whole document (in the browser without `.editorconfig`), the two buttons beside it open and close all of the tree, double-click to open, click a
-value in the Detail panel to edit it, **Fix** at a Problem that tagy can fix, right-click or `⋮` for what can be done with a Node, `Shift` and a click to select several. Drag a row
+name or a value in the Detail panel to edit it, **Fix** at a Problem that tagy can fix, right-click or `⋮` for what can be done with a Node, `Shift` and a click to select several. Drag a row
 to move its Node elsewhere; `Esc` stops it. Drop a file on the page or choose **Open**. Files stay on your computer. Chrome saves into the file itself; other
 browsers save a copy as a download.
 

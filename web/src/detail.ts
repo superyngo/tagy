@@ -14,15 +14,16 @@ export function partsOf({ body, trailing_comment }: Detail): Part[] {
   return parts;
 }
 
-/** `field` stands in place of its part. */
+/** `field` stands in place of its part. `fixedNames`: a name cannot be edited. */
 export function drawDetail(
   detail: Detail,
   chosen: number,
   field: { part: Part; element: HTMLElement } | null,
+  fixedNames: boolean,
 ): HTMLElement[] {
   return partsOf(detail).map((part, index) => {
     if (part === field?.part) return field.element;
-    const element = drawPart(part, detail);
+    const element = drawPart(part, detail, fixedNames);
     element.id = `part-${index}`;
     element.dataset.part = part;
     element.setAttribute("role", "option");
@@ -33,7 +34,7 @@ export function drawDetail(
   });
 }
 
-function drawPart(part: Part, { body, trailing_comment }: Detail): HTMLElement {
+function drawPart(part: Part, { body, trailing_comment }: Detail, fixedNames: boolean): HTMLElement {
   if (part === "comment") {
     return el(
       "div",
@@ -64,16 +65,22 @@ function drawPart(part: Part, { body, trailing_comment }: Detail): HTMLElement {
     }, content);
   }
   const { tag, attributes } = body.Element;
-  if (part === "content") return row(STRINGS.tag, tag);
+  if (part === "content") return row(STRINGS.tag, false, tag);
   const name = part.slice(1);
-  return row(name, attributes.find(([each]) => each === name)![1], menuMark());
+  return row(name, !fixedNames, attributes.find(([each]) => each === name)![1], menuMark());
 }
 
-function row(name: string, value: string, ...end: HTMLElement[]): HTMLElement {
+function row(name: string, canRename: boolean, value: string, ...end: HTMLElement[]): HTMLElement {
   return el(
     "div",
     { class: "flex items-center gap-2 px-1 py-0.5 text-label" },
-    el("span", { class: "w-16 shrink-0 truncate text-muted" }, name),
+    el(
+      "span",
+      canRename
+        ? { class: "w-16 shrink-0 cursor-text truncate text-muted", "data-name": true }
+        : { class: "w-16 shrink-0 truncate text-muted" },
+      name,
+    ),
     el("span", { class: "min-h-4 flex-1 cursor-text truncate font-mono text-text", "data-value": true }, value),
     ...end,
   );

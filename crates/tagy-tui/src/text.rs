@@ -25,7 +25,6 @@ pub struct Texts {
 
     // In the Detail panel and the Breadcrumb.
     pub tag: &'static str,
-    pub name: &'static str,
     pub add_attribute: &'static str,
     pub text: &'static str,
     pub comment: &'static str,
@@ -166,7 +165,6 @@ static ENGLISH: Texts = Texts {
     not_well_formed: " is not well-formed",
     one_error: "1 ERROR AND THE PROPOSED CHANGE",
     tag: "tag",
-    name: "name",
     add_attribute: "+ Attribute",
     text: "text",
     comment: "comment",
@@ -350,7 +348,6 @@ static CHINESE: Texts = Texts {
     not_well_formed: " 語法有誤",
     one_error: "1 個錯誤和建議的修改",
     tag: "標籤",
-    name: "名稱",
     add_attribute: "+ 屬性",
     text: "文字",
     comment: "註解",
