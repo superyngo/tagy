@@ -14,7 +14,7 @@ export function Terminal(props: { columns: number; children: Child }): Markup {
 
 /// One line. `dim` comes after `text`, paler; a `selected` one is reversed up to the edge.
 export function TerminalLine(
-  props: { text?: string; dim?: string; bold?: boolean; selected?: boolean },
+  props: { text?: Child; dim?: string; bold?: boolean; selected?: boolean },
 ): Markup {
   const style = props.selected ? "bg-text text-panel" : props.bold ? "font-semibold" : "";
   return (

@@ -82,7 +82,7 @@ const DISCLOSURE = { expanded: "▾", collapsed: "▸" } as const;
 export function TreeRow(
   props: {
     depth: number;
-    label: string;
+    label: Child;
     preview?: string;
     state: RowState;
     disclosure?: "expanded" | "collapsed";
@@ -175,7 +175,7 @@ export function TrailingComment(props: { text: string }): Markup {
 /// span; `tail` marks Trailing whitespace (· for a space, → for a tab) when that toggle is on.
 /// `mark` is the margin sign: an error on the line, or the selected Node's span. `none` keeps the margin free.
 export function RawLine(
-  props: { text: string; highlight?: boolean; tail?: string; mark?: "error" | "node" | "none" },
+  props: { text: Child; highlight?: boolean; tail?: string; mark?: "error" | "node" | "none" },
 ): Markup {
   return (
     <div class={`flex truncate px-1 font-mono text-body ${props.highlight ? "bg-selected" : ""} text-text`}>

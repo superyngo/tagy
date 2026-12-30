@@ -8,7 +8,9 @@ Older Done rows archive to [BACKLOG-done.md](BACKLOG-done.md).
 
 ## In progress
 
-None.
+| Date | Document | Status |
+|---|---|---|
+| 2026-12-30 | [Syntax colors in the tree and the Raw pane](2026-12-30-syntax-colors-plan.md) | Waiting for approval |
 
 ## Landed
 
