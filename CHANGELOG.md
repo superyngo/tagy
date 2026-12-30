@@ -4,6 +4,7 @@
 
 ### 2026-12-30
 
+- docs: the owner found the syntax colors clear in their own terminal (O76)
 - docs: syntax colors are done; colors by meaning are a wish of their own (O76, O77)
 - feat(tui): colors by syntax in the tree and in the text, from the colors of the terminal (O76)
 - feat(web): colors by syntax in the tree and in the text; comments are brighter (O76)
