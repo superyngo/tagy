@@ -2313,12 +2313,11 @@ pub mod tests {
         press(&mut app, &[Char('2')]);
         assert_eq!((label(&app), row(&app)), ("b", 2));
         press(&mut app, &[Char('0')]);
-        assert_eq!((label(&app), row(&app)), ("a", 1));
-        assert_eq!(app.visible_rows().count(), 3);
-        press(&mut app, &[Char('1')]);
-        assert_eq!(app.visible_rows().count(), 4);
-        press(&mut app, &[Char('1')]);
-        assert_eq!(app.visible_rows().count(), 5);
+        assert_eq!((label(&app), row(&app)), ("r", 0));
+        for rows in [1, 3, 4, 5] {
+            assert_eq!(app.visible_rows().count(), rows);
+            press(&mut app, &[Char('1')]);
+        }
         assert!(!app.can_undo());
         // Typed, they are text.
         press(&mut app, &[Char('/'), Char('9'), Char('0')]);

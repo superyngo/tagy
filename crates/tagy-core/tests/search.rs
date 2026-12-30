@@ -333,9 +333,7 @@ fn opening_and_closing_all_brings_nothing_hidden_into_the_filter() {
     session.dispatch(Intent::ToggleFilter).unwrap();
     let shown = texts(&session);
     session.dispatch(Intent::CollapseAll).unwrap();
-    let closed = texts(&session);
-    assert!(closed.contains(&"book id=\"b1\"".into()), "{closed:?}");
-    assert!(!closed.contains(&PRICES[4].into()), "{closed:?}");
+    assert_eq!(texts(&session), ["Price list", "lib"]);
     session.dispatch(Intent::ExpandAll).unwrap();
     assert_eq!(texts(&session), shown);
     let lib = id(&session, "lib");

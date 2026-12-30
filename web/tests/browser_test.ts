@@ -279,14 +279,12 @@ for (const name of Object.keys(BROWSERS) as Name[]) {
         await press(page, "End");
         assert.equal(await selected(page), "300");
         await page.locator("aria/Collapse all (0)").click();
-        assert.equal(await selected(page), '▸<book id="b2" lang="zh">');
+        assert.equal(await selected(page), "▸<catalog>");
         const closed = await rows(page);
         assert.deepEqual(closed.filter((row) => /[▸▾]/.test(row)), [
-          "▾<catalog>",
-          '▸<book id="b1" lang="en">',
-          '*▸<book id="b2" lang="zh">',
+          "*▸<catalog>",
         ]);
-        await press(page, "1", "1", "End");
+        await press(page, "1", "1", "1", "End");
         assert.equal(await selected(page), "300");
         await press(page, "2");
         assert.equal(await selected(page), '▸<price currency="TWD">');
@@ -513,6 +511,8 @@ for (const name of Object.keys(BROWSERS) as Name[]) {
         assert.equal(await list(), false);
         assert(await isOff(page, "Undo") && await isOff(page, "Save"));
         await press(page, "0");
+        assert.deepEqual(await rows(page), ["*▸▲<r>"]);
+        await press(page, "1");
         assert.deepEqual(await rows(page), ["*▾<r>", "▸▲<g>", '▲<b id="x">', '<c id="y">']);
 
         await press(page, "p");

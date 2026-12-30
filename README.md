@@ -22,7 +22,7 @@ Opens an XML, HTML or Markdown file in the terminal to browse and edit. The file
 | `→` or `l` | open; if open, go to the first child | |
 | `←` or `h` | close; if closed, go to the parent | |
 | `Space` | open or close | |
-| `9`, `0` | open all; close all, up to the first level | |
+| `9`, `0` | open all; close all, so that only the first level is left | |
 | `1`, `2` | open one more level inside; close, or close the parent | |
 | `Backspace` | go to the parent | |
 | `Tab` | go to the Detail panel | back to the tree |

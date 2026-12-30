@@ -200,7 +200,7 @@ No `tagy-tauri` yet — it lands with the plan that first needs it.
   `unsaved`. The Snapshot also carries the selection (M21): its index
   among all rows, the Breadcrumb, and the Detail panel content, for every Node kind;
   `ToggleCollapse` moves the selection to the collapsed Element when it would hide it, and so do
-  `CollapseAll` and `CollapseLevel` (M28). Several Nodes are the siblings between `Session::anchor`
+  `CollapseAll` and `CollapseLevel` (M28), which close Elements at the top too. Several Nodes are the siblings between `Session::anchor`
   and the selected one (M29): `ExtendSelection` and `SelectTo` set them, `targets` gives them to
   `DeleteNode`, `Wrap`, `Remark`, an insert beside, `copy`, `cut` and `MoveTo`, and any other Intent that is
   done ends them. After `MoveTo` moved them they stay selected (M36); under the **Filter** it is refused, as `Move` is. The Snapshot gives their number and rows (`Several`), not each ID, so 100,000 of them stay fast.

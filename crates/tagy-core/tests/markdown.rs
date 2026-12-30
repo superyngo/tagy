@@ -123,6 +123,28 @@ fn a_closed_row_shows_the_beginning_of_its_text() {
 }
 
 #[test]
+fn all_closes_to_the_outermost_blocks() {
+    let mut session = Session::load("# a\n\n- b\n  - c\n\nd *e*\n", "x.md").unwrap();
+    open_all(&mut session);
+    let last = rows(&session).last().unwrap().id;
+    session.dispatch(Intent::SelectNode(last)).unwrap();
+    session.dispatch(Intent::CollapseAll).unwrap();
+    let closed = rows(&session);
+    let texts: Vec<_> = closed
+        .iter()
+        .map(|row| row.text.split(' ').next().unwrap())
+        .collect();
+    assert_eq!(texts, ["heading", "list", "paragraph"]);
+    let selection = session.snapshot(0..usize::MAX).selection.unwrap();
+    assert_eq!(selection.row, Some(2));
+
+    let page = "<!doctype html><html><body><p>a</p></body></html>";
+    let mut html = Session::load(page, "x.html").unwrap();
+    html.dispatch(Intent::CollapseAll).unwrap();
+    assert_eq!(rows(&html).len(), 2);
+}
+
+#[test]
 fn a_text_changes_without_its_marks() {
     assert_eq!(edit("# a *b*\n", "b", text("c")), ok("# a *c*\n"));
     assert_eq!(edit("a\nb\n", "a\nb", text("a\nc\nd")), ok("a\nc\nd\n"));

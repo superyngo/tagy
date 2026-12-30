@@ -128,13 +128,13 @@ pub enum Intent {
     /// Opens every Element, **Mixed content** too. While the **Filter** is
     /// on, this and the next three act on what it shows, in its own state.
     ExpandAll,
-    /// Closes every Element but those at the top, which stay as they are.
+    /// Closes every Element, also at the top: only the first level is left.
     CollapseAll,
     /// Opens the closed Elements of the nearest level that has any, counted
     /// from the target down.
     ExpandLevel(NodeId),
     /// Closes the target; when there is nothing to close, closes its parent
-    /// and selects that. An Element at the top stays open.
+    /// and selects that.
     CollapseLevel(NodeId),
     EditText(NodeId, String),
     RenameTag(NodeId, String),
@@ -1031,20 +1031,11 @@ impl Session {
     }
 
     fn collapse_all(&mut self) {
-        let view = self.view();
-        let top: Vec<_> = self
-            .nodes
-            .iter()
-            .map(|node| ((node.id, node.found), view.is_collapsed(node)))
-            .collect();
         self.set_all_collapsed(true);
-        for (node, collapsed) in top {
-            self.set_collapsed(node, collapsed);
-        }
         // The selection never disappears into a collapsed Element.
         let path = self.selected.and_then(|id| self.locate(id).ok());
-        if let Some(path) = path.filter(|path| path.len() > 2) {
-            let shown = path[..2].to_vec();
+        if let Some(path) = path.filter(|path| path.len() > 1) {
+            let shown = path[..1].to_vec();
             self.select(Some(node_at(&self.nodes, &shown).id), Some(shown));
         }
     }
@@ -1073,7 +1064,7 @@ impl Session {
         if view::fold(node_at(&self.nodes, &path), &self.view()) != Some(Fold::Expanded) {
             path.pop();
         }
-        if path.len() < 2 {
+        if path.is_empty() {
             return;
         }
         let node = node_at(&self.nodes, &path);

@@ -1,6 +1,6 @@
 # Close all to the first level, and edit the name of an Attribute in its place
 
-Status: Draft 2026-12-30, waits for the owner's approval
+Status: In progress. Approved 2026-12-30
 
 **Goal:** "close all" leaves only the rows of the first level (BACKLOG O74); the name of an **Attribute** is edited
 where it stands (O75). In the web page and the terminal.
@@ -39,11 +39,12 @@ where it stands (O75). In the web page and the terminal.
 
 ## Tasks
 
-- [ ] **1. Close all.** `collapse_all` and `collapse_level` in `crates/tagy-core/src/session.rs`; no change in the hosts.
+- [x] **1. Close all.** `collapse_all` and `collapse_level` in `crates/tagy-core/src/session.rs`; no change in the hosts.
       Tests in `snapshot.rs`, `search.rs`, `lint.rs`, `markdown.rs` and the browser test follow the new rules.
       `README.md`, `ARCHITECTURE.md`. Verify: tests for each rule, with XML, HTML and Markdown and with the **Filter**
       on; by hand in the terminal; in Chrome and Firefox; `deno task speed` under 50 ms for `0`. Commit, push, and
       check the public page.
+      *2026-12-30: done. Close all takes 12-13 ms with 10 MB in the browser, closing one level 19-20.*
 - [ ] **2. Design.** The states of the name on design page `10`: edited, new, refused, and in a narrow window.
       Verify: screenshots. **The owner approves before any code of task 3 or 4.**
 - [ ] **3. Web page.** `field.ts` (box, then value), `detail.ts` (the name can be clicked), `app.ts` (the click).

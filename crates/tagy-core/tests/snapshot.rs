@@ -72,18 +72,17 @@ fn all_opens_with_text_and_closes_to_the_first_level() {
     let y = row(&session, "y").id;
     put(&mut session, Intent::SelectNode(y));
     put(&mut session, Intent::CollapseAll);
-    shows(&session, "top r a d", "a");
-    // What is there already stays selected.
-    put(&mut session, Intent::ExpandAll);
-    shows(&session, "top r a b c m x i y d e", "a");
-    put(&mut session, Intent::CollapseAll);
-    shows(&session, "top r a d", "a");
-
-    // The user can still close the root, and it stays so.
-    let r = row(&session, "r").id;
-    toggle(&mut session, r);
-    put(&mut session, Intent::CollapseAll);
     shows(&session, "top r", "r");
+    // What is there already stays selected.
+    let top = row(&session, "top").id;
+    put(&mut session, Intent::SelectNode(top));
+    put(&mut session, Intent::ExpandAll);
+    shows(&session, "top r a b c m x i y d e", "top");
+    put(&mut session, Intent::CollapseAll);
+    shows(&session, "top r", "top");
+    let r = row(&session, "r").id;
+    put(&mut session, Intent::ExpandLevel(r));
+    shows(&session, "top r a d", "top");
 
     assert_eq!(session.serialize(), DEEP);
     assert!(!session.snapshot(0..0).can_undo);
@@ -93,7 +92,10 @@ fn all_opens_with_text_and_closes_to_the_first_level() {
 fn a_level_opens_inside_the_element_only() {
     let mut session = load(DEEP);
     put(&mut session, Intent::CollapseAll);
-    let (r, a) = (row(&session, "r").id, row(&session, "a").id);
+    let r = row(&session, "r").id;
+    put(&mut session, Intent::ExpandLevel(r));
+    shows(&session, "top r a d", "");
+    let a = row(&session, "a").id;
     put(&mut session, Intent::SelectNode(a));
     put(&mut session, Intent::ExpandLevel(a));
     shows(&session, "top r a b m d", "a");
@@ -119,18 +121,22 @@ fn a_level_closes_up_to_the_first_one() {
         ("top r a b c m x i d e", "i"),
         ("top r a b c m d e", "m"),
         ("top r a d e", "a"),
-        ("top r a d e", "a"),
+        ("top r", "r"),
+        ("top r", "r"),
     ] {
         let id = session.snapshot(0..0).selection.unwrap().id;
         put(&mut session, Intent::CollapseLevel(id));
         shows(&session, rows, selected);
     }
-    // An open one closes itself, but not at the top.
-    let (d, r) = (row(&session, "d").id, row(&session, "r").id);
+    // An open one closes itself, also at the top.
+    let r = row(&session, "r").id;
+    put(&mut session, Intent::ExpandAll);
+    let (a, d) = (row(&session, "a").id, row(&session, "d").id);
+    put(&mut session, Intent::CollapseLevel(a));
     put(&mut session, Intent::CollapseLevel(d));
     shows(&session, "top r a d", "d");
     put(&mut session, Intent::CollapseLevel(r));
-    shows(&session, "top r a d", "d");
+    shows(&session, "top r", "r");
     assert_eq!(session.serialize(), DEEP);
 }
 
