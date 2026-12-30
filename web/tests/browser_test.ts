@@ -133,6 +133,13 @@ const rawText = (page: Page) =>
       return `${line.textContent!.slice(0, at)}|${line.textContent!.slice(at)}`;
     }).join("\n");
   });
+/** Each part that has a color of its own, after the name of that color. */
+const colors = (page: Page, selector: string) =>
+  page.$$eval(`${selector} span, ${selector} mark`, (parts) =>
+    parts.flatMap((part) => {
+      const color = /text-(?:syntax-)?(tag|name|value|muted italic|muted|accent)/.exec(part.className)?.[1];
+      return color && !part.children.length && part.textContent ? [`${color} ${part.textContent}`] : [];
+    }));
 const COMMAND = "Meta";
 
 async function downloaded(name: string): Promise<Uint8Array> {
@@ -1437,6 +1444,30 @@ for (const name of Object.keys(BROWSERS) as Name[]) {
         );
         await page.close({ runBeforeUnload: true });
         assert.equal(await question, "beforeunload");
+      });
+
+      await t.step("syntax colors in the tree and in the text", async () => {
+        const page = await visit(browser);
+        await open(page, await onDisk("colors.xml", `<r>\n  <!--c-->\n  <a k="一b"/>\n</r>\n`));
+        await waitStatus(page, "opened colors.xml");
+        await press(page, "/");
+        await page.keyboard.type("b");
+        await press(page, "Enter");
+        const row = "[role=treeitem][aria-selected=true]";
+        const tag = ["muted <", "tag a", "name k", "muted ="];
+        assert.deepEqual(await colors(page, row), [...tag, 'value "一', "accent b", 'value "', "muted >"]);
+        await press(page, "Escape");
+        await press(page, "x");
+        const line = (number: number) => `.cm-line:nth-child(${number})`;
+        const ends = ['value "一b"', "muted />"];
+        assert.deepEqual(await colors(page, line(3)), [...tag, ...ends]);
+        assert.deepEqual(await colors(page, line(2)), ["muted italic <!--c-->"]);
+        await press(page, "ArrowUp", "ArrowUp", "End");
+        await page.keyboard.type("<!--");
+        assert.deepEqual(await colors(page, line(2)), ["muted italic   <!--c-->"], "to the end of the next one");
+        await press(page, "ArrowDown", "End", "Backspace");
+        assert.deepEqual(await colors(page, line(3)), ['muted italic   <a k="一b"/>'], "and further without it");
+        await page.close();
       });
 
       await t.step("the text, and back to the tree", async () => {

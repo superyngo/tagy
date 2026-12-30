@@ -1,5 +1,6 @@
 // The Document tree: only the rows near the window are drawn, inside an element as high as all.
 
+import { COLORS } from "./colors.ts";
 import { el, MENU, problemMark } from "./dom.ts";
 import { STRINGS } from "./strings.ts";
 import type { DropPlace, NodeId, Range, Snapshot, ViewRow } from "./types.ts";
@@ -254,17 +255,31 @@ export function label(row: ViewRow): string {
 /** `current`: the one that the keys move from. */
 function drawRow(row: ViewRow, selected: boolean, current: boolean): HTMLElement {
   const [before, after, color, shows] = frame(row);
-  const text = el("span", { class: "truncate font-mono" }, before);
+  const text = el("span", { class: "truncate font-mono" }, frameMark(before, row));
   let at = 0;
+  let next = 0;
   const shown = row.text.slice(0, LONGEST_TEXT);
+  /** The text from `at` to `end`, in its colors. */
+  const colored = (end: number) => {
+    while (at < end) {
+      while (next < row.colors.length && row.colors[next].end <= at) next++;
+      const color = row.colors[next];
+      const inside = color !== undefined && color.start <= at;
+      const to = Math.min(end, color === undefined ? end : inside ? color.end : color.start);
+      const part = shows(shown.slice(at, to));
+      text.append(inside ? el("span", { class: COLORS[color.kind] }, part) : part);
+      at = to;
+    }
+  };
   for (const { start, end } of row.matches) {
+    colored(Math.min(start, shown.length));
     text.append(
-      shows(shown.slice(at, start)),
       el("mark", { class: "bg-transparent font-semibold text-accent underline" }, shows(shown.slice(start, end))),
     );
     at = end;
   }
-  text.append(shows(shown.slice(at)), after);
+  colored(shown.length);
+  text.append(frameMark(after, row));
   if (row.preview) text.append(el("span", { class: "text-muted" }, ` ${row.preview}`));
   const element = el(
     "div",
@@ -301,6 +316,10 @@ function drawRow(row: ViewRow, selected: boolean, current: boolean): HTMLElement
   return element;
 }
 
+/** `<` and `>`; those of a comment have its color. */
+const frameMark = (mark: string, { kind }: ViewRow) =>
+  kind === "Element" ? el("span", { class: COLORS.Mark }, mark) : mark;
+
 const SIGNS: Record<string, string> = { " ": "·", "\t": "→", "\n": "↵", "\r": "" };
 /** For a text of only white space: it would look like an empty row. */
 const signs = (text: string) => text.replace(/[ \t\r\n]/g, (space) => SIGNS[space]);
@@ -309,7 +328,7 @@ const asItIs = (text: string) => text;
 /** What stands around the text of a row, its color, and how the text shows. */
 function frame({ kind, text }: ViewRow): [before: string, after: string, color: string, (text: string) => string] {
   if (kind === "Element") return ["<", ">", "text-text", asItIs];
-  if (kind === "Comment") return ["<!--", "-->", "text-dim", asItIs];
-  if ("Declaration" in kind) return ["", "", "text-muted", asItIs];
+  if (kind === "Comment") return ["<!--", "-->", COLORS.Comment, asItIs];
+  if ("Declaration" in kind) return ["", "", COLORS.Declaration, asItIs];
   return /^[ \t\r\n]+$/.test(text) ? ["", "", "text-muted", signs] : ["", "", "text-text", asItIs];
 }

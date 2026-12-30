@@ -76,7 +76,7 @@ Answered 2026-12-30: palette **A**, brighter comments in italics, no switch; the
       Verify: tests for each row of the table, for `<script>` and `<style>`, a DOCTYPE with declarations inside, a
       text that does not parse; after random changes the kept starts are the same as those of a new pass; times with
       10 MB, also for typing `<!--` in the first line.
-- [ ] **3. Web page.** The chosen palette in `theme.ts`, the other two deleted there and on the design page; `tree.ts`,
+- [x] **3. Web page.** The chosen palette in `theme.ts`, the other two deleted there and on the design page; `tree.ts`,
       `raw.ts`. Verify: `deno task test` in Chrome and Firefox; screenshots against the design page; `deno task speed`
       with no action slower than 50 ms that was not before.
 - [ ] **4. Terminal.** `Palette`, `tree_row` and `raw_line` in `ui.rs`. Verify: `cargo test -p tagy-tui` with
@@ -88,9 +88,13 @@ clippy without a warning.
 
 ## Results
 
-Task 2, as wasm with 10 MB, from the change to the lines in the window: a letter in the first line 1 ms; `<!--` there 7 ms
-in XML, a new code block in Markdown 16 ms. To undo those 23 and 26 ms, of which 5 are not from the colors. Showing the
-**Raw pane** 36 and 27 ms.
+Task 2, as wasm with 10 MB and all lines read before, from the change to the lines in the window: a letter in the first
+line 1 ms; `<!--` there 7 ms in XML, a new code block in Markdown 16 ms. To undo those 23 and 26 ms, of which 5 are not
+from the colors.
+
+Task 3: with that alone, three actions in Firefox took 54-61 ms that were not over 50 ms before: **Apply**, and with HTML
+also showing the text. So the lines are now read only down to the window, and kept after an Apply: 31, 43 and 29 ms.
+`deno task speed` misses only what it missed before.
 
 ## Risks
 

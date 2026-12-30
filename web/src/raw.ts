@@ -12,9 +12,10 @@ import {
   ViewPlugin,
   type ViewUpdate,
 } from "@codemirror/view";
+import { COLORS } from "./colors.ts";
 import type { Session } from "./core.ts";
 import { STRINGS } from "./strings.ts";
-import type { Place, RawPane } from "./types.ts";
+import type { ColorKind, Place, RawPane } from "./types.ts";
 
 /** On a change that the core already has. */
 const fromCore = Annotation.define<true>();
@@ -186,13 +187,17 @@ export class Raw {
     this.pane = this.session.snapshot(first - 1, last).raw!;
     const found: Range<Decoration>[] = [];
     if (this.pane.total_lines !== doc.lines) this.differs = true;
-    this.pane.lines.forEach(({ text, selected, error }, index) => {
+    this.pane.lines.forEach(({ text, colors, selected, error }, index) => {
       if (first + index > doc.lines) return;
       const line = doc.line(first + index);
       if (line.text !== text) this.differs = true;
       if (selected || error) {
         const attributes = error ? { "data-mark": "✖", title: error } : undefined;
         found.push(Decoration.line({ class: selected ? "bg-selected" : "", attributes }).range(line.from));
+      }
+      // In another text they could be past its end.
+      if (line.text === text) {
+        for (const { start, end, kind } of colors) found.push(COLOR[kind].range(line.from + start, line.from + end));
       }
       if (this.pane.whitespace_shown) {
         for (let at = line.text.replace(/[ \t]+$/, "").length; at < line.length; at++) {
@@ -237,6 +242,9 @@ function offset(doc: Text, { line, column }: Place): number {
   return Math.min(to, from + column);
 }
 
+const COLOR = Object.fromEntries(
+  Object.entries(COLORS).map(([kind, look]) => [kind, Decoration.mark({ class: look })]),
+) as Record<ColorKind, Decoration>;
 const SPACE = Decoration.mark({ class: "cm-space" });
 /** Two that differ, or the browser gets one arrow for all tabs in a row. */
 const TAB = [0, 1].map((side) => Decoration.mark({ class: "cm-tab", attributes: { "data-side": String(side) } }));

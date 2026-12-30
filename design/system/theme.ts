@@ -25,14 +25,11 @@ export const COLOR = {
   info: "#5fb0e0",
   // Repair diff: an added line. A removed line reuses `error`.
   added: "#5fb876",
-  // Syntax colors, three candidates (O76); two go when the owner has chosen. The lowest contrast,
-  // on `selected`: A 6.2, B 6.0, C 7.0. Marks, comments and Declarations are `muted`, 5.0.
-  syntaxATag: "#9db2f2",
-  syntaxAName: "#a9b0c0",
-  syntaxAValue: "#a9c48f",
-  syntaxBTag: "#c79bf0",
-  syntaxBName: "#6fc3b8",
-  syntaxBValue: "#dca67a",
+  // Syntax colors. The lowest contrast, on `selected`, is 6.2; marks, comments and Declarations are
+  // `muted`, 5.0.
+  syntaxTag: "#9db2f2",
+  syntaxName: "#a9b0c0",
+  syntaxValue: "#a9c48f",
   // Stand for the terminal's own blue and green, which its theme decides.
   terminalBlue: "#6c9ef8",
   terminalGreen: "#7fc77f",

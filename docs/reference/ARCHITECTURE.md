@@ -169,8 +169,8 @@ No `tagy-tauri` yet — it lands with the plan that first needs it.
   `ShowTree`. The **Snapshot** then has `raw` instead of rows, for the lines in the window.
 - `src/colors.rs`: the **Syntax colors** (O76): which part of a text is a tag, a name, a value and so on, as `colors` in
   a `ViewRow` and a `RawLine`; the hosts choose the colors. In the tree they come from the **Node**. For the **Raw pane**
-  one line is read at a time, not parsed: the **Document buffer** keeps what is open at the start of each line (`Open`),
-  and after a change reads on until a line starts as before. The first 10,000 bytes of a row or a line have colors. In
+  one line is read at a time, not parsed: the **Document buffer** keeps what is open at the start of each line (`Open`)
+  down to the last one that was shown, and after a change reads on until a line starts as before. The first 10,000 bytes of a row or a line have colors. In
   Markdown some cases differ from the parser: code by indentation, a heading underlined with `===`, emphasis or code
   over more than one line, and Markdown marks inside blocks of HTML.
 - `src/repair.rs`: the **Repair** proposal (M26): every error with its line and column, the text with
@@ -416,7 +416,7 @@ Uses only the public **Session** interface and keeps no copy of document state.
   only `\n`, so line ends outside the changed part are taken from the text before.
 - `src/raw.ts`: the **Raw pane**, in CodeMirror, and the only place that knows it
   ([ADR 0002](../adr/0002-codemirror-in-the-raw-pane.md)). It sends each change to the core and shows
-  what the core says about the lines in the window.
+  what the core says about the lines in the window. `src/colors.ts` has the look of each **Syntax color**.
 - `src/repair.ts`: a **Repair**. In `app.ts`, `apply` waits for its answer, so that a save goes on
   after it.
 - `src/menu.ts`: the menus. An entry and its key do the same, by one table in `app.ts` (`NODE`).

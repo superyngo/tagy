@@ -115,81 +115,37 @@ export default function SyntaxColors(): Markup {
   return (
     <Page
       title="Syntax colors"
-      subtitle="Tags, names, values and marks have their own colors, in the tree and in the text. Three palettes, one to be chosen."
+      subtitle="Tags, names, values and marks have their own colors, in the tree and in the text."
     >
       <Section
-        title="Tree"
-        description="The chosen row keeps its background, a found text its look, a Problem its sign. The new colors have a contrast of 5 or more on each background."
+        title="Web page"
+        description="The chosen row keeps its background, a found text its look, a Problem its sign. The colors have a contrast of 5 or more on each background."
       >
         <Row columns={3}>
-          <Figure
-            title="A — calm (recommended)"
-            caption="Blue tags, grey names, green values. Far from the red and yellow of Problems; tags are near the blue of the selection."
-          >
-            <Tree palette="a" />
+          <Figure title="Tree" caption="Blue tags, grey names, green values: far from the red and yellow of Problems.">
+            <Tree palette="web" />
+          </Figure>
+          <Figure title="Text: XML and HTML" caption="The same colors as in the tree.">
+            <Raw palette="web" lines={XML} chosen={CHOSEN_LINE} />
           </Figure>
           <Figure
-            title="B — strong"
-            caption="Violet, teal, orange. Each part is found at once; many colors in a long tree, and orange is near the yellow of a warning."
+            title="Text: Markdown"
+            caption="A heading is a tag, code and an address are values, marks are paler. The text itself stays white."
           >
-            <Tree palette="b" />
-          </Figure>
-          <Figure
-            title="C — few"
-            caption="Only values have a color; names and marks are paler. The quietest, but tags do not stand out from text."
-          >
-            <Tree palette="c" />
+            <Raw palette="web" lines={MARKDOWN} />
           </Figure>
         </Row>
       </Section>
-      <Section title="Text: XML and HTML" description="The same colors as in the tree.">
-        <Row columns={3}>
-          <Figure title="A">
-            <Raw palette="a" lines={XML} chosen={CHOSEN_LINE} />
-          </Figure>
-          <Figure title="B">
-            <Raw palette="b" lines={XML} chosen={CHOSEN_LINE} />
-          </Figure>
-          <Figure title="C">
-            <Raw palette="c" lines={XML} chosen={CHOSEN_LINE} />
-          </Figure>
-        </Row>
-      </Section>
-      <Section
-        title="Text: Markdown"
-        description="A heading is a tag, code and an address are values, marks are paler. The text itself stays white."
-      >
-        <Row columns={3}>
-          <Figure title="A">
-            <Raw palette="a" lines={MARKDOWN} />
-          </Figure>
-          <Figure title="B">
-            <Raw palette="b" lines={MARKDOWN} />
-          </Figure>
-          <Figure title="C">
-            <Raw palette="c" lines={MARKDOWN} />
-          </Figure>
-        </Row>
-      </Section>
-      <Section
-        title="Terminal, and today"
-        description="The terminal has only its own colors, so A, B and C are the same there: blue tags, green values."
-      >
+      <Section title="Terminal" description="It has only its own colors: blue tags, green values.">
         <Row columns={3}>
           <Figure
-            title="Terminal: tree"
-            caption="The exact blue and green come from the theme of the terminal. The chosen row has one color, as now. With NO_COLOR nothing is colored."
+            title="Tree"
+            caption="The exact blue and green come from the theme of the terminal. The chosen row has one color. With NO_COLOR nothing is colored."
           >
             <InTerminal palette="terminal" tree />
           </Figure>
-          <Figure title="Terminal: Markdown">
+          <Figure title="Text: Markdown">
             <InTerminal palette="terminal" />
-          </Figure>
-          <Figure
-            title="Web page today"
-            caption="For comparison. The comment has a contrast of 3, too pale to read well; in A, B and C it is brighter."
-          >
-            <Tree palette="now" />
           </Figure>
         </Row>
       </Section>

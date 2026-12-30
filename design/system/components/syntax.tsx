@@ -11,7 +11,7 @@ export type Kind =
   | "text"
   | "found"
   | "problem";
-export type Palette = "a" | "b" | "c" | "terminal" | "now";
+export type Palette = "web" | "terminal";
 export type Part = [kind: Kind, text: string];
 
 const FOUND = "font-semibold text-accent underline";
@@ -25,21 +25,13 @@ const QUIET = {
 };
 
 const STYLE: Record<Palette, Record<Kind, string>> = {
-  a: {
+  web: {
     ...QUIET,
-    tag: "text-syntax-a-tag",
-    name: "text-syntax-a-name",
-    value: "text-syntax-a-value",
-    heading: "font-semibold text-syntax-a-tag",
+    tag: "text-syntax-tag",
+    name: "text-syntax-name",
+    value: "text-syntax-value",
+    heading: "font-semibold text-syntax-tag",
   },
-  b: {
-    ...QUIET,
-    tag: "text-syntax-b-tag",
-    name: "text-syntax-b-name",
-    value: "text-syntax-b-value",
-    heading: "font-semibold text-syntax-b-tag",
-  },
-  c: { ...QUIET, tag: "", name: "text-muted", value: "text-syntax-a-value", heading: "font-semibold" },
   terminal: {
     ...QUIET,
     mark: "text-dim",
@@ -49,18 +41,6 @@ const STYLE: Record<Palette, Record<Kind, string>> = {
     name: "",
     value: "text-terminal-green",
     heading: "font-semibold text-terminal-blue",
-  },
-  now: {
-    tag: "",
-    name: "",
-    value: "",
-    mark: "",
-    comment: "text-dim",
-    declaration: "text-muted",
-    heading: "",
-    text: "",
-    found: FOUND,
-    problem: "text-error",
   },
 };
 
