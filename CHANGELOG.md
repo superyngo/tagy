@@ -4,6 +4,8 @@
 
 ### 2026-12-30
 
+- docs: plan for close all and the names of Attributes; push O74, O75 and O76 when each is done
+
 - docs: record three wishes for the interface: close all, names of Attributes, syntax colors (O74, O75, O76)
 
 ### 2026-12-29
