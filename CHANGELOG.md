@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+### 2026-12-30
+
+- docs: record three wishes for the interface: close all, names of Attributes, syntax colors (O74, O75, O76)
+
 ### 2026-12-29
 
 - docs: update to repo-guides 5.11.0 (version stamps only; no new MUST, no template hunk applies; new SHOULD `conduct.route-work`)
