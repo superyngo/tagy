@@ -4,6 +4,7 @@
 
 ### 2026-12-30
 
+- docs: syntax colors are done; colors by meaning are a wish of their own (O76, O77)
 - feat(tui): colors by syntax in the tree and in the text, from the colors of the terminal (O76)
 - feat(web): colors by syntax in the tree and in the text; comments are brighter (O76)
 - docs: update to repo-guides 5.13.0 (instructions v10: the pins name the pace the owner may set, `conduct.pace`; no new MUST; new SHOULD `docs.working-preferences`, `conduct.pace`)

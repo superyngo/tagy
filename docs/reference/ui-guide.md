@@ -41,6 +41,10 @@ its trigger comes up. The table was built from each skill's index, not from read
   on a phone and by keyboard the way is Cut and paste. Dragging one of several selected **Nodes** takes them all.
 - The name of an **Attribute** is edited where it stands, in a box of half the panel, with the value beside it; a new one
   is typed there too (`10`; owner, 2026-12-30). In Markdown the names are fixed: a click only chooses the line.
+- Tags, names, values and marks have **Syntax colors**, in the tree and in the **Raw pane** (`16`, the calm one of three
+  palettes; owner, 2026-12-30): blue tags, grey names, green values, away from the red and yellow of **Problems**.
+  Comments are brighter than before, in italics. A found text, the selection and the signs stay above them. There is no
+  switch; the terminal uses its own blue and green, and none with `NO_COLOR`.
 - The web page is public at `https://tagy.turkeyang.net/`, from each push to `main` (owner, 2026-12-24). An open
   page is never replaced by a newer build; that comes at the next opening.
 

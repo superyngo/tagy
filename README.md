@@ -93,7 +93,8 @@ or double-click it for the default one. In the Raw pane, click and drag as in an
 While tagy takes the mouse, a plain drag does not select text of the terminal. Hold `Option` in iTerm2, `Fn` in
 Terminal.app, `Shift` in Ghostty (inside tmux, the key of the terminal around it), or turn the mouse off with `M`, or start with `--no-mouse`.
 
-`NO_COLOR` is respected.
+Tags, names, values, comments and marks have their own colors, in the tree and in the Raw pane; in the terminal they are
+its own blue and green. `NO_COLOR` turns all colors off.
 
 The width and visibility of the Detail panel are kept between runs, in `$XDG_STATE_HOME/tagy/ui`, else in
 `~/.local/state/tagy/ui` (on Windows `%LOCALAPPDATA%\tagy\ui`).

@@ -8,9 +8,7 @@ Older Done rows archive to [BACKLOG-done.md](BACKLOG-done.md).
 
 ## In progress
 
-| Date | Document | Status |
-|---|---|---|
-| 2026-12-30 | [Syntax colors in the tree and the Raw pane](2026-12-30-syntax-colors-plan.md) | In progress |
+None.
 
 ## Landed
 
@@ -60,3 +58,4 @@ Older Done rows archive to [BACKLOG-done.md](BACKLOG-done.md).
 | 2026-12-26 | [tagy-core M36: Move sets its IDs itself, and drag a Node](2026-12-26-move-drag-plan.md) | Done |
 | 2026-12-27 | [tagy-core M37: Validate against an XSD](2026-12-27-validate-xsd-plan.md) | Put off |
 | 2026-12-30 | [Close all to the first level, and edit the name of an Attribute in its place](2026-12-30-close-all-attribute-name-plan.md) | Done |
+| 2026-12-30 | [Syntax colors in the tree and the Raw pane](2026-12-30-syntax-colors-plan.md) | Done |

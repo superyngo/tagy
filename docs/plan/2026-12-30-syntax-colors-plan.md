@@ -1,6 +1,6 @@
 # Syntax colors in the tree and the Raw pane
 
-Status: In progress
+Status: Done
 
 **Goal:** tags, names, values and marks have their own colors, in the tree and in the **Raw pane**, for XML, HTML and
 Markdown, in the web page and the terminal (BACKLOG O76).
@@ -81,7 +81,7 @@ Answered 2026-12-30: palette **A**, brighter comments in italics, no switch; the
       with no action slower than 50 ms that was not before.
 - [x] **4. Terminal.** `Palette`, `tree_row` and `raw_line` in `ui.rs`. Verify: `cargo test -p tagy-tui` with
       `NO_COLOR`, the selected row, a cut row, a found text; by hand in `tmux`, on a dark and a light background.
-- [ ] **5. Finish.** `README.md`, `ARCHITECTURE.md`, `ui-guide.md`; close O76. Commit, push, and check the public page.
+- [x] **5. Finish.** `README.md`, `ARCHITECTURE.md`, `ui-guide.md`; close O76. Commit, push, and check the public page.
 
 Each task is one commit with its changelog; only the last is followed by a push. Before each commit: `cargo test`,
 clippy without a warning.
